@@ -9,9 +9,10 @@
 # Redis is Upstash, created outside Render (one database per environment). Its URL is
 # entered in the Render dashboard when the Blueprint is first applied (sync: false).
 #
-# Deploys are never triggered by a bare push. Staging is deployed by the CI workflow
-# after checks pass on main; production is deployed by the manual "Deploy production"
-# workflow. See README.md, "Deploy and rollback".
+# Deploys are never triggered by a bare push. The API and web app are deployed by the CI
+# workflow through their deploy hooks, after checks pass on main. Cron jobs have no deploy
+# hook, so Render deploys the worker itself once the commit's CI checks have passed.
+# See README.md, "Deploy and rollback".
 #
 # No plan is set, so Render uses its default paid instance types. The pre-deploy
 # migration step and cron jobs are not available on the free plan.
@@ -71,7 +72,7 @@ projects:
             runtime: node
             region: virginia
             branch: main
-            autoDeployTrigger: "off"
+            autoDeployTrigger: checksPass
             schedule: "* * * * *"
             buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/worker build
             startCommand: node apps/worker/dist/run.js
@@ -139,7 +140,7 @@ projects:
       #       runtime: node
       #       region: virginia
       #       branch: main
-      #       autoDeployTrigger: "off"
+      #       autoDeployTrigger: checksPass
       #       schedule: "0 0 * * *"
       #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/worker build
       #       startCommand: node apps/worker/dist/run.js
