@@ -1,0 +1,35 @@
+name: Deploy production
+
+# Manual only. Deploys the chosen commit of main to production, then smoke-tests it.
+# The API service runs database migrations as a pre-deploy step; if they fail,
+# Render keeps the previous release running.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "production" to confirm
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: deploy-production
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'production'
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOOKS: ${{ secrets.RENDER_PRODUCTION_DEPLOY_HOOKS }}
+      API_URL: ${{ vars.PRODUCTION_API_URL }}
+      EXPECTED_COMMIT: ${{ github.sha }}
+      REQUIRE_CONFIG: "true"
+    steps:
+      - uses: actions/checkout@v6
+      - name: Trigger Render deploys
+        run: ./scripts/deploy.sh
+      - name: Smoke test /health
+        run: ./scripts/smoke-test.sh

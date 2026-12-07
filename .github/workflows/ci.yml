@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Required status check. A TypeScript error or a failing test fails this job.
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: civ
+          POSTGRES_PASSWORD: civ
+          POSTGRES_DB: civilizations
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U civ -d civilizations"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://civ:civ@localhost:5432/civilizations
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Migrations apply, and applying them again changes nothing
+        run: |
+          node packages/db/dist/migrate.js
+          node packages/db/dist/migrate.js
+
+  # Required status check. Scans the full history for committed secrets.
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2
+          git /repo --redact --no-banner --verbose
+
+  # Runs only after both checks pass on main. Render is configured not to deploy
+  # on push, so nothing reaches staging unless this job sends it.
+  deploy-staging:
+    name: deploy-staging
+    needs: [checks, secret-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOOKS: ${{ secrets.RENDER_STAGING_DEPLOY_HOOKS }}
+      API_URL: ${{ vars.STAGING_API_URL }}
+      EXPECTED_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Trigger Render deploys
+        run: ./scripts/deploy.sh
+      - name: Smoke test /health
+        run: ./scripts/smoke-test.sh
