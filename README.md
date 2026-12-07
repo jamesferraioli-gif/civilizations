@@ -7,6 +7,9 @@ single shared civilization. One calendar day is one game year, and the year reso
 This repository is the foundation every other part builds on: the monorepo, CI, hosting
 configuration and the scheduled worker trigger. It contains no game logic yet.
 
+- Staging web app: https://civ-staging-web.onrender.com
+- Staging API health: https://civ-staging-api.onrender.com/health
+
 ## Layout
 
 | Path              | What it is                                                               |
@@ -17,7 +20,7 @@ configuration and the scheduled worker trigger. It contains no game logic yet.
 | `packages/config` | Validated env loader, the deadline constant, the worker run schedule.    |
 | `packages/db`     | Drizzle config, connection helper, migration runner.                     |
 | `packages/rules`  | Rules engine. Empty typed package for now.                               |
-| `render.yaml`     | Render Blueprint for the staging and production environments.            |
+| `render.yaml`     | Render Blueprint. Staging is live; production is defined, switched off.  |
 | `scripts/`        | Deploy trigger and smoke test used by CI.                                |
 
 Workspace packages are consumed as TypeScript source. The API, worker and migration runner
@@ -84,6 +87,7 @@ from local time. A test checks that the production cron schedule in `render.yaml
 
 - **Production.** Render invokes the worker at 00:00 UTC (`0 0 * * *`; Render cron schedules
   are always UTC). Every invocation runs, so a start that is a few seconds late still runs.
+  This applies once the production environment is switched on.
 - **Staging.** Render invokes the worker every minute and the worker decides which minutes
   count. By default that is only 00:00 UTC. Set `STAGING_YEAR_INTERVAL_MINUTES=10` on the
   `civ-staging-worker` service and it runs on every tenth minute of the UTC clock.
@@ -101,56 +105,75 @@ restart of those services cannot interrupt it.
 - `checks`: install, lint, typecheck, test, build, then apply migrations twice against a real
   Postgres to prove they are repeatable.
 - `secret-scan`: gitleaks over the full history.
-- `deploy-staging`: on `main` only, after both jobs pass. Triggers the staging deploys and
-  waits until `/health` returns 200 with the new commit hash and a healthy database.
+- `deploy-staging`: on `main` only, after both jobs pass. Triggers the staging API and web
+  deploys through their deploy hooks, then waits until `/health` returns 200 with the new
+  commit hash and a healthy database.
 
-To make a failing check block merging, add a branch ruleset for `main` in the GitHub repository
-settings that requires a pull request and requires the status checks `checks` and
-`secret-scan`.
+`main` is protected by a branch ruleset: every change goes through a pull request, and the
+`checks` and `secret-scan` status checks must pass before it can be merged.
 
-## First-time setup
+## How a change reaches staging
 
-These steps need your own accounts and are done once.
+1. Open a pull request. `checks` and `secret-scan` run; a failure blocks the merge.
+2. Merge. The same two jobs run again on `main`.
+3. `deploy-staging` calls the deploy hooks for `civ-staging-api` and `civ-staging-web`. The API
+   runs `node packages/db/dist/migrate.js` as a pre-deploy step; if a migration fails, the
+   release fails and the previous version keeps running.
+4. Render deploys `civ-staging-worker` by itself once the commit's checks have passed. Render
+   cron jobs have no deploy hook, so the worker uses `autoDeployTrigger: checksPass`.
+5. The smoke test passes when `/health` reports the merged commit.
 
-1. **GitHub.** Push this repository and add the branch ruleset described above.
-2. **Upstash.** Create two Redis databases, one for staging and one for production. Keep each
-   `rediss://` URL for step 3.
-3. **Render.** Create a new Blueprint from the repository. Render reads `render.yaml` and
-   creates the `civilizations` project with a `staging` and a `production` environment, each
-   with its own Postgres, API, web app and worker. When prompted, paste the matching Upstash
-   URL for each `REDIS_URL`.
-4. **Deploy hooks.** For each of the six services, copy its deploy hook URL from the service's
-   Settings page. In GitHub, add two Actions secrets, each holding three URLs, one per line,
-   with the API first:
-   - `RENDER_STAGING_DEPLOY_HOOKS`
-   - `RENDER_PRODUCTION_DEPLOY_HOOKS`
-5. **API URLs.** In GitHub, add two Actions variables with the public URL of each API service:
-   - `STAGING_API_URL`
-   - `PRODUCTION_API_URL`
+## Hosting setup
 
-Until steps 4 and 5 are done, the staging deploy job passes with a warning and deploys nothing.
+Staging is already set up as described here. Repeat the steps for production when it is
+switched on.
 
-The Blueprint sets no instance plans, so Render applies its defaults. Before real players
-arrive, check that the production Postgres plan includes the backup retention you want.
+1. **Upstash.** One Redis database per environment. Use the `rediss://` connection URL from
+   the database's Connect section, TCP tab.
+2. **Render.** Create a Blueprint from this repository. Render reads `render.yaml` and creates
+   the project, the environment, its Postgres, the API, the web app and the worker. Paste the
+   Upstash URL into `REDIS_URL` for the API and for the worker.
+3. **Deploy hooks.** Copy the deploy hook URL from the Settings page of the API service and
+   of the web service. Add both, one per line with the API first, as a GitHub Actions
+   **repository secret**. There is no hook for the worker.
+   - Staging: `RENDER_STAGING_DEPLOY_HOOKS`
+   - Production: `RENDER_PRODUCTION_DEPLOY_HOOKS`
+4. **API URL.** Add the public URL of the API service as a GitHub Actions **repository
+   variable**.
+   - Staging: `STAGING_API_URL`
+   - Production: `PRODUCTION_API_URL`
 
-## Deploy and rollback
+Add the secret and the variable together. If the API URL is set but the deploy hooks are not,
+the smoke test waits for a deploy that was never triggered and fails after 20 minutes. GitHub
+reads secrets when a job starts, so a run that began before a secret was saved must be re-run.
 
-**Staging** deploys automatically when a commit on `main` passes CI.
+### Switching on production
 
-**Production** is deployed by hand: in GitHub, open Actions, choose "Deploy production", run
-it on `main` and type `production` to confirm. It triggers the three production deploys and
-smoke-tests `/health`.
+Production is defined in `render.yaml` but commented out to keep costs down.
 
-In both environments the API service runs `node packages/db/dist/migrate.js` as a pre-deploy
-step. If a migration fails, the release fails and the previous version keeps running.
+1. Remove the leading `# ` from every line of the production block in `render.yaml` and merge.
+2. Create the `civ-production` Upstash database and enter its URL in Render when the Blueprint
+   syncs.
+3. Add `RENDER_PRODUCTION_DEPLOY_HOOKS` and `PRODUCTION_API_URL` as described above.
 
-**Rollback.** In the Render dashboard, open the affected service, find the last good deploy in
-its deploy history and roll back to it. Roll back the API, web app and worker together so they
-stay on the same commit. A rollback does not undo database migrations: migrations are
-forward-only, so fix a bad migration with a new one.
+Production is then deployed by hand: in GitHub, open Actions, choose "Deploy production", run
+it on `main` and type `production` to confirm.
+
+The Blueprint sets no instance plans, so Render applies its defaults, including a 15 GB
+database disk. Before real players arrive, check that the production Postgres plan includes
+the backup retention you want.
+
+## Rollback
+
+In the Render dashboard, open the affected service, find the last good deploy in its deploy
+history and roll back to it. Roll back the API, web app and worker together so they stay on the
+same commit. A rollback does not undo database migrations: migrations are forward-only, so fix
+a bad migration with a new one.
 
 ## Conventions
 
 - All timestamps are UTC. Game years are integers and are never derived from dates.
 - Node and pnpm versions are pinned in `.nvmrc` and `package.json`, and CI uses the same ones.
 - Staging and production share nothing: separate databases, Redis instances and credentials.
+- Shell scripts must be committed as executable. Windows does not record that flag, so after
+  adding a script on Windows run `git update-index --chmod=+x path/to/script.sh`.
