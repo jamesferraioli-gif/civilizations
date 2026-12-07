@@ -1,4 +1,5 @@
-# Render Blueprint for Civilizations: one project, two isolated environments.
+# Render Blueprint for Civilizations: one project, with a staging environment live and a
+# production environment defined below but switched off for now.
 #
 # Each environment has its own Postgres, its own secrets and its own three services:
 #   api     Fastify API. Runs database migrations as a pre-deploy step.
@@ -84,67 +85,70 @@ projects:
               - key: REDIS_URL
                 sync: false
 
-      - name: production
-        databases:
-          - name: civ-production-db
-            databaseName: civilizations
-            postgresMajorVersion: "16"
-            region: virginia
-        services:
-          - type: web
-            name: civ-production-api
-            runtime: node
-            region: virginia
-            branch: main
-            autoDeployTrigger: "off"
-            buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
-            preDeployCommand: node packages/db/dist/migrate.js
-            startCommand: node apps/api/dist/server.js
-            healthCheckPath: /health
-            envVars:
-              - key: APP_ENV
-                value: production
-              - key: DATABASE_URL
-                fromDatabase:
-                  name: civ-production-db
-                  property: connectionString
-              - key: REDIS_URL
-                sync: false
-
-          - type: web
-            name: civ-production-web
-            runtime: node
-            region: virginia
-            branch: main
-            autoDeployTrigger: "off"
-            buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/web build
-            startCommand: pnpm --filter @civ/web start
-            envVars:
-              - key: APP_ENV
-                value: production
-              - key: API_INTERNAL_HOSTPORT
-                fromService:
-                  name: civ-production-api
-                  type: web
-                  property: hostport
-
-          # The daily deadline: 00:00 UTC. Render cron schedules are always UTC.
-          # Must equal RESOLVE_CRON_UTC in packages/config/src/deadline.ts (a test checks it).
-          - type: cron
-            name: civ-production-worker
-            runtime: node
-            region: virginia
-            branch: main
-            autoDeployTrigger: "off"
-            schedule: "0 0 * * *"
-            buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/worker build
-            startCommand: node apps/worker/dist/run.js
-            envVars:
-              - key: APP_ENV
-                value: production
-              - key: DATABASE_URL
-                fromDatabase:
-                  name: civ-production-db
-                  property: connectionString
-              - key: REDIS_URL
-                sync: false
+      # Production is switched off for now to keep costs down. To switch it on, remove the
+      # leading "# " from every line below this note, then create a second Upstash database.
+      #
+      # - name: production
+      #   databases:
+      #     - name: civ-production-db
+      #       databaseName: civilizations
+      #       postgresMajorVersion: "16"
+      #       region: virginia
+      #   services:
+      #     - type: web
+      #       name: civ-production-api
+      #       runtime: node
+      #       region: virginia
+      #       branch: main
+      #       autoDeployTrigger: "off"
+      #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
+      #       preDeployCommand: node packages/db/dist/migrate.js
+      #       startCommand: node apps/api/dist/server.js
+      #       healthCheckPath: /health
+      #       envVars:
+      #         - key: APP_ENV
+      #           value: production
+      #         - key: DATABASE_URL
+      #           fromDatabase:
+      #             name: civ-production-db
+      #             property: connectionString
+      #         - key: REDIS_URL
+      #           sync: false
+      #
+      #     - type: web
+      #       name: civ-production-web
+      #       runtime: node
+      #       region: virginia
+      #       branch: main
+      #       autoDeployTrigger: "off"
+      #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/web build
+      #       startCommand: pnpm --filter @civ/web start
+      #       envVars:
+      #         - key: APP_ENV
+      #           value: production
+      #         - key: API_INTERNAL_HOSTPORT
+      #           fromService:
+      #             name: civ-production-api
+      #             type: web
+      #             property: hostport
+      #
+      #     # The daily deadline: 00:00 UTC. Render cron schedules are always UTC.
+      #     # Must equal RESOLVE_CRON_UTC in packages/config/src/deadline.ts (a test checks it).
+      #     - type: cron
+      #       name: civ-production-worker
+      #       runtime: node
+      #       region: virginia
+      #       branch: main
+      #       autoDeployTrigger: "off"
+      #       schedule: "0 0 * * *"
+      #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/worker build
+      #       startCommand: node apps/worker/dist/run.js
+      #       envVars:
+      #         - key: APP_ENV
+      #           value: production
+      #         - key: DATABASE_URL
+      #           fromDatabase:
+      #             name: civ-production-db
+      #             property: connectionString
+      #         - key: REDIS_URL
+      #           sync: false
