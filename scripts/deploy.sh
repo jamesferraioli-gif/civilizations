@@ -3,14 +3,22 @@
 # Hook URLs are secrets: they are never echoed.
 #
 # Order matters: list the API hook first so its pre-deploy migration runs first.
+#
+# Sets the step output `deployed` to true or false, so the workflow can skip the
+# smoke test when nothing was deployed.
 set -euo pipefail
+
+report() {
+  echo "deployed=$1" >> "${GITHUB_OUTPUT:-/dev/null}"
+}
 
 if [ -z "${DEPLOY_HOOKS:-}" ]; then
   if [ "${REQUIRE_CONFIG:-false}" = "true" ]; then
     echo "::error::No deploy hooks configured for this environment."
     exit 1
   fi
-  echo "::warning::No deploy hooks configured yet, so nothing was deployed. See README.md, 'First-time setup'."
+  echo "::warning::No deploy hooks configured yet, so nothing was deployed. See README.md, 'Hosting setup'."
+  report false
   exit 0
 fi
 
@@ -27,4 +35,11 @@ while IFS= read -r hook; do
   echo "Deploy hook $count accepted (HTTP $status)."
 done <<< "$DEPLOY_HOOKS"
 
+if [ "$count" -eq 0 ]; then
+  echo "::warning::The deploy hooks secret contains no URLs, so nothing was deployed."
+  report false
+  exit 0
+fi
+
 echo "Triggered $count deploys."
+report true

@@ -10,7 +10,7 @@ if [ -z "${API_URL:-}" ]; then
     echo "::error::API_URL is not configured for this environment."
     exit 1
   fi
-  echo "::warning::API_URL is not configured yet, so the smoke test was skipped. See README.md, 'First-time setup'."
+  echo "::warning::API_URL is not configured yet, so the smoke test was skipped. See README.md, 'Hosting setup'."
   exit 0
 fi
 

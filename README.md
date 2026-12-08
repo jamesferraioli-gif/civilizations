@@ -19,7 +19,7 @@ configuration and the scheduled worker trigger. It contains no game logic yet.
 | `apps/worker`     | Entry point the host cron invokes. Decides if a run is due, logs, exits. |
 | `packages/config` | Validated env loader, the deadline constant, the worker run schedule.    |
 | `packages/db`     | Drizzle config, connection helper, migration runner.                     |
-| `packages/rules`  | Rules engine. Empty typed package for now.                               |
+| `packages/rules`  | Rules engine. A pure library, kept that way by lint guards.              |
 | `render.yaml`     | Render Blueprint. Staging is live; production is defined, switched off.  |
 | `scripts/`        | Deploy trigger and smoke test used by CI.                                |
 
@@ -50,16 +50,18 @@ If Postgres and Redis already run on your machine, skip Docker with `pnpm dev:ap
 
 ## Commands
 
-| Command           | What it does                                                      |
-| ----------------- | ----------------------------------------------------------------- |
-| `pnpm dev`        | Start local services and all apps.                                |
-| `pnpm lint`       | ESLint and a Prettier check.                                      |
-| `pnpm format`     | Rewrite files with Prettier.                                      |
-| `pnpm typecheck`  | `tsc --noEmit` in every package.                                  |
-| `pnpm test`       | Vitest in every package.                                          |
-| `pnpm build`      | Production builds of every app and the migration runner.          |
-| `pnpm db:migrate` | Apply database migrations to the database in `DATABASE_URL`.      |
-| `pnpm worker:run` | Invoke the worker once, regardless of the clock (manual trigger). |
+| Command            | What it does                                                      |
+| ------------------ | ----------------------------------------------------------------- |
+| `pnpm dev`         | Start local services and all apps.                                |
+| `pnpm lint`        | ESLint and a Prettier check.                                      |
+| `pnpm format`      | Rewrite files with Prettier.                                      |
+| `pnpm typecheck`   | `tsc --noEmit` in every package.                                  |
+| `pnpm test`        | Vitest in every package.                                          |
+| `pnpm build`       | Production builds of every app and the migration runner.          |
+| `pnpm db:migrate`  | Apply database migrations to the database in `DATABASE_URL`.      |
+| `pnpm db:rollback` | Undo the latest migration. Local and staging only.                |
+| `pnpm db:reset`    | Drop everything and re-apply all migrations. Never in production. |
+| `pnpm worker:run`  | Invoke the worker once, regardless of the clock (manual trigger). |
 
 ## Environment variables
 
@@ -100,14 +102,14 @@ restart of those services cannot interrupt it.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`:
+`.github/workflows/ci.yml` runs on every push to any branch and on every pull request:
 
 - `checks`: install, lint, typecheck, test, build, then apply migrations twice against a real
   Postgres to prove they are repeatable.
 - `secret-scan`: gitleaks over the full history.
 - `deploy-staging`: on `main` only, after both jobs pass. Triggers the staging API and web
   deploys through their deploy hooks, then waits until `/health` returns 200 with the new
-  commit hash and a healthy database.
+  commit hash and a healthy database. If no deploy was triggered, the wait is skipped.
 
 `main` is protected by a branch ruleset: every change goes through a pull request, and the
 `checks` and `secret-scan` status checks must pass before it can be merged.
@@ -143,9 +145,9 @@ switched on.
    - Staging: `STAGING_API_URL`
    - Production: `PRODUCTION_API_URL`
 
-Add the secret and the variable together. If the API URL is set but the deploy hooks are not,
-the smoke test waits for a deploy that was never triggered and fails after 20 minutes. GitHub
-reads secrets when a job starts, so a run that began before a secret was saved must be re-run.
+If the deploy hooks secret is missing, the deploy job passes with a warning and skips the
+smoke test. GitHub reads secrets when a job starts, so a run that began before a secret was
+saved must be re-run.
 
 ### Switching on production
 
@@ -167,13 +169,33 @@ the backup retention you want.
 
 In the Render dashboard, open the affected service, find the last good deploy in its deploy
 history and roll back to it. Roll back the API, web app and worker together so they stay on the
-same commit. A rollback does not undo database migrations: migrations are forward-only, so fix
-a bad migration with a new one.
+same commit. A rollback does not undo database migrations. In production, migrations are
+forward-only: fix a bad migration with a new one.
+
+On a local or staging database, `pnpm db:rollback` undoes the latest migration, provided its
+author wrote a `<name>.down.sql` file beside it. `pnpm db:reset` drops everything and
+re-applies all migrations; on staging it needs `--confirm-staging`, and it refuses to run in
+production.
+
+## Rules for the rules engine
+
+`packages/rules` holds every game formula as pure functions. Two rules keep it that way, and
+`pnpm lint` enforces both:
+
+- **No side effects.** It may not import a database, network, filesystem or workspace package,
+  read the clock, or use `Math.random`. Everything it needs is passed in as arguments. This is
+  what lets the balance simulator and the replay tests run it without a server.
+- **No hard-coded numbers.** Every tunable number comes from the active ruleset version, which
+  is passed in. Only 0, 1 and -1 may be written in a formula. Starting values live in one
+  file, `packages/rules/src/ruleset-defaults.ts`. Every number in the game design is a playtest
+  starting value, so none may be buried in code where it cannot be retuned.
+
+See CONTRIBUTING.md for package responsibilities and the migration rules.
 
 ## Conventions
 
 - All timestamps are UTC. Game years are integers and are never derived from dates.
 - Node and pnpm versions are pinned in `.nvmrc` and `package.json`, and CI uses the same ones.
 - Staging and production share nothing: separate databases, Redis instances and credentials.
-- Shell scripts must be committed as executable. Windows does not record that flag, so after
-  adding a script on Windows run `git update-index --chmod=+x path/to/script.sh`.
+- CI runs shell scripts through `bash`, so they work whether or not the executable flag was
+  recorded when they were committed.

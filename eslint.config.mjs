@@ -1,9 +1,85 @@
+import { builtinModules } from "node:module";
 import js from "@eslint/js";
 import nextPlugin from "@next/eslint-plugin-next";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 const webFiles = ["apps/web/**/*.{ts,tsx,js,jsx,mjs}"];
+
+// ---------------------------------------------------------------------------
+// Guards for the rules engine (packages/rules).
+//
+// The rules engine must stay a pure library: no database, network, filesystem,
+// clock or global randomness. That is what lets the balance simulator and the
+// replay tests run it anywhere, and what makes a resolved year reproducible.
+// ---------------------------------------------------------------------------
+const rulesSource = ["packages/rules/src/**/*.ts"];
+const rulesTests = ["packages/rules/src/**/*.test.ts"];
+// The one file in the rules engine where numbers may be written.
+const rulesetDefaults = ["packages/rules/src/ruleset-defaults.ts"];
+
+const pureMessage =
+  "The rules engine must stay pure: no database, network, filesystem or other packages. " +
+  "Pass what it needs in as arguments.";
+
+const bannedPackages = [
+  // Databases and queues
+  "pg",
+  "postgres",
+  "drizzle-orm",
+  "ioredis",
+  "redis",
+  "bullmq",
+  // HTTP servers and clients
+  "fastify",
+  "express",
+  "next",
+  "undici",
+  "axios",
+  "node-fetch",
+  // Node built-ins, bare form (the node: form is banned by pattern below)
+  ...builtinModules.filter((name) => !name.startsWith("_")),
+];
+
+/** Local plugin: numbers in the rules engine must come from the ruleset. */
+const civPlugin = {
+  rules: {
+    "no-numeric-literals": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow numeric literals other than 0, 1 and -1 in the rules engine, so every tunable number comes from the active ruleset.",
+        },
+        schema: [],
+        messages: {
+          literal:
+            "Numeric literal {{raw}} in the rules engine. Tunable numbers must come from the " +
+            "active ruleset: read it from the ruleset argument, and put its starting value in " +
+            "ruleset-defaults.ts. Only 0, 1 and -1 may be written here.",
+        },
+      },
+      create(context) {
+        return {
+          Literal(node) {
+            if (typeof node.value !== "number") return;
+            const parent = node.parent;
+            // A literal type such as `type Tier = 1 | 2 | 3` is a shape, not a tunable.
+            if (parent?.type === "TSLiteralType") return;
+            const negative = parent?.type === "UnaryExpression" && parent.operator === "-";
+            const value = negative ? -node.value : node.value;
+            if (value === 0 || value === 1 || value === -1) return;
+            context.report({
+              node,
+              messageId: "literal",
+              data: { raw: negative ? `-${node.raw}` : node.raw },
+            });
+          },
+        };
+      },
+    },
+  },
+};
 
 export default tseslint.config(
   {
@@ -32,5 +108,60 @@ export default tseslint.config(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
     },
+  },
+  // Rules engine: no impure imports, clock or global randomness.
+  {
+    files: rulesSource,
+    ignores: rulesTests,
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: bannedPackages.map((name) => ({ name, message: pureMessage })),
+          patterns: [
+            {
+              group: [
+                "node:*",
+                "@civ/*",
+                "@upstash/*",
+                "drizzle-orm/*",
+                "pg-*",
+                "fs/*",
+                "dns/*",
+                "stream/*",
+                "timers/*",
+                "next/*",
+              ],
+              message: pureMessage,
+            },
+          ],
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "Math",
+          property: "random",
+          message: "Use the seeded random generator passed in, so a year can be replayed.",
+        },
+        {
+          object: "Date",
+          property: "now",
+          message: "Pass the time in as an argument, so a year can be replayed.",
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        { name: "process", message: pureMessage },
+        { name: "fetch", message: pureMessage },
+      ],
+    },
+  },
+  // Rules engine: no hard-coded numbers outside the ruleset defaults file.
+  {
+    files: rulesSource,
+    ignores: [...rulesTests, ...rulesetDefaults],
+    plugins: { civ: civPlugin },
+    rules: { "civ/no-numeric-literals": "error" },
   },
 );

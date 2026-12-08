@@ -16,6 +16,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "db:migrate": "pnpm --filter @civ/db migrate",
+    "db:rollback": "pnpm --filter @civ/db rollback",
+    "db:reset": "pnpm --filter @civ/db reset",
     "worker:run": "pnpm --filter @civ/worker run:once"
   },
   "devDependencies": {
