@@ -12,6 +12,8 @@
     "test": "vitest run",
     "generate": "drizzle-kit generate",
     "migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
+    "rollback": "tsx --env-file-if-exists=../../.env src/rollback.ts",
+    "reset": "tsx --env-file-if-exists=../../.env src/reset.ts",
     "migrate:prod": "node dist/migrate.js"
   },
   "dependencies": {

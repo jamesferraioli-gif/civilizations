@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Trigger Render deploys
-        run: ./scripts/deploy.sh
+        id: deploy
+        run: bash scripts/deploy.sh
       - name: Smoke test /health
-        run: ./scripts/smoke-test.sh
+        if: steps.deploy.outputs.deployed == 'true'
+        run: bash scripts/smoke-test.sh

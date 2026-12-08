@@ -1,13 +1,13 @@
 name: CI
 
+# Runs on every push to any branch and on every pull request.
 on:
-  pull_request:
   push:
-    branches: [main]
+  pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -81,6 +81,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Trigger Render deploys
-        run: ./scripts/deploy.sh
+        id: deploy
+        run: bash scripts/deploy.sh
+      # Skipped when no deploy was triggered, so the job never waits for a
+      # version that is not on its way.
       - name: Smoke test /health
-        run: ./scripts/smoke-test.sh
+        if: steps.deploy.outputs.deployed == 'true'
+        run: bash scripts/smoke-test.sh
