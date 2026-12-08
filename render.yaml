@@ -34,7 +34,7 @@ projects:
             branch: main
             autoDeployTrigger: "off"
             buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
-            preDeployCommand: node packages/db/dist/migrate.js
+            preDeployCommand: node packages/db/dist/migrate.js && node packages/db/dist/seed.js
             startCommand: node apps/api/dist/server.js
             healthCheckPath: /health
             envVars:
@@ -103,7 +103,7 @@ projects:
       #       branch: main
       #       autoDeployTrigger: "off"
       #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
-      #       preDeployCommand: node packages/db/dist/migrate.js
+      #       preDeployCommand: node packages/db/dist/migrate.js && node packages/db/dist/seed.js
       #       startCommand: node apps/api/dist/server.js
       #       healthCheckPath: /health
       #       envVars:

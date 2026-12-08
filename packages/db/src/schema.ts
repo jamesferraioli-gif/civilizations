@@ -1,7 +1,321 @@
 /**
- * Drizzle table definitions go here. This part ships no tables: the game schema
- * belongs to the "Database schema and migrations" part.
+ * The core tables, owned by the part "Core database schema".
  *
- * After adding tables, run `pnpm --filter @civ/db generate` to write a migration.
+ * Later parts add their own tables, and add columns to these ones through their
+ * own migrations. Never edit a migration that has already run; see CONTRIBUTING.md.
+ * After changing this file, run `pnpm --filter @civ/db generate --name=<part>-<what>`
+ * and write the matching `.down.sql` file.
+ *
+ * docs/schema.md describes every table and which columns are private.
  */
-export {};
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+/** The six base actions. Stored as text with a check, so later parts can extend the list. */
+export const ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
+export type ActionType = (typeof ACTION_TYPES)[number];
+
+export const WORLD_STATUSES = ["active", "ended"] as const;
+export type WorldStatus = (typeof WORLD_STATUSES)[number];
+
+/** A dilemma has two answers: the common good, or personal safety. */
+export const DILEMMA_ANSWERS = ["common", "safe"] as const;
+export type DilemmaAnswer = (typeof DILEMMA_ANSWERS)[number];
+
+const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/** A person's account. Holds no game state. */
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    // Null only after the account is deleted and its personal data stripped.
+    email: text("email"),
+    googleId: text("google_id"),
+    reminderOptIn: boolean("reminder_opt_in").notNull().default(true),
+    createdAt: createdAt(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("users_email_lower_key").on(sql`lower(${t.email})`),
+    unique("users_google_id_key").on(t.googleId),
+    check("users_email_present", sql`${t.email} is not null or ${t.deletedAt} is not null`),
+  ],
+);
+
+/**
+ * A player's permanent identity across lives and worlds, and their record.
+ * The record is only a record: nothing here gives any advantage in play.
+ */
+export const lineages = pgTable(
+  "lineages",
+  {
+    id: id(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    lives: integer("lives").notNull().default(0),
+    longestLife: integer("longest_life").notNull().default(0),
+    erasWitnessed: integer("eras_witnessed").notNull().default(0),
+    dieOffsSurvived: integer("die_offs_survived").notNull().default(0),
+    goalsCompleted: integer("goals_completed").notNull().default(0),
+    discoveries: integer("discoveries").notNull().default(0),
+    titles: text("titles")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("lineages_user_id_key").on(t.userId),
+    // Case-insensitive, so 'Oakwood' and 'oakwood' cannot both exist.
+    uniqueIndex("lineages_name_lower_key").on(sql`lower(${t.name})`),
+    check("lineages_name_not_blank", sql`length(trim(${t.name})) > 0`),
+    check(
+      "lineages_record_not_negative",
+      sql`${t.lives} >= 0 and ${t.longestLife} >= 0 and ${t.erasWitnessed} >= 0 and ${t.dieOffsSurvived} >= 0 and ${t.goalsCompleted} >= 0 and ${t.discoveries} >= 0`,
+    ),
+  ],
+);
+
+/** One run of the game, from the Stone Age until its population reaches zero. */
+export const worlds = pgTable(
+  "worlds",
+  {
+    id: id(),
+    number: integer("number").notNull(),
+    status: text("status").$type<WorldStatus>().notNull().default("active"),
+    // Root of every random roll in this world, so any year can be replayed.
+    seed: bigint("seed", { mode: "number" }).notNull(),
+    currentYear: integer("current_year").notNull().default(1),
+    era: integer("era").notNull().default(1),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    // Written once when the world ends: furthest era, years lasted, cause.
+    finalRecord: jsonb("final_record"),
+  },
+  (t) => [
+    unique("worlds_number_key").on(t.number),
+    // There is one shared civilization, so only one world is ever active.
+    uniqueIndex("worlds_one_active_key")
+      .on(t.status)
+      .where(sql`${t.status} = 'active'`),
+    check("worlds_status_valid", sql`${t.status} in (${inList(WORLD_STATUSES)})`),
+    check("worlds_number_positive", sql`${t.number} >= 1`),
+    check("worlds_current_year_positive", sql`${t.currentYear} >= 1`),
+    check("worlds_era_positive", sql`${t.era} >= 1`),
+    check("worlds_ended_has_end_time", sql`(${t.status} = 'ended') = (${t.endedAt} is not null)`),
+  ],
+);
+
+/** A place on the map. A world begins with one: the homeland. */
+export const regions = pgTable(
+  "regions",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    terrain: text("terrain").notNull(),
+    capacity: integer("capacity").notNull(),
+    discovered: boolean("discovered").notNull().default(false),
+    foodReserve: integer("food_reserve").notNull().default(0),
+  },
+  (t) => [
+    unique("regions_world_id_name_key").on(t.worldId, t.name),
+    // Target of the composite foreign key that keeps a character's region in its world.
+    unique("regions_id_world_id_key").on(t.id, t.worldId),
+    check("regions_capacity_not_negative", sql`${t.capacity} >= 0`),
+    check("regions_food_reserve_not_negative", sql`${t.foodReserve} >= 0`),
+  ],
+);
+
+/**
+ * One life of a lineage in one world. Rows are never deleted: a death is recorded
+ * as died_year and cause_of_death, so history and records stay complete.
+ */
+export const characters = pgTable(
+  "characters",
+  {
+    id: id(),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "restrict" }),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    regionId: bigint("region_id", { mode: "number" }).notNull(),
+    bornYear: integer("born_year").notNull(),
+    diedYear: integer("died_year"),
+    causeOfDeath: text("cause_of_death"),
+    // Derived, never written: 'living' until died_year is set, then 'dead'.
+    status: text("status")
+      .$type<"living" | "dead">()
+      .generatedAlwaysAs(sql`case when died_year is null then 'living' else 'dead' end`),
+    // Gold exists only here. It is never copied to a new character, so it is gone on death.
+    gold: integer("gold").notNull().default(0),
+    // Consecutive missed turns. Reset to 0 when the player submits any action.
+    missedTurns: integer("missed_turns").notNull().default(0),
+    // Played when the player submits nothing before the deadline.
+    defaultAction: text("default_action").$type<ActionType>().notNull().default("work"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // A character lives in exactly one region, and that region is in the character's world.
+    foreignKey({
+      name: "characters_region_in_world_fkey",
+      columns: [t.regionId, t.worldId],
+      foreignColumns: [regions.id, regions.worldId],
+    }).onDelete("restrict"),
+    // A lineage has at most one living character at a time.
+    uniqueIndex("characters_one_living_per_lineage_key")
+      .on(t.lineageId)
+      .where(sql`${t.diedYear} is null`),
+    index("characters_world_id_died_year_idx").on(t.worldId, t.diedYear),
+    index("characters_lineage_id_idx").on(t.lineageId),
+    check("characters_born_year_positive", sql`${t.bornYear} >= 1`),
+    check(
+      "characters_died_after_born",
+      sql`${t.diedYear} is null or ${t.diedYear} >= ${t.bornYear}`,
+    ),
+    check("characters_death_has_cause", sql`(${t.diedYear} is null) = (${t.causeOfDeath} is null)`),
+    check("characters_gold_not_negative", sql`${t.gold} >= 0`),
+    check("characters_missed_turns_not_negative", sql`${t.missedTurns} >= 0`),
+    check("characters_default_action_valid", sql`${t.defaultAction} in (${inList(ACTION_TYPES)})`),
+  ],
+);
+
+/**
+ * A character's choice for one year. Private until that year resolves: individual
+ * rows are never exposed, only aggregates.
+ */
+export const actions = pgTable(
+  "actions",
+  {
+    id: id(),
+    characterId: bigint("character_id", { mode: "number" })
+      .notNull()
+      .references(() => characters.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    actionType: text("action_type").$type<ActionType>().notNull(),
+    dilemmaAnswer: text("dilemma_answer").$type<DilemmaAnswer>(),
+    // No foreign key yet: the projects table arrives with the Shared Projects part.
+    targetProjectId: bigint("target_project_id", { mode: "number" }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One action per character per year. A player changes their mind by updating the row.
+    unique("actions_character_id_year_key").on(t.characterId, t.year),
+    index("actions_year_idx").on(t.year),
+    check("actions_year_positive", sql`${t.year} >= 1`),
+    check("actions_action_type_valid", sql`${t.actionType} in (${inList(ACTION_TYPES)})`),
+    check(
+      "actions_dilemma_answer_valid",
+      sql`${t.dilemmaAnswer} is null or ${t.dilemmaAnswer} in (${inList(DILEMMA_ANSWERS)})`,
+    ),
+  ],
+);
+
+/** A lineage waiting to be born into a world: dead players and new sign-ups alike. */
+export const queueEntries = pgTable(
+  "queue_entries",
+  {
+    id: id(),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "restrict" }),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    foresight: integer("foresight").notNull().default(0),
+    projectedBirthYear: integer("projected_birth_year"),
+  },
+  (t) => [
+    unique("queue_entries_lineage_id_world_id_key").on(t.lineageId, t.worldId),
+    index("queue_entries_world_id_joined_at_idx").on(t.worldId, t.joinedAt),
+    check("queue_entries_foresight_not_negative", sql`${t.foresight} >= 0`),
+  ],
+);
+
+/** The published outcome of one resolved year. One row per world per year, forever. */
+export const yearResults = pgTable(
+  "year_results",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    summary: jsonb("summary")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Also the guard against resolving a year twice, and the index for latest-year reads.
+    unique("year_results_world_id_year_key").on(t.worldId, t.year),
+    check("year_results_year_positive", sql`${t.year} >= 1`),
+  ],
+);
+
+/** A versioned set of every tunable number in the game. Exactly one is active. */
+export const rulesetVersions = pgTable(
+  "ruleset_versions",
+  {
+    id: id(),
+    version: integer("version").notNull(),
+    active: boolean("active").notNull().default(false),
+    config: jsonb("config")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    activatedAt: timestamp("activated_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("ruleset_versions_version_key").on(t.version),
+    uniqueIndex("ruleset_versions_one_active_key")
+      .on(t.active)
+      .where(sql`${t.active}`),
+    check("ruleset_versions_version_positive", sql`${t.version} >= 1`),
+  ],
+);
+
+export type User = typeof users.$inferSelect;
+export type Lineage = typeof lineages.$inferSelect;
+export type World = typeof worlds.$inferSelect;
+export type Region = typeof regions.$inferSelect;
+export type Character = typeof characters.$inferSelect;
+export type Action = typeof actions.$inferSelect;
+export type QueueEntry = typeof queueEntries.$inferSelect;
+export type YearResult = typeof yearResults.$inferSelect;
+export type RulesetVersion = typeof rulesetVersions.$inferSelect;
+
+export type NewUser = typeof users.$inferInsert;
+export type NewLineage = typeof lineages.$inferInsert;
+export type NewWorld = typeof worlds.$inferInsert;
+export type NewRegion = typeof regions.$inferInsert;
+export type NewCharacter = typeof characters.$inferInsert;
+export type NewAction = typeof actions.$inferInsert;
+export type NewQueueEntry = typeof queueEntries.$inferInsert;
+export type NewYearResult = typeof yearResults.$inferInsert;
+export type NewRulesetVersion = typeof rulesetVersions.$inferInsert;
