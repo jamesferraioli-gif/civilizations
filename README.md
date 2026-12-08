@@ -18,7 +18,7 @@ configuration and the scheduled worker trigger. It contains no game logic yet.
 | `apps/api`        | Fastify API. `GET /health` reports the commit and database connectivity. |
 | `apps/worker`     | Entry point the host cron invokes. Decides if a run is due, logs, exits. |
 | `packages/config` | Validated env loader, the deadline constant, the worker run schedule.    |
-| `packages/db`     | Drizzle config, connection helper, migration runner.                     |
+| `packages/db`     | Tables, typed queries, migrations and the seed. See `docs/schema.md`.    |
 | `packages/rules`  | Rules engine. A pure library, kept that way by lint guards.              |
 | `render.yaml`     | Render Blueprint. Staging is live; production is defined, switched off.  |
 | `scripts/`        | Deploy trigger and smoke test used by CI.                                |
@@ -59,6 +59,7 @@ If Postgres and Redis already run on your machine, skip Docker with `pnpm dev:ap
 | `pnpm test`        | Vitest in every package.                                          |
 | `pnpm build`       | Production builds of every app and the migration runner.          |
 | `pnpm db:migrate`  | Apply database migrations to the database in `DATABASE_URL`.      |
+| `pnpm db:seed`     | Create the first world if the database has none. Safe to repeat.  |
 | `pnpm db:rollback` | Undo the latest migration. Local and staging only.                |
 | `pnpm db:reset`    | Drop everything and re-apply all migrations. Never in production. |
 | `pnpm worker:run`  | Invoke the worker once, regardless of the clock (manual trigger). |
@@ -119,8 +120,8 @@ restart of those services cannot interrupt it.
 1. Open a pull request. `checks` and `secret-scan` run; a failure blocks the merge.
 2. Merge. The same two jobs run again on `main`.
 3. `deploy-staging` calls the deploy hooks for `civ-staging-api` and `civ-staging-web`. The API
-   runs `node packages/db/dist/migrate.js` as a pre-deploy step; if a migration fails, the
-   release fails and the previous version keeps running.
+   runs the migrations and then the seed as a pre-deploy step; if either fails, the release
+   fails and the previous version keeps running.
 4. Render deploys `civ-staging-worker` by itself once the commit's checks have passed. Render
    cron jobs have no deploy hook, so the worker uses `autoDeployTrigger: checksPass`.
 5. The smoke test passes when `/health` reports the merged commit.

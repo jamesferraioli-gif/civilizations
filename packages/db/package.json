@@ -14,6 +14,7 @@
     "migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
     "rollback": "tsx --env-file-if-exists=../../.env src/rollback.ts",
     "reset": "tsx --env-file-if-exists=../../.env src/reset.ts",
+    "seed": "tsx --env-file-if-exists=../../.env src/seed.ts",
     "migrate:prod": "node dist/migrate.js"
   },
   "dependencies": {

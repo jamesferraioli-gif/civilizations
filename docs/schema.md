@@ -1,0 +1,334 @@
+# Database schema
+
+The core tables, created by the part "Core database schema" in the migration
+`packages/db/migrations/0000_core-schema.sql`. The table definitions live in
+`packages/db/src/schema.ts`, and the typed query layer is exported from `@civ/db`.
+
+Later parts add their own tables, and add columns to these tables through their own
+migrations. No part edits another part's migration. See CONTRIBUTING.md.
+
+## Entity diagram
+
+```mermaid
+erDiagram
+    users ||--o| lineages : "has one"
+    lineages ||--o{ characters : "lives as"
+    lineages ||--o{ queue_entries : "waits in"
+    worlds ||--|{ regions : "contains"
+    worlds ||--o{ characters : "is home to"
+    worlds ||--o{ queue_entries : "has queue"
+    worlds ||--o{ year_results : "records"
+    regions ||--o{ characters : "houses"
+    characters ||--o{ actions : "chooses"
+
+    users {
+        bigint id PK
+        text email "unique, case-insensitive"
+        text google_id "unique"
+        boolean reminder_opt_in
+        timestamptz deleted_at
+    }
+    lineages {
+        bigint id PK
+        bigint user_id FK "unique"
+        text name "unique, case-insensitive"
+        integer lives
+        integer longest_life
+        integer eras_witnessed
+        integer die_offs_survived
+        integer goals_completed
+        integer discoveries
+        text_array titles
+    }
+    worlds {
+        bigint id PK
+        integer number "unique"
+        text status "active or ended"
+        bigint seed
+        integer current_year
+        integer era
+        timestamptz ended_at
+        jsonb final_record
+    }
+    regions {
+        bigint id PK
+        bigint world_id FK
+        text name
+        text terrain
+        integer capacity
+        boolean discovered
+        integer food_reserve
+    }
+    characters {
+        bigint id PK
+        bigint lineage_id FK
+        bigint world_id FK
+        bigint region_id FK
+        integer born_year
+        integer died_year
+        text cause_of_death
+        text status "derived"
+        integer gold
+        integer missed_turns
+        text default_action
+    }
+    actions {
+        bigint id PK
+        bigint character_id FK
+        integer year
+        text action_type
+        text dilemma_answer
+        bigint target_project_id "no FK yet"
+    }
+    queue_entries {
+        bigint id PK
+        bigint lineage_id FK
+        bigint world_id FK
+        timestamptz joined_at
+        integer foresight
+        integer projected_birth_year
+    }
+    year_results {
+        bigint id PK
+        bigint world_id FK
+        integer year
+        jsonb summary
+    }
+    ruleset_versions {
+        bigint id PK
+        integer version "unique"
+        boolean active "one at a time"
+        jsonb config
+    }
+```
+
+## Conventions
+
+- Every id is a `bigint` identity column. Every timestamp is `timestamptz`.
+- Game years are integers. They are never derived from dates.
+- Rows are never deleted, and every foreign key is `ON DELETE RESTRICT`. History that the
+  chronicle and records depend on cannot be removed by accident.
+- Rules the design states outright are enforced by constraints, not left to application code.
+
+## Tables
+
+### users
+
+A person's account. Holds no game state.
+
+| Column            | Type        | Notes                                                   |
+| ----------------- | ----------- | ------------------------------------------------------- |
+| `id`              | bigint      | Primary key.                                            |
+| `email`           | text        | Unique ignoring case. Null only on a deleted account.   |
+| `google_id`       | text        | Unique. Null for accounts that sign in by emailed link. |
+| `reminder_opt_in` | boolean     | Default true.                                           |
+| `created_at`      | timestamptz |                                                         |
+| `deleted_at`      | timestamptz | Set when the account is deleted and its data stripped.  |
+
+Constraints: `email` may be null only when `deleted_at` is set.
+
+Private: every column. Nothing from this table is ever shown publicly.
+
+### lineages
+
+A player's permanent identity across lives and worlds, and their record. The record is only a
+record; nothing in it gives any advantage in play.
+
+| Column              | Type        | Notes                                         |
+| ------------------- | ----------- | --------------------------------------------- |
+| `id`                | bigint      | Primary key.                                  |
+| `user_id`           | bigint      | Unique, so one user has one lineage.          |
+| `name`              | text        | Unique ignoring case. Shown in the chronicle. |
+| `lives`             | integer     | Number of lives so far.                       |
+| `longest_life`      | integer     | In years.                                     |
+| `eras_witnessed`    | integer     |                                               |
+| `die_offs_survived` | integer     |                                               |
+| `goals_completed`   | integer     |                                               |
+| `discoveries`       | integer     |                                               |
+| `titles`            | text[]      | Earned from the record. Default empty.        |
+| `created_at`        | timestamptz |                                               |
+
+Constraints: the name cannot be blank, and no record counter can be negative. There is no gold
+column here, by design.
+
+The name is set once by the player. Nothing in the database forbids changing it, because two
+later parts must: account deletion replaces it, and staff can rename an offensive one. The
+"set once" rule is enforced by the naming endpoint, which offers no way to rename.
+
+Public: `name` and the record. Private: `user_id`.
+
+### worlds
+
+One run of the game, from the Stone Age until its population reaches zero.
+
+| Column         | Type        | Notes                                                   |
+| -------------- | ----------- | ------------------------------------------------------- |
+| `id`           | bigint      | Primary key.                                            |
+| `number`       | integer     | Unique. World 1, world 2, and so on.                    |
+| `status`       | text        | `active` or `ended`.                                    |
+| `seed`         | bigint      | Root of every random roll, so any year can be replayed. |
+| `current_year` | integer     | Starts at 1.                                            |
+| `era`          | integer     | Starts at 1, the Stone Age.                             |
+| `started_at`   | timestamptz |                                                         |
+| `ended_at`     | timestamptz | Set exactly when `status` is `ended`.                   |
+| `final_record` | jsonb       | Written once when the world ends.                       |
+
+Constraints: only one world can be `active` at a time, since there is one shared civilization.
+
+Public: everything except `seed`, which stays private while the world is active.
+
+### regions
+
+A place on the map. A world begins with one, the homeland.
+
+| Column         | Type    | Notes                                          |
+| -------------- | ------- | ---------------------------------------------- |
+| `id`           | bigint  | Primary key.                                   |
+| `world_id`     | bigint  |                                                |
+| `name`         | text    | Unique within its world.                       |
+| `terrain`      | text    | For example `river_valley`. Free text for now. |
+| `capacity`     | integer | How many characters the region can hold.       |
+| `discovered`   | boolean | Default false. The homeland starts discovered. |
+| `food_reserve` | integer | Default 0.                                     |
+
+Public: every column.
+
+### characters
+
+One life of a lineage in one world. A death is recorded on the row and the row is kept.
+
+| Column           | Type        | Notes                                                           |
+| ---------------- | ----------- | --------------------------------------------------------------- |
+| `id`             | bigint      | Primary key.                                                    |
+| `lineage_id`     | bigint      |                                                                 |
+| `world_id`       | bigint      |                                                                 |
+| `region_id`      | bigint      | Required. Must be a region of the same world.                   |
+| `born_year`      | integer     |                                                                 |
+| `died_year`      | integer     | Null while living. Never before `born_year`.                    |
+| `cause_of_death` | text        | Set exactly when `died_year` is set.                            |
+| `status`         | text        | Derived by the database: `living` or `dead`. Cannot be written. |
+| `gold`           | integer     | Default 0, never negative.                                      |
+| `missed_turns`   | integer     | Consecutive missed turns. Default 0.                            |
+| `default_action` | text        | Played when nothing is submitted. Default `work`.               |
+| `created_at`     | timestamptz |                                                                 |
+
+Constraints: a lineage has at most one living character at a time. A composite foreign key on
+`(region_id, world_id)` guarantees the region belongs to the character's world.
+
+Gold exists in this table and nowhere else. A new character is a new row that starts at 0, so
+gold cannot survive a death. A test fails if any other table gains a column with "gold" in its
+name.
+
+Public: lineage, region, birth and death years, cause of death, status. Private: `gold`,
+`missed_turns` and `default_action`.
+
+Indexes: `(world_id, died_year)` for "who is alive in this world", and `(lineage_id)`.
+
+### actions
+
+A character's choice for one year.
+
+| Column              | Type        | Notes                                                     |
+| ------------------- | ----------- | --------------------------------------------------------- |
+| `id`                | bigint      | Primary key.                                              |
+| `character_id`      | bigint      |                                                           |
+| `year`              | integer     | The world year the action is for.                         |
+| `action_type`       | text        | `work`, `explore`, `build`, `rest`, `learn` or `migrate`. |
+| `dilemma_answer`    | text        | `common` or `safe`. Null when the year has no dilemma.    |
+| `target_project_id` | bigint      | No foreign key until the Shared Projects part adds one.   |
+| `submitted_at`      | timestamptz |                                                           |
+| `updated_at`        | timestamptz |                                                           |
+
+Constraints: one row per character per year. A player changes their mind by updating the row,
+not by adding another.
+
+Private: every row. An individual's action and dilemma answer are never exposed, before or
+after the year resolves. Only aggregates are published.
+
+Indexes: `(year)`.
+
+### queue_entries
+
+A lineage waiting to be born: dead players and new sign-ups alike.
+
+| Column                 | Type        | Notes                                          |
+| ---------------------- | ----------- | ---------------------------------------------- |
+| `id`                   | bigint      | Primary key.                                   |
+| `lineage_id`           | bigint      |                                                |
+| `world_id`             | bigint      |                                                |
+| `joined_at`            | timestamptz | Queue order.                                   |
+| `foresight`            | integer     | Default 0. Used by ancestor predictions later. |
+| `projected_birth_year` | integer     | Null until the births part computes it.        |
+
+Constraints: a lineage is queued at most once per world.
+
+Public: position and projected birth year. Indexes: `(world_id, joined_at)`.
+
+### year_results
+
+The published outcome of one resolved year.
+
+| Column        | Type        | Notes                          |
+| ------------- | ----------- | ------------------------------ |
+| `id`          | bigint      | Primary key.                   |
+| `world_id`    | bigint      |                                |
+| `year`        | integer     |                                |
+| `summary`     | jsonb       | Aggregates only. Default `{}`. |
+| `resolved_at` | timestamptz |                                |
+
+Constraints: one row per world per year. This unique constraint is also the database's guard
+against resolving a year twice, and its index serves "latest year first" reads, since Postgres
+scans it backwards.
+
+Public: every column.
+
+### ruleset_versions
+
+A versioned set of every tunable number in the game.
+
+| Column         | Type        | Notes                      |
+| -------------- | ----------- | -------------------------- |
+| `id`           | bigint      | Primary key.               |
+| `version`      | integer     | Unique.                    |
+| `active`       | boolean     | Default false.             |
+| `config`       | jsonb       | The numbers. Default `{}`. |
+| `notes`        | text        |                            |
+| `created_at`   | timestamptz |                            |
+| `activated_at` | timestamptz |                            |
+
+Constraints: only one row can be active, enforced by a partial unique index.
+
+## Seed
+
+`pnpm db:seed` creates, only where missing:
+
+- ruleset version 1, active, with an empty placeholder config
+- world number 1: active, year 1, era 1, with a random seed
+- its region `Homeland`: discovered, terrain `river_valley`, capacity 150
+
+It is safe to run any number of times and runs on every deploy, after the migrations. It never
+creates a world in a database that already has one. The homeland's terrain and capacity are
+playtest starting values.
+
+## Commands
+
+| Command            | What it does                                                  |
+| ------------------ | ------------------------------------------------------------- |
+| `pnpm db:migrate`  | Apply pending migrations.                                     |
+| `pnpm db:seed`     | Create the first world if there is none.                      |
+| `pnpm db:rollback` | Undo the latest migration. Local and staging only.            |
+| `pnpm db:reset`    | Drop everything and re-apply migrations. Never in production. |
+
+## What later parts are expected to add
+
+Each of these is added by the owning part's own migration.
+
+| Part                              | Adds                                                            |
+| --------------------------------- | --------------------------------------------------------------- |
+| Account sign-in and sessions      | `sessions` and `magic_link_tokens` tables                       |
+| Daily resolution scheduler        | `tick_runs` table                                               |
+| Missed turns and neglect sickness | A flag on `actions` marking a defaulted action, if it needs one |
+| Gold and Skills                   | `gold_entries` and `skills` tables; a character's learned skill |
+| Shared Projects                   | `projects` tables, and the foreign key for `target_project_id`  |
+| Regions and Map                   | A migrate target on `actions`                                   |
+| Planets and Year 1000             | A `planets` table and `planet_id` on `regions`                  |

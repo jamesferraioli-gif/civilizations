@@ -46,10 +46,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: Migrations apply, and applying them again changes nothing
+      - name: Migrations and the seed apply, and applying them again changes nothing
         run: |
           node packages/db/dist/migrate.js
           node packages/db/dist/migrate.js
+          node packages/db/dist/seed.js
+          node packages/db/dist/seed.js
 
   # Required status check. Scans the full history for committed secrets.
   secret-scan:

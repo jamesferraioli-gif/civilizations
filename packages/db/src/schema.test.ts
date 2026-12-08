@@ -1,0 +1,343 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Database, type Sql, createDb } from "./client";
+import { applyMigrations, resetDatabase, rollbackLatest } from "./migrations";
+import { seedFirstWorld } from "./seed-data";
+
+// These tests rebuild the database from nothing, so they only ever run against a
+// local one: CI's Postgres service or the Docker Compose database.
+const databaseUrl = process.env.DATABASE_URL;
+const isLocal = !!databaseUrl && ["localhost", "127.0.0.1"].includes(new URL(databaseUrl).hostname);
+
+/** Every table this part owns, with exactly the columns it creates. */
+const EXPECTED_COLUMNS: Record<string, string[]> = {
+  actions: [
+    "action_type",
+    "character_id",
+    "dilemma_answer",
+    "id",
+    "submitted_at",
+    "target_project_id",
+    "updated_at",
+    "year",
+  ],
+  characters: [
+    "born_year",
+    "cause_of_death",
+    "created_at",
+    "default_action",
+    "died_year",
+    "gold",
+    "id",
+    "lineage_id",
+    "missed_turns",
+    "region_id",
+    "status",
+    "world_id",
+  ],
+  lineages: [
+    "created_at",
+    "die_offs_survived",
+    "discoveries",
+    "eras_witnessed",
+    "goals_completed",
+    "id",
+    "lives",
+    "longest_life",
+    "name",
+    "titles",
+    "user_id",
+  ],
+  queue_entries: ["foresight", "id", "joined_at", "lineage_id", "projected_birth_year", "world_id"],
+  regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
+  ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
+  users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
+  worlds: [
+    "current_year",
+    "ended_at",
+    "era",
+    "final_record",
+    "id",
+    "number",
+    "seed",
+    "started_at",
+    "status",
+  ],
+  year_results: ["id", "resolved_at", "summary", "world_id", "year"],
+};
+
+const UNIQUE_VIOLATION = "23505";
+const FOREIGN_KEY_VIOLATION = "23503";
+const NOT_NULL_VIOLATION = "23502";
+const CHECK_VIOLATION = "23514";
+
+/** Resolves to the Postgres error code a query fails with, or "no error". */
+async function errorCode(query: PromiseLike<unknown>): Promise<string> {
+  try {
+    await query;
+    return "no error";
+  } catch (error) {
+    return (error as { code?: string }).code ?? "unknown error";
+  }
+}
+
+describe.skipIf(!isLocal)("core schema", () => {
+  let sql: Sql;
+  let db: Database;
+  let close: () => Promise<void>;
+
+  // Rows shared by the constraint tests, created once the first world is seeded.
+  let worldId: number;
+  let homelandId: number;
+  let otherWorldRegionId: number;
+  let ashLineageId: number;
+  let characterId: number;
+
+  const publicColumns = async () => {
+    const rows = await sql<{ table_name: string; column_name: string }[]>`
+      select table_name, column_name from information_schema.columns
+      where table_schema = 'public' order by table_name, column_name
+    `;
+    const tables: Record<string, string[]> = {};
+    for (const row of rows) (tables[row.table_name] ??= []).push(row.column_name);
+    return tables;
+  };
+
+  const newUser = async (email: string) => {
+    const [row] = await sql`insert into users (email) values (${email}) returning id`;
+    return row!.id as number;
+  };
+
+  const newLineage = async (userId: number, name: string) => {
+    const [row] = await sql`
+      insert into lineages (user_id, name) values (${userId}, ${name}) returning id
+    `;
+    return row!.id as number;
+  };
+
+  beforeAll(async () => {
+    ({ sql, db, close } = createDb(databaseUrl!, { max: 1 }));
+    await resetDatabase(sql);
+  });
+
+  afterAll(async () => {
+    await close();
+  });
+
+  it("creates exactly the nine core tables, with exactly the documented columns", async () => {
+    expect(await publicColumns()).toEqual(EXPECTED_COLUMNS);
+  });
+
+  it("seeds one active world in year 1 of era 1 with a discovered homeland", async () => {
+    expect(await seedFirstWorld(db)).toEqual({
+      rulesetVersionCreated: true,
+      worldCreated: true,
+      homelandCreated: true,
+    });
+
+    const worlds = await sql`select id, number, status, current_year, era from worlds`;
+    expect(worlds).toHaveLength(1);
+    expect(worlds[0]).toMatchObject({ number: 1, status: "active", current_year: 1, era: 1 });
+
+    const regions = await sql`select id, world_id, name, discovered from regions`;
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toMatchObject({ name: "Homeland", discovered: true });
+
+    const rulesets = await sql`select version, active from ruleset_versions`;
+    expect(rulesets).toEqual([{ version: 1, active: true }]);
+
+    worldId = Number(worlds[0]!.id);
+    homelandId = Number(regions[0]!.id);
+  });
+
+  it("creates no duplicates when the seed runs again", async () => {
+    expect(await seedFirstWorld(db)).toEqual({
+      rulesetVersionCreated: false,
+      worldCreated: false,
+      homelandCreated: false,
+    });
+    const [counts] = await sql`
+      select (select count(*)::int from worlds) as worlds,
+             (select count(*)::int from regions) as regions,
+             (select count(*)::int from ruleset_versions) as rulesets
+    `;
+    expect(counts).toEqual({ worlds: 1, regions: 1, rulesets: 1 });
+  });
+
+  it("rejects a lineage name that differs only by case, and a second lineage for one user", async () => {
+    const ash = await newUser("ash@example.com");
+    const other = await newUser("other@example.com");
+    ashLineageId = await newLineage(ash, "Ash");
+
+    expect(await errorCode(newLineage(other, "ASH"))).toBe(UNIQUE_VIOLATION);
+    expect(await errorCode(newLineage(ash, "Birch"))).toBe(UNIQUE_VIOLATION);
+    expect(await errorCode(newLineage(other, "   "))).toBe(CHECK_VIOLATION);
+  });
+
+  it("gives a new character no gold, no missed turns, Work as its default and a living status", async () => {
+    const [character] = await sql`
+      insert into characters (lineage_id, world_id, region_id, born_year)
+      values (${ashLineageId}, ${worldId}, ${homelandId}, 1)
+      returning id, gold, missed_turns, default_action, status
+    `;
+    expect(character).toMatchObject({
+      gold: 0,
+      missed_turns: 0,
+      default_action: "work",
+      status: "living",
+    });
+    characterId = Number(character!.id);
+  });
+
+  it("keeps gold on characters only, and never below zero", async () => {
+    const goldColumns = await sql`
+      select table_name from information_schema.columns
+      where table_schema = 'public' and column_name ilike '%gold%'
+    `;
+    expect(goldColumns).toEqual([{ table_name: "characters" }]);
+    expect(await errorCode(sql`update characters set gold = -1 where id = ${characterId}`)).toBe(
+      CHECK_VIOLATION,
+    );
+  });
+
+  it("requires a region, and one that belongs to the character's own world", async () => {
+    const [otherWorld] = await sql`
+      insert into worlds (number, status, seed, ended_at)
+      values (2, 'ended', 42, now()) returning id
+    `;
+    const [otherRegion] = await sql`
+      insert into regions (world_id, name, terrain, capacity)
+      values (${otherWorld!.id}, 'Elsewhere', 'steppe', 10) returning id
+    `;
+    otherWorldRegionId = Number(otherRegion!.id);
+    const pine = await newLineage(await newUser("pine@example.com"), "Pine");
+
+    expect(
+      await errorCode(
+        sql`insert into characters (lineage_id, world_id, region_id, born_year)
+            values (${pine}, ${worldId}, null, 1)`,
+      ),
+    ).toBe(NOT_NULL_VIOLATION);
+    expect(
+      await errorCode(
+        sql`insert into characters (lineage_id, world_id, region_id, born_year)
+            values (${pine}, ${worldId}, ${otherWorldRegionId}, 1)`,
+      ),
+    ).toBe(FOREIGN_KEY_VIOLATION);
+  });
+
+  it("allows one action per character per year, and lets the player change it", async () => {
+    await sql`
+      insert into actions (character_id, year, action_type) values (${characterId}, 1, 'work')
+    `;
+    expect(
+      await errorCode(
+        sql`insert into actions (character_id, year, action_type)
+            values (${characterId}, 1, 'rest')`,
+      ),
+    ).toBe(UNIQUE_VIOLATION);
+
+    await sql`
+      update actions set action_type = 'rest', dilemma_answer = 'common'
+      where character_id = ${characterId} and year = 1
+    `;
+    const rows = await sql`select action_type, dilemma_answer from actions`;
+    expect(rows).toEqual([{ action_type: "rest", dilemma_answer: "common" }]);
+
+    expect(
+      await errorCode(
+        sql`insert into actions (character_id, year, action_type)
+            values (${characterId}, 2, 'dance')`,
+      ),
+    ).toBe(CHECK_VIOLATION);
+  });
+
+  it("allows one living character per lineage", async () => {
+    expect(
+      await errorCode(
+        sql`insert into characters (lineage_id, world_id, region_id, born_year)
+            values (${ashLineageId}, ${worldId}, ${homelandId}, 2)`,
+      ),
+    ).toBe(UNIQUE_VIOLATION);
+  });
+
+  it("records a death on the row, and starts the next life with no gold", async () => {
+    await sql`update characters set gold = 7 where id = ${characterId}`;
+
+    expect(
+      await errorCode(sql`update characters set died_year = 5 where id = ${characterId}`),
+    ).toBe(CHECK_VIOLATION);
+    expect(
+      await errorCode(
+        sql`update characters set died_year = 0, cause_of_death = 'famine'
+            where id = ${characterId}`,
+      ),
+    ).toBe(CHECK_VIOLATION);
+
+    const [dead] = await sql`
+      update characters set died_year = 5, cause_of_death = 'famine'
+      where id = ${characterId} returning status, gold
+    `;
+    expect(dead).toEqual({ status: "dead", gold: 7 });
+
+    const [reborn] = await sql`
+      insert into characters (lineage_id, world_id, region_id, born_year)
+      values (${ashLineageId}, ${worldId}, ${homelandId}, 9)
+      returning status, gold
+    `;
+    expect(reborn).toEqual({ status: "living", gold: 0 });
+
+    const [history] = await sql`
+      select count(*)::int as lives from characters where lineage_id = ${ashLineageId}
+    `;
+    expect(history).toEqual({ lives: 2 });
+  });
+
+  it("allows only one active ruleset version", async () => {
+    expect(
+      await errorCode(sql`insert into ruleset_versions (version, active) values (2, true)`),
+    ).toBe(UNIQUE_VIOLATION);
+    expect(
+      await errorCode(sql`insert into ruleset_versions (version, active) values (2, false)`),
+    ).toBe("no error");
+  });
+
+  it("allows only one active world, and an ended world must have an end time", async () => {
+    expect(await errorCode(sql`insert into worlds (number, seed) values (3, 7)`)).toBe(
+      UNIQUE_VIOLATION,
+    );
+    expect(
+      await errorCode(sql`insert into worlds (number, status, seed) values (3, 'ended', 7)`),
+    ).toBe(CHECK_VIOLATION);
+  });
+
+  it("treats emails as case-insensitive and allows a blank one only on a deleted account", async () => {
+    expect(await errorCode(newUser("ASH@example.com"))).toBe(UNIQUE_VIOLATION);
+    expect(await errorCode(sql`insert into users (email) values (null)`)).toBe(CHECK_VIOLATION);
+    expect(await errorCode(sql`insert into users (email, deleted_at) values (null, now())`)).toBe(
+      "no error",
+    );
+  });
+
+  it("queues a lineage once per world and stores one result per world per year", async () => {
+    await sql`insert into queue_entries (lineage_id, world_id) values (${ashLineageId}, ${worldId})`;
+    expect(
+      await errorCode(
+        sql`insert into queue_entries (lineage_id, world_id)
+            values (${ashLineageId}, ${worldId})`,
+      ),
+    ).toBe(UNIQUE_VIOLATION);
+
+    await sql`insert into year_results (world_id, year) values (${worldId}, 1)`;
+    expect(
+      await errorCode(sql`insert into year_results (world_id, year) values (${worldId}, 1)`),
+    ).toBe(UNIQUE_VIOLATION);
+  });
+
+  it("rolls the migration back to an empty database and applies it again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0000_core-schema");
+    expect(await publicColumns()).toEqual({});
+
+    await applyMigrations(sql);
+    expect(await publicColumns()).toEqual(EXPECTED_COLUMNS);
+  });
+});
