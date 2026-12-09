@@ -33,7 +33,8 @@ export const WORLD_STATUSES = ["active", "ended"] as const;
 export type WorldStatus = (typeof WORLD_STATUSES)[number];
 
 /** A dilemma has two answers: the common good, or personal safety. */
-export const DILEMMA_ANSWERS = ["common", "safe"] as const;
+// The two choices a dilemma offers. What each one means is part of the dilemma.
+export const DILEMMA_ANSWERS = ["a", "b"] as const;
 export type DilemmaAnswer = (typeof DILEMMA_ANSWERS)[number];
 
 const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
@@ -219,6 +220,10 @@ export const actions = pgTable(
     dilemmaAnswer: text("dilemma_answer").$type<DilemmaAnswer>(),
     // No foreign key yet: the projects table arrives with the Shared Projects part.
     targetProjectId: bigint("target_project_id", { mode: "number" }),
+    // Where a Migrate action is headed. Null for every other action.
+    targetRegionId: bigint("target_region_id", { mode: "number" }).references(() => regions.id, {
+      onDelete: "restrict",
+    }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -349,6 +354,46 @@ export const magicLinkTokens = pgTable(
   ],
 );
 
+export const TICK_RUN_STATUSES = ["running", "succeeded", "failed"] as const;
+export type TickRunStatus = (typeof TICK_RUN_STATUSES)[number];
+
+/**
+ * One row per attempt to resolve a year. While a row is `running`, the year is
+ * closed: no action can be submitted or changed.
+ *
+ * The resolver must insert its `running` row while holding a FOR UPDATE lock on
+ * the world's row. Submitting an action holds a FOR SHARE lock on the same row,
+ * so the two can never overlap.
+ */
+export const tickRuns = pgTable(
+  "tick_runs",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    status: text("status").$type<TickRunStatus>().notNull().default("running"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // Why a failed run failed. Null otherwise.
+    error: text("error"),
+  },
+  (t) => [
+    // A world resolves one year at a time.
+    uniqueIndex("tick_runs_one_running_per_world_key")
+      .on(t.worldId)
+      .where(sql`${t.status} = 'running'`),
+    index("tick_runs_world_id_year_idx").on(t.worldId, t.year),
+    check("tick_runs_status_valid", sql`${t.status} in (${inList(TICK_RUN_STATUSES)})`),
+    check("tick_runs_year_positive", sql`${t.year} >= 1`),
+    check(
+      "tick_runs_finished_has_end_time",
+      sql`(${t.status} = 'running') = (${t.finishedAt} is null)`,
+    ),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Lineage = typeof lineages.$inferSelect;
 export type World = typeof worlds.$inferSelect;
@@ -360,6 +405,7 @@ export type YearResult = typeof yearResults.$inferSelect;
 export type RulesetVersion = typeof rulesetVersions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
+export type TickRun = typeof tickRuns.$inferSelect;
 
 export type NewUser = typeof users.$inferInsert;
 export type NewLineage = typeof lineages.$inferInsert;

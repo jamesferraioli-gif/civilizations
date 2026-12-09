@@ -1,4 +1,4 @@
-import { loadEnv } from "@civ/config";
+import { loadEnv, yearDeadline } from "@civ/config";
 import { checkConnection, createDb, getActiveRuleset } from "@civ/db";
 import { buildApp } from "./app";
 import { googleClient } from "./auth/google";
@@ -33,6 +33,11 @@ const app = buildApp({
   },
   blockedLineageNames: () =>
     getActiveRuleset(db).then((active) => active.ruleset.lineage.blockedNames),
+  turn: {
+    childhoodYears: () =>
+      getActiveRuleset(db).then((active) => active.ruleset.births.childhoodYears),
+    yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
+  },
   logger: true,
 });
 

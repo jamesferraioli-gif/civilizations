@@ -10,6 +10,7 @@ import {
   loadEnv,
   loadWebEnv,
   nextDeadline,
+  yearDeadline,
 } from "./index";
 
 const repoFile = (name: string) =>
@@ -162,6 +163,27 @@ describe("decideRun", () => {
   it("always runs when forced", () => {
     const options = { appEnv: "staging", yearIntervalMinutes: null, force: true } as const;
     expect(decideRun(at("2026-03-09T12:34:00Z"), options).due).toBe(true);
+  });
+});
+
+describe("yearDeadline", () => {
+  const at = (iso: string) => new Date(iso);
+
+  it("is the next 00:00 UTC after the year began", () => {
+    const options = { appEnv: "production", yearIntervalMinutes: null } as const;
+    expect(yearDeadline(at("2026-05-01T00:00:40Z"), options)).toEqual(at("2026-05-02T00:00:00Z"));
+    expect(yearDeadline(at("2026-05-01T23:59:59Z"), options)).toEqual(at("2026-05-02T00:00:00Z"));
+    // A year that began exactly at midnight closes a full day later.
+    expect(yearDeadline(at("2026-05-01T00:00:00Z"), options)).toEqual(at("2026-05-02T00:00:00Z"));
+  });
+
+  it("follows the staging interval when one is set, and only on staging", () => {
+    const staging = { appEnv: "staging", yearIntervalMinutes: 10 } as const;
+    expect(yearDeadline(at("2026-05-01T12:10:05Z"), staging)).toEqual(at("2026-05-01T12:20:00Z"));
+    expect(yearDeadline(at("2026-05-01T12:10:00Z"), staging)).toEqual(at("2026-05-01T12:20:00Z"));
+    expect(
+      yearDeadline(at("2026-05-01T12:10:05Z"), { appEnv: "staging", yearIntervalMinutes: null }),
+    ).toEqual(at("2026-05-02T00:00:00Z"));
   });
 });
 

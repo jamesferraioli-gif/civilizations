@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
 import { installLineage } from "./lineage/routes";
+import { type TurnDeps, installTurn } from "./turn/routes";
 
 export interface AppDeps {
   /** Git commit hash of the running build. */
@@ -13,6 +14,8 @@ export interface AppDeps {
   auth?: AuthDeps;
   /** Names no lineage may take, from the active ruleset. Left out, none are blocked. */
   blockedLineageNames?: () => Promise<readonly string[]>;
+  /** The turn endpoints. Needs `auth`. Left out, they do not exist. */
+  turn?: Omit<TurnDeps, "db" | "now">;
   logger?: boolean;
 }
 
@@ -36,6 +39,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       blockedNames: deps.blockedLineageNames ?? (async () => []),
       now: deps.auth.now,
     });
+    if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });
   }
 
   // 200 only when the database is reachable, so deploy smoke tests and the
