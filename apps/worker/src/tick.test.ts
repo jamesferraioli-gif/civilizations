@@ -9,6 +9,9 @@ const env = (overrides: Partial<ServerEnv>): ServerEnv => ({
   apiPort: 4000,
   gitCommit: "abc1234",
   yearIntervalMinutes: null,
+  appUrl: null,
+  email: null,
+  google: null,
   ...overrides,
 });
 
@@ -18,9 +21,11 @@ function run(options: {
   force?: boolean;
   databaseOk?: boolean;
   rulesetVersion?: number | null;
+  sweepFails?: boolean;
 }) {
   const logs: Record<string, unknown>[] = [];
   let databaseChecks = 0;
+  let sweeps = 0;
   return tick({
     env: options.env,
     now: new Date(options.now),
@@ -31,8 +36,13 @@ function run(options: {
     },
     loadRulesetVersion: async () =>
       options.rulesetVersion === undefined ? 1 : options.rulesetVersion,
+    sweepExpiredAuth: async () => {
+      sweeps++;
+      if (options.sweepFails) throw new Error("sweep failed");
+      return { sessions: 2, magicLinks: 3 };
+    },
     log: (entry) => logs.push(entry),
-  }).then((exitCode) => ({ exitCode, logs, databaseChecks }));
+  }).then((exitCode) => ({ exitCode, logs, databaseChecks, sweeps }));
 }
 
 describe("worker tick", () => {
@@ -77,5 +87,28 @@ describe("worker tick", () => {
     });
     expect(result.exitCode).toBe(1);
     expect(result.logs[0]).toMatchObject({ event: "worker.run", rulesetVersion: null });
+  });
+
+  it("clears expired sessions and sign-in links on a due run only", async () => {
+    const staging = env({ yearIntervalMinutes: 10 });
+    const due = await run({ env: staging, now: "2026-05-01T12:10:00Z" });
+    expect(due.sweeps).toBe(1);
+    expect(due.logs[1]).toEqual({ event: "worker.auth_sweep", sessions: 2, magicLinks: 3 });
+
+    const skipped = await run({ env: staging, now: "2026-05-01T12:11:00Z" });
+    expect(skipped.sweeps).toBe(0);
+
+    const noDatabase = await run({ env: staging, now: "2026-05-01T12:10:00Z", databaseOk: false });
+    expect(noDatabase.sweeps).toBe(0);
+  });
+
+  it("logs a failed clean-up without failing the run", async () => {
+    const result = await run({
+      env: env({ yearIntervalMinutes: 10 }),
+      now: "2026-05-01T12:10:00Z",
+      sweepFails: true,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.logs[1]).toMatchObject({ event: "worker.auth_sweep_failed" });
   });
 });

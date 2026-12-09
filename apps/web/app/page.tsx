@@ -1,4 +1,6 @@
 import { loadWebEnv, nextDeadline } from "@civ/config";
+import Link from "next/link";
+import { getMe } from "../lib/api";
 
 // Rendered per request: the page reports live API status, which must never be cached.
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export default async function HomePage() {
   const env = loadWebEnv();
   const health = await getApiHealth(env.apiUrl);
   const deadline = nextDeadline(new Date());
+  const me = await getMe();
 
   const rows: [string, string][] = [
     ["Environment", env.appEnv],
@@ -42,6 +45,17 @@ export default async function HomePage() {
       <header className="space-y-2">
         <h1 className="text-4xl font-semibold tracking-tight">Civilizations</h1>
         <p className="text-stone-400">One shared civilization. One action a day.</p>
+        <p>
+          {me ? (
+            <Link href={me.hasLineage ? "/home" : "/lineage/new"} className="underline">
+              Continue as {me.email}
+            </Link>
+          ) : (
+            <Link href="/sign-in" className="underline">
+              Sign in
+            </Link>
+          )}
+        </p>
       </header>
 
       <section aria-labelledby="status-heading" className="rounded-lg border border-stone-800 p-5">

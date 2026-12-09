@@ -1,0 +1,270 @@
+import { createHash } from "node:crypto";
+import { AUTH } from "@civ/config";
+import {
+  type Database,
+  type SignedInUser,
+  consumeMagicLink,
+  countRecentMagicLinks,
+  createMagicLink,
+  createSession,
+  deleteSession,
+  findOrCreateUser,
+  findSessionUser,
+  newToken,
+  normaliseEmail,
+  userHasLineage,
+} from "@civ/db";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { GoogleClient } from "./google";
+import type { Mailer } from "./mailer";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** The signed-in user, or null. Set for every request by the session hook. */
+    user: SignedInUser | null;
+  }
+}
+
+export interface AuthDeps {
+  db: Database;
+  /**
+   * Public address of the web app, with no trailing slash. Every link and
+   * redirect is built from it. It never comes from a request header, which a
+   * caller could forge to point a sign-in link at their own site.
+   */
+  appUrl: string | null;
+  /** Null switches email sign-in off. */
+  mailer: Mailer | null;
+  /** Null switches Google sign-in off. */
+  google: GoogleClient | null;
+  now?: () => Date;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const NOT_SIGNED_IN = { code: "NOT_SIGNED_IN", message: "Sign in to continue." } as const;
+
+/** Every route under /api/me is private. Everything else is open to spectators. */
+function isPrivatePath(url: string): boolean {
+  const path = url.split("?", 1)[0] ?? "";
+  return path === "/api/me" || path.startsWith("/api/me/");
+}
+
+/**
+ * Guard for a route that needs a signed-in user. Routes under /api/me are already
+ * covered by the session hook; use this for a private route anywhere else.
+ */
+export async function requireUser(request: FastifyRequest, reply: FastifyReply) {
+  if (!request.user) return reply.code(401).send(NOT_SIGNED_IN);
+}
+
+/**
+ * Marks a route as public on purpose: it works with or without a session, and
+ * `request.user` says which. It does nothing at run time. It exists so that
+ * spectator access to a route is a visible decision in the code.
+ */
+export async function optionalUser() {}
+
+/**
+ * Adds sign-in to the app: the session hook that sets `request.user`, and the
+ * routes for emailed links, Google, sign-out and the signed-in user.
+ */
+export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+  const secure = deps.appUrl?.startsWith("https://") ?? true;
+  const redirectUri = `${deps.appUrl}/api/auth/callback`;
+
+  app.register(cookie);
+  app.register(rateLimit, { global: false });
+
+  // Runs once the two plugins above have loaded, so cookies are parsed before
+  // the session hook reads them.
+  app.after(() => {
+    app.decorateRequest("user", null);
+
+    app.addHook("onRequest", async (request, reply) => {
+      const token = request.cookies[AUTH.sessionCookie];
+      request.user = token ? await findSessionUser(db, { token, now: now() }) : null;
+      if (!request.user && isPrivatePath(request.url)) {
+        return reply.code(401).send(NOT_SIGNED_IN);
+      }
+    });
+
+    const sessionCookieOptions = {
+      httpOnly: true,
+      secure,
+      sameSite: "lax",
+      path: "/",
+    } as const;
+    const oauthCookieOptions = { ...sessionCookieOptions, path: "/api/auth" } as const;
+
+    const toSignIn = (reply: FastifyReply, error: string) =>
+      reply.redirect(`${deps.appUrl}/sign-in?error=${error}`);
+
+    /** Replaces any existing session with a new one and sends the player onward. */
+    async function signIn(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
+      const previous = request.cookies[AUTH.sessionCookie];
+      if (previous) await deleteSession(db, previous);
+
+      const token = await createSession(db, {
+        userId: user.id,
+        now: now(),
+        ttlDays: AUTH.sessionTtlDays,
+      });
+      reply.setCookie(AUTH.sessionCookie, token, {
+        ...sessionCookieOptions,
+        maxAge: AUTH.sessionTtlDays * 24 * 60 * 60,
+      });
+      const next = (await userHasLineage(db, user.id)) ? "/home" : "/lineage/new";
+      return reply.redirect(`${deps.appUrl}${next}`);
+    }
+
+    // Which sign-in methods are switched on, for the sign-in page.
+    app.get("/api/auth/providers", { preHandler: optionalUser }, async () => ({
+      email: !!deps.mailer && !!deps.appUrl,
+      google: !!deps.google && !!deps.appUrl,
+    }));
+
+    const magicLinkBody = z.strictObject({ email: z.email().max(254) });
+
+    app.post("/api/auth/magic-link", { preHandler: optionalUser }, async (request, reply) => {
+      if (!deps.mailer || !deps.appUrl) {
+        return reply.code(503).send({
+          code: "EMAIL_SIGN_IN_UNAVAILABLE",
+          message: "Signing in by email is not set up yet.",
+        });
+      }
+      const body = magicLinkBody.safeParse(request.body);
+      if (!body.success) {
+        return reply
+          .code(400)
+          .send({ code: "INVALID_EMAIL", message: "Enter a valid email address." });
+      }
+      const email = normaliseEmail(body.data.email);
+
+      const recent = await countRecentMagicLinks(db, {
+        email,
+        ip: request.ip,
+        since: new Date(now().getTime() - HOUR_MS),
+      });
+      if (Math.max(recent.byEmail, recent.byIp) >= AUTH.magicLinkMaxPerHour) {
+        return reply.code(429).send({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many sign-in links requested. Try again in an hour.",
+        });
+      }
+
+      const token = await createMagicLink(db, {
+        email,
+        ip: request.ip,
+        now: now(),
+        ttlMinutes: AUTH.magicLinkTtlMinutes,
+      });
+      try {
+        // The link opens a page with a button, not the callback itself, so an
+        // email scanner that fetches the link does not use it up.
+        await deps.mailer.sendMagicLink({
+          to: email,
+          url: `${deps.appUrl}/sign-in/confirm?token=${token}`,
+          ttlMinutes: AUTH.magicLinkTtlMinutes,
+        });
+      } catch (error) {
+        request.log.error({ err: error }, "sign-in email could not be sent");
+        return reply.code(502).send({
+          code: "EMAIL_NOT_SENT",
+          message: "The sign-in email could not be sent. Try again in a moment.",
+        });
+      }
+
+      // The same body whether or not this email has an account, so the form
+      // cannot be used to find out who plays.
+      return { status: "sent" };
+    });
+
+    app.get("/api/auth/google", { preHandler: optionalUser }, async (_request, reply) => {
+      if (!deps.google || !deps.appUrl) return toSignIn(reply, "google_unavailable");
+
+      const state = newToken();
+      const codeVerifier = newToken();
+      const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+      reply.setCookie(AUTH.oauthCookie, `${state}.${codeVerifier}`, {
+        ...oauthCookieOptions,
+        maxAge: AUTH.oauthTtlMinutes * 60,
+      });
+      return reply.redirect(deps.google.authorizationUrl({ state, codeChallenge, redirectUri }));
+    });
+
+    const callbackQuery = z.object({
+      token: z.string().min(1).optional(),
+      code: z.string().min(1).optional(),
+      state: z.string().min(1).optional(),
+    });
+
+    app.get(
+      "/api/auth/callback",
+      {
+        preHandler: optionalUser,
+        config: {
+          rateLimit: { max: AUTH.callbackMaxPerMinute, timeWindow: "1 minute" },
+        },
+      },
+      async (request, reply) => {
+        if (!deps.appUrl) return reply.code(503).send({ code: "SIGN_IN_UNAVAILABLE" });
+        const query = callbackQuery.safeParse(request.query);
+        if (!query.success) return toSignIn(reply, "failed");
+        const { token, code, state } = query.data;
+
+        // An emailed link.
+        if (token) {
+          const email = await consumeMagicLink(db, { token, now: now() });
+          if (!email) return toSignIn(reply, "expired");
+          const found = await findOrCreateUser(db, { email });
+          if (found.status !== "ok") return toSignIn(reply, "failed");
+          return signIn(request, reply, found.user);
+        }
+
+        // Coming back from Google.
+        if (code && state && deps.google) {
+          const [expectedState, codeVerifier] = (request.cookies[AUTH.oauthCookie] ?? "").split(
+            ".",
+          );
+          reply.clearCookie(AUTH.oauthCookie, oauthCookieOptions);
+          if (!expectedState || !codeVerifier || expectedState !== state) {
+            return toSignIn(reply, "failed");
+          }
+          let profile;
+          try {
+            profile = await deps.google.fetchProfile({ code, codeVerifier, redirectUri });
+          } catch (error) {
+            request.log.error({ err: error }, "Google sign-in failed");
+            return toSignIn(reply, "failed");
+          }
+          // An unverified address could belong to someone else.
+          if (!profile.emailVerified) return toSignIn(reply, "failed");
+          const found = await findOrCreateUser(db, { email: profile.email, googleId: profile.sub });
+          if (found.status !== "ok") return toSignIn(reply, "failed");
+          return signIn(request, reply, found.user);
+        }
+
+        return toSignIn(reply, "failed");
+      },
+    );
+
+    app.post("/api/auth/signout", { preHandler: optionalUser }, async (request, reply) => {
+      const token = request.cookies[AUTH.sessionCookie];
+      if (token) await deleteSession(db, token);
+      reply.clearCookie(AUTH.sessionCookie, sessionCookieOptions);
+      return { status: "signed_out" };
+    });
+
+    // Private by its path: the session hook has already returned 401 if nobody is signed in.
+    app.get("/api/me", async (request) => {
+      const user = request.user!;
+      return { email: user.email, hasLineage: await userHasLineage(db, user.id) };
+    });
+  });
+}

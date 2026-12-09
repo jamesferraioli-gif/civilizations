@@ -89,6 +89,39 @@ describe("loadEnv", () => {
   });
 });
 
+describe("sign-in settings", () => {
+  const hosted = { DATABASE_URL: "postgres://u:p@h/d", REDIS_URL: "rediss://h:6379" };
+
+  it("defaults the app URL locally and leaves both sign-in methods off", () => {
+    const env = loadEnv({});
+    expect(env.appUrl).toBe("http://localhost:3000");
+    expect(env.email).toBeNull();
+    expect(env.google).toBeNull();
+  });
+
+  it("starts in staging with no sign-in settings at all, with sign-in switched off", () => {
+    const env = loadEnv({ ...hosted, APP_ENV: "staging" });
+    expect(env.appUrl).toBeNull();
+    expect(env.email).toBeNull();
+    expect(env.google).toBeNull();
+  });
+
+  it("switches a method on only when both of its settings are present", () => {
+    const base = { ...hosted, APP_ENV: "staging", APP_URL: "https://play.example.com/" };
+    expect(loadEnv({ ...base, RESEND_API_KEY: "key" }).email).toBeNull();
+    expect(loadEnv({ ...base, RESEND_API_KEY: "key", EMAIL_FROM: "Civ <a@b.c>" }).email).toEqual({
+      resendApiKey: "key",
+      from: "Civ <a@b.c>",
+    });
+    expect(loadEnv({ ...base, GOOGLE_CLIENT_ID: "id" }).google).toBeNull();
+    expect(loadEnv({ ...base, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s" }).google).toEqual({
+      clientId: "id",
+      clientSecret: "s",
+    });
+    expect(loadEnv(base).appUrl).toBe("https://play.example.com");
+  });
+});
+
 describe("loadWebEnv", () => {
   it("builds the API URL from the internal host and port on the platform", () => {
     const env = loadWebEnv({ APP_ENV: "staging", API_INTERNAL_HOSTPORT: "civ-staging-api:10000" });

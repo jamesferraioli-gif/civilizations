@@ -12,6 +12,7 @@ export const LOCAL_DEFAULTS = {
   DATABASE_URL: "postgres://civ:civ@localhost:5432/civilizations",
   REDIS_URL: "redis://localhost:6379",
   API_URL: "http://localhost:4000",
+  APP_URL: "http://localhost:3000",
 } as const;
 
 /** Variables a developer may set. .env.example must list exactly these; a test checks it. */
@@ -21,6 +22,11 @@ export const ENV_EXAMPLE_NAMES = [
   "REDIS_URL",
   "API_PORT",
   "API_URL",
+  "APP_URL",
+  "RESEND_API_KEY",
+  "EMAIL_FROM",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
   "GIT_COMMIT",
   "STAGING_YEAR_INTERVAL_MINUTES",
 ] as const;
@@ -56,6 +62,11 @@ const rawSchema = z.object({
   PORT: optional(port),
   API_URL: optional(z.string().regex(/^https?:\/\//, "must start with http:// or https://")),
   API_INTERNAL_HOSTPORT: optional(z.string()),
+  APP_URL: optional(z.string().regex(/^https?:\/\//, "must start with http:// or https://")),
+  RESEND_API_KEY: optional(z.string()),
+  EMAIL_FROM: optional(z.string()),
+  GOOGLE_CLIENT_ID: optional(z.string()),
+  GOOGLE_CLIENT_SECRET: optional(z.string()),
   GIT_COMMIT: optional(z.string()),
   RENDER_GIT_COMMIT: optional(z.string()),
   STAGING_YEAR_INTERVAL_MINUTES: optional(z.coerce.number().int().min(1).max(1440)),
@@ -88,6 +99,16 @@ export interface ServerEnv {
    * Always null outside staging, so production ignores STAGING_YEAR_INTERVAL_MINUTES.
    */
   yearIntervalMinutes: number | null;
+  /**
+   * Public address of the web app, with no trailing slash. Sign-in links and the
+   * Google redirect are built from it, never from a request header. Null when it
+   * is not configured, which switches sign-in off.
+   */
+  appUrl: string | null;
+  /** Email sign-in. Null until RESEND_API_KEY and EMAIL_FROM are both set. */
+  email: { resendApiKey: string; from: string } | null;
+  /** Google sign-in. Null until both Google variables are set. */
+  google: { clientId: string; clientSecret: string } | null;
 }
 
 /** Environment for the API and the worker. Throws EnvError naming every problem at once. */
@@ -112,6 +133,18 @@ export function loadEnv(source: EnvSource = process.env): ServerEnv {
     apiPort: raw.API_PORT ?? raw.PORT ?? 4000,
     gitCommit: raw.GIT_COMMIT ?? raw.RENDER_GIT_COMMIT ?? "unknown",
     yearIntervalMinutes: appEnv === "staging" ? (raw.STAGING_YEAR_INTERVAL_MINUTES ?? null) : null,
+    // Sign-in settings are optional everywhere. A method whose settings are
+    // missing is switched off; nothing fails to start.
+    appUrl:
+      (raw.APP_URL ?? (local ? LOCAL_DEFAULTS.APP_URL : undefined))?.replace(/\/+$/, "") ?? null,
+    email:
+      raw.RESEND_API_KEY && raw.EMAIL_FROM
+        ? { resendApiKey: raw.RESEND_API_KEY, from: raw.EMAIL_FROM }
+        : null,
+    google:
+      raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET
+        ? { clientId: raw.GOOGLE_CLIENT_ID, clientSecret: raw.GOOGLE_CLIENT_SECRET }
+        : null,
   });
 }
 

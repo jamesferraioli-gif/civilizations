@@ -1,5 +1,6 @@
 /**
- * The core tables, owned by the part "Core database schema".
+ * The core tables, owned by the part "Core database schema", followed by tables
+ * added by later parts. Each table's comment names the part that owns it.
  *
  * Later parts add their own tables, and add columns to these ones through their
  * own migrations. Never edit a migration that has already run; see CONTRIBUTING.md.
@@ -300,6 +301,54 @@ export const rulesetVersions = pgTable(
   ],
 );
 
+/**
+ * A signed-in browser. Owned by the part "Account sign-in and sessions".
+ * Only a hash of the session token is stored, so a copy of this table cannot be
+ * used to sign in as anyone.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    unique("sessions_token_hash_key").on(t.tokenHash),
+    index("sessions_user_id_idx").on(t.userId),
+    index("sessions_expires_at_idx").on(t.expiresAt),
+  ],
+);
+
+/**
+ * A sign-in link that was emailed. Works once, for a short time. Owned by the
+ * part "Account sign-in and sessions". Only a hash of the token is stored.
+ */
+export const magicLinkTokens = pgTable(
+  "magic_link_tokens",
+  {
+    id: id(),
+    // Lowercased. Not a foreign key: the user row is created when the link is used.
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    // Where the request came from, for the hourly limit. Removed with the row.
+    requestedIp: text("requested_ip"),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("magic_link_tokens_token_hash_key").on(t.tokenHash),
+    index("magic_link_tokens_email_created_at_idx").on(t.email, t.createdAt),
+    index("magic_link_tokens_requested_ip_created_at_idx").on(t.requestedIp, t.createdAt),
+    index("magic_link_tokens_expires_at_idx").on(t.expiresAt),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Lineage = typeof lineages.$inferSelect;
 export type World = typeof worlds.$inferSelect;
@@ -309,6 +358,8 @@ export type Action = typeof actions.$inferSelect;
 export type QueueEntry = typeof queueEntries.$inferSelect;
 export type YearResult = typeof yearResults.$inferSelect;
 export type RulesetVersion = typeof rulesetVersions.$inferSelect;
+export type Session = typeof sessions.$inferSelect;
+export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
 
 export type NewUser = typeof users.$inferInsert;
 export type NewLineage = typeof lineages.$inferInsert;

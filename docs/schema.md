@@ -298,6 +298,32 @@ A versioned set of every tunable number in the game.
 
 Constraints: only one row can be active, enforced by a partial unique index.
 
+### sessions
+
+One row per signed-in browser. See `docs/auth.md`.
+
+| Column       | Type        | Notes                                             |
+| ------------ | ----------- | ------------------------------------------------- |
+| `id`         | bigint      | Primary key.                                      |
+| `user_id`    | bigint      | The account. Foreign key to `users`.              |
+| `token_hash` | text        | SHA-256 of the cookie's token. Unique.            |
+| `created_at` | timestamptz |                                                   |
+| `expires_at` | timestamptz | 30 days after creation. Expired rows are deleted. |
+
+### magic_link_tokens
+
+One row per emailed sign-in link. Also what the hourly request limit counts.
+
+| Column         | Type        | Notes                                         |
+| -------------- | ----------- | --------------------------------------------- |
+| `id`           | bigint      | Primary key.                                  |
+| `email`        | text        | Lowercase address the link was sent to.       |
+| `token_hash`   | text        | SHA-256 of the link's token. Unique.          |
+| `requested_ip` | text        | Address that asked for it. May be null.       |
+| `created_at`   | timestamptz |                                               |
+| `expires_at`   | timestamptz | 15 minutes after creation.                    |
+| `used_at`      | timestamptz | Set when the link is used. A link works once. |
+
 ## Seed
 
 `pnpm db:seed` creates, only where missing:

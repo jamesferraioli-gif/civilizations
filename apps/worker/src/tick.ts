@@ -11,6 +11,11 @@ export interface TickDeps {
    * Called once, at the start of a due run, so one year uses one ruleset. Must not throw.
    */
   loadRulesetVersion: () => Promise<number | null>;
+  /**
+   * Removes expired sessions and sign-in links, and resolves how many of each.
+   * Housekeeping: a failure is logged and does not fail the run.
+   */
+  sweepExpiredAuth: () => Promise<{ sessions: number; magicLinks: number }>;
   log: (entry: Record<string, unknown>) => void;
 }
 
@@ -43,6 +48,17 @@ export async function tick(deps: TickDeps): Promise<number> {
   const databaseOk = await deps.checkDatabase();
   const rulesetVersion = databaseOk ? await deps.loadRulesetVersion() : null;
   deps.log({ event: "worker.run", ...base, databaseOk, rulesetVersion });
+
+  if (databaseOk) {
+    try {
+      deps.log({ event: "worker.auth_sweep", ...(await deps.sweepExpiredAuth()) });
+    } catch (error) {
+      deps.log({
+        event: "worker.auth_sweep_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
   // A year cannot be resolved without a database and a valid ruleset.
   return databaseOk && rulesetVersion !== null ? 0 : 1;
 }

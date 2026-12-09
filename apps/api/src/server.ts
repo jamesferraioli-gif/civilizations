@@ -1,9 +1,21 @@
 import { loadEnv } from "@civ/config";
 import { checkConnection, createDb, getActiveRuleset } from "@civ/db";
 import { buildApp } from "./app";
+import { googleClient } from "./auth/google";
+import { logMailer, resendMailer } from "./auth/mailer";
 
 const env = loadEnv();
 const { db, sql, close } = createDb(env.databaseUrl);
+
+// Email sign-in uses Resend when it is configured. Local development falls back
+// to printing the link in this log. Staging and production have no fallback:
+// without Resend settings, email sign-in is simply off.
+const isLocal = env.appEnv === "development" || env.appEnv === "test";
+const mailer = env.email
+  ? resendMailer({ apiKey: env.email.resendApiKey, from: env.email.from })
+  : isLocal
+    ? logMailer((entry) => console.log(JSON.stringify(entry)))
+    : null;
 
 const app = buildApp({
   commit: env.gitCommit,
@@ -13,6 +25,12 @@ const app = buildApp({
       (active) => active.version,
       () => null,
     ),
+  auth: {
+    db,
+    appUrl: env.appUrl,
+    mailer,
+    google: env.google ? googleClient(env.google) : null,
+  },
   logger: true,
 });
 
