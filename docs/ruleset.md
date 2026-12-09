@@ -103,6 +103,15 @@ birth rate need to be decided before the births part is built, and added here wh
 | `homelandTerrain`  | `river_valley` | terrain    | Placeholder | Terrain of the region a world starts with. |
 | `homelandCapacity` | 150            | characters | Placeholder | How many characters the homeland holds.    |
 
+### lineage
+
+| Parameter      | Default                                  | Unit | Source      | Meaning                                                                               |
+| -------------- | ---------------------------------------- | ---- | ----------- | ------------------------------------------------------------------------------------- |
+| `blockedNames` | 15 names such as `admin` and `moderator` | list | Placeholder | Names no lineage may take. Matches the whole name or any one word of it, in any case. |
+
+The starting list only covers names that would pass for the game or its staff. Add offensive
+words before real players arrive, by publishing a new version.
+
 ### stoneAge
 
 | Parameter                | Default | Unit      | Source      | Meaning                                            |

@@ -242,7 +242,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         headers: { cookie: `${cookie.name}=${cookie.value}` },
       });
       expect(me.statusCode).toBe(200);
-      expect(me.json()).toEqual({ email: "ash@example.com", hasLineage: false });
+      expect(me.json()).toEqual({ email: "ash@example.com", hasLineage: false, lineage: null });
     });
 
     it("shows the expired-link message the second time, and does not sign in", async () => {
@@ -294,7 +294,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       expect(await users()).toHaveLength(1);
 
       const me = await app.inject({ url: "/api/me", headers: { cookie: withLineage.cookie } });
-      expect(me.json()).toEqual({ email: "ash@example.com", hasLineage: true });
+      expect(me.json()).toEqual({
+        email: "ash@example.com",
+        hasLineage: true,
+        lineage: { name: "Ash" },
+      });
     });
 
     it("stores only a hash of the session token, for 30 days", async () => {

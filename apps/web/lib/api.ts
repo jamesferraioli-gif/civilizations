@@ -1,9 +1,26 @@
 import { loadWebEnv } from "@civ/config";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 export interface Me {
   email: string;
   hasLineage: boolean;
+  lineage: { name: string } | null;
+}
+
+/** A signed-in player who has named their lineage. */
+export type Player = Me & { lineage: { name: string } };
+
+/**
+ * For every signed-in page except the naming page itself. Sends a visitor who is
+ * not signed in to sign in, and a player with no lineage to name one. Returns
+ * only for a player who has done both.
+ */
+export async function requirePlayer(): Promise<Player> {
+  const me = await getMe();
+  if (!me) redirect("/sign-in");
+  if (!me.lineage) redirect("/lineage/new");
+  return me as Player;
 }
 
 /** The signed-in player, or null. For server components. */

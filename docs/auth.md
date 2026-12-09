@@ -25,18 +25,18 @@ SameSite=Lax, 30 days. Every sign-in makes a new session. Signing out deletes th
 and the cookie.
 
 **After signing in.** A player with no lineage goes to `/lineage/new`. A player with one goes
-to `/home`. Both pages are placeholders until their own parts are built.
+to `/home`. Naming a lineage is described in `docs/acceptance-lineage-naming.md`.
 
 ## Routes
 
-| Route                       | What it does                                                             |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `POST /api/auth/magic-link` | Emails a link. Same answer whether or not the email has an account.      |
-| `GET /api/auth/google`      | Starts a Google sign-in.                                                 |
-| `GET /api/auth/callback`    | Finishes either kind of sign-in, sets the cookie, redirects.             |
-| `POST /api/auth/signout`    | Deletes the session and the cookie.                                      |
-| `GET /api/auth/providers`   | Which methods are switched on: `{ "email": true, "google": false }`.     |
-| `GET /api/me`               | The signed-in player: `{ "email": "…", "hasLineage": false }`. Else 401. |
+| Route                       | What it does                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /api/auth/magic-link` | Emails a link. Same answer whether or not the email has an account.                       |
+| `GET /api/auth/google`      | Starts a Google sign-in.                                                                  |
+| `GET /api/auth/callback`    | Finishes either kind of sign-in, sets the cookie, redirects.                              |
+| `POST /api/auth/signout`    | Deletes the session and the cookie.                                                       |
+| `GET /api/auth/providers`   | Which methods are switched on: `{ "email": true, "google": false }`.                      |
+| `GET /api/me`               | The signed-in player: `{ "email": "…", "hasLineage": false, "lineage": null }`. Else 401. |
 
 The browser reaches all of these through the web app's own address. `apps/web/app/api/[...path]`
 passes every `/api` request on to the API service, so the cookie belongs to one address.
