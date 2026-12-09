@@ -117,6 +117,14 @@ export const rulesetSchema = z.strictObject({
     homelandCapacity: wholePositive,
   }),
 
+  lineage: z.strictObject({
+    /**
+     * Names no lineage may take. A name is refused when the whole name, or any
+     * one word of it, matches an entry. Case does not matter.
+     */
+    blockedNames: z.array(z.string().min(1)),
+  }),
+
   stoneAge: z.strictObject({
     /** Food one character produces in a year of Work. */
     workFood: notNegative,

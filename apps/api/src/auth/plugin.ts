@@ -8,6 +8,7 @@ import {
   createMagicLink,
   createSession,
   deleteSession,
+  findLineageForUser,
   findOrCreateUser,
   findSessionUser,
   newToken,
@@ -264,7 +265,12 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
     // Private by its path: the session hook has already returned 401 if nobody is signed in.
     app.get("/api/me", async (request) => {
       const user = request.user!;
-      return { email: user.email, hasLineage: await userHasLineage(db, user.id) };
+      const lineage = await findLineageForUser(db, user.id);
+      return {
+        email: user.email,
+        hasLineage: !!lineage,
+        lineage: lineage ? { name: lineage.name } : null,
+      };
     });
   });
 }

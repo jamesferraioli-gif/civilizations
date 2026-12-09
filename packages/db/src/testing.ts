@@ -27,6 +27,8 @@ export interface TestDatabase {
 export async function createTestDatabase(
   baseDatabaseUrl: string,
   suffix: string,
+  /** `connections` above 1 lets a test run requests truly at the same time. */
+  options: { connections?: number } = {},
 ): Promise<TestDatabase> {
   if (!isLocalDatabase(baseDatabaseUrl)) {
     throw new Error("Test databases are only created on a local Postgres.");
@@ -42,7 +44,7 @@ export async function createTestDatabase(
   await admin.unsafe(`create database "${name}"`);
 
   url.pathname = `/${name}`;
-  const { db, sql, close } = createDb(url.toString(), { max: 1 });
+  const { db, sql, close } = createDb(url.toString(), { max: options.connections ?? 1 });
   await applyMigrations(sql);
 
   return {

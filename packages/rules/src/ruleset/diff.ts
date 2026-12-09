@@ -21,6 +21,12 @@ function collectLeaves(value: unknown, prefix: string, leaves: Leaves): Leaves {
   return leaves;
 }
 
+/** A list parameter counts as one value: equal when it holds the same entries in the same order. */
+function sameLeaf(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b);
+  return Object.is(a, b);
+}
+
 /**
  * Field-by-field differences between two rulesets, sorted by field.
  * A field present on one side only has `undefined` on the other.
@@ -34,7 +40,7 @@ export function diffRulesets(from: unknown, to: unknown): RulesetChange[] {
   for (const field of fields) {
     const previous = before.get(field);
     const next = after.get(field);
-    if (!Object.is(previous, next)) changes.push({ field, from: previous, to: next });
+    if (!sameLeaf(previous, next)) changes.push({ field, from: previous, to: next });
   }
   return changes;
 }

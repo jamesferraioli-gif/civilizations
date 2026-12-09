@@ -1,31 +1,36 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { LineageForm } from "../../../components/lineage-form";
 import { SignOutButton } from "../../../components/sign-out-button";
 import { getMe } from "../../../lib/api";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Name your lineage · Civilizations" };
 
-// Placeholder. The lineage naming flow replaces the body of this page.
+/** The one-time screen where a new player names their lineage. */
 export default async function NewLineagePage() {
   const me = await getMe();
   if (!me) redirect("/sign-in");
-  if (me.hasLineage) redirect("/home");
+  if (me.lineage) redirect("/queue");
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 px-6 py-16">
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-6 py-16">
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight">Name your lineage</h1>
         <p className="text-stone-400">
-          Signed in as <span className="font-mono text-stone-200">{me.email}</span>.
+          Your characters will live and die, but your lineage carries on through every life and
+          every world. This is the name the chronicle will remember you by.
         </p>
       </header>
-      <p className="rounded-lg border border-stone-800 p-5 text-sm text-stone-400">
-        Naming a lineage arrives with the next part of the build. Your account is ready.
-      </p>
-      <div>
+
+      <LineageForm />
+
+      <footer className="flex items-center justify-between gap-4 text-sm text-stone-500">
+        <span>
+          Signed in as <span className="font-mono text-stone-300">{me.email}</span>
+        </span>
         <SignOutButton />
-      </div>
+      </footer>
     </main>
   );
 }

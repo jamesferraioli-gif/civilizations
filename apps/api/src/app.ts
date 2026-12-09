@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
+import { installLineage } from "./lineage/routes";
 
 export interface AppDeps {
   /** Git commit hash of the running build. */
@@ -10,6 +11,8 @@ export interface AppDeps {
   rulesetVersion: () => Promise<number | null>;
   /** Sign-in. Left out, the app has no sign-in routes and no sessions. */
   auth?: AuthDeps;
+  /** Names no lineage may take, from the active ruleset. Left out, none are blocked. */
+  blockedLineageNames?: () => Promise<readonly string[]>;
   logger?: boolean;
 }
 
@@ -26,7 +29,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // caller's address is taken from the forwarding header.
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: true });
 
-  if (deps.auth) installAuth(app, deps.auth);
+  if (deps.auth) {
+    installAuth(app, deps.auth);
+    installLineage(app, {
+      db: deps.auth.db,
+      blockedNames: deps.blockedLineageNames ?? (async () => []),
+      now: deps.auth.now,
+    });
+  }
 
   // 200 only when the database is reachable, so deploy smoke tests and the
   // platform health check both fail on a broken database connection.

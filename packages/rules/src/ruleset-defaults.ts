@@ -64,6 +64,28 @@ export const RULESET_DEFAULTS = {
     homelandCapacity: 150, // placeholder
   },
 
+  lineage: {
+    // Names that would pass for the game itself or its staff. Add to this list
+    // by publishing a new ruleset version.
+    blockedNames: [
+      "admin",
+      "administrator",
+      "moderator",
+      "mod",
+      "staff",
+      "support",
+      "system",
+      "official",
+      "civilizations",
+      "the chronicle",
+      "anonymous",
+      "unknown",
+      "nobody",
+      "null",
+      "undefined",
+    ],
+  },
+
   stoneAge: {
     workFood: 2, // placeholder
     restFood: 0.25, // placeholder
