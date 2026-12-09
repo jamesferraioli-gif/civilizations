@@ -17,6 +17,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "id",
     "submitted_at",
     "target_project_id",
+    "target_region_id",
     "updated_at",
     "year",
   ],
@@ -60,6 +61,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
   ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
   sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
+  tick_runs: ["error", "finished_at", "id", "started_at", "status", "world_id", "year"],
   users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
   worlds: [
     "current_year",
@@ -249,11 +251,11 @@ describe.skipIf(!isLocal)("core schema", () => {
     ).toBe(UNIQUE_VIOLATION);
 
     await sql`
-      update actions set action_type = 'rest', dilemma_answer = 'common'
+      update actions set action_type = 'rest', dilemma_answer = 'a'
       where character_id = ${characterId} and year = 1
     `;
     const rows = await sql`select action_type, dilemma_answer from actions`;
-    expect(rows).toEqual([{ action_type: "rest", dilemma_answer: "common" }]);
+    expect(rows).toEqual([{ action_type: "rest", dilemma_answer: "a" }]);
 
     expect(
       await errorCode(
@@ -346,6 +348,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0002_action-submission");
+    expect(Object.keys(await publicColumns())).not.toContain("tick_runs");
     expect(await rollbackLatest(sql)).toBe("0001_sign-in-sessions");
     expect(Object.keys(await publicColumns())).not.toContain("sessions");
     expect(await rollbackLatest(sql)).toBe("0000_core-schema");

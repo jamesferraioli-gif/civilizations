@@ -1,4 +1,4 @@
-import { isDeadlineMinute } from "./deadline";
+import { isDeadlineMinute, nextDeadline } from "./deadline";
 import type { AppEnv } from "./env";
 
 export interface RunDecision {
@@ -43,4 +43,24 @@ export function decideRun(now: Date, options: RunOptions): RunDecision {
 
   const due = isDeadlineMinute(now);
   return { due, reason: `staging daily deadline: ${due ? "in" : "outside"} the deadline minute` };
+}
+
+/**
+ * When a year that began at `yearStartedAt` closes: the first moment after it at
+ * which the worker is due to resolve. Actions for that year are accepted until
+ * then.
+ *
+ * Everywhere this is the next 00:00 UTC, except on staging with
+ * STAGING_YEAR_INTERVAL_MINUTES set, where it is the next multiple of that
+ * interval on the UTC clock, matching decideRun above.
+ */
+export function yearDeadline(
+  yearStartedAt: Date,
+  options: Pick<RunOptions, "appEnv" | "yearIntervalMinutes">,
+): Date {
+  if (options.appEnv === "staging" && options.yearIntervalMinutes !== null) {
+    const intervalMs = options.yearIntervalMinutes * 60_000;
+    return new Date((Math.floor(yearStartedAt.getTime() / intervalMs) + 1) * intervalMs);
+  }
+  return nextDeadline(yearStartedAt);
 }

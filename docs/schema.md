@@ -228,16 +228,17 @@ Indexes: `(world_id, died_year)` for "who is alive in this world", and `(lineage
 
 A character's choice for one year.
 
-| Column              | Type        | Notes                                                     |
-| ------------------- | ----------- | --------------------------------------------------------- |
-| `id`                | bigint      | Primary key.                                              |
-| `character_id`      | bigint      |                                                           |
-| `year`              | integer     | The world year the action is for.                         |
-| `action_type`       | text        | `work`, `explore`, `build`, `rest`, `learn` or `migrate`. |
-| `dilemma_answer`    | text        | `common` or `safe`. Null when the year has no dilemma.    |
-| `target_project_id` | bigint      | No foreign key until the Shared Projects part adds one.   |
-| `submitted_at`      | timestamptz |                                                           |
-| `updated_at`        | timestamptz |                                                           |
+| Column              | Type        | Notes                                                                       |
+| ------------------- | ----------- | --------------------------------------------------------------------------- |
+| `id`                | bigint      | Primary key.                                                                |
+| `character_id`      | bigint      |                                                                             |
+| `year`              | integer     | The world year the action is for.                                           |
+| `action_type`       | text        | `work`, `explore`, `build`, `rest`, `learn` or `migrate`.                   |
+| `dilemma_answer`    | text        | `a` or `b`. Null when the year has no dilemma or it was not answered.       |
+| `target_project_id` | bigint      | No foreign key until the Shared Projects part adds one.                     |
+| `target_region_id`  | bigint      | Where a Migrate action is headed. Foreign key to `regions`. Null otherwise. |
+| `submitted_at`      | timestamptz |                                                                             |
+| `updated_at`        | timestamptz |                                                                             |
 
 Constraints: one row per character per year. A player changes their mind by updating the row,
 not by adding another.
@@ -323,6 +324,25 @@ One row per emailed sign-in link. Also what the hourly request limit counts.
 | `created_at`   | timestamptz |                                               |
 | `expires_at`   | timestamptz | 15 minutes after creation.                    |
 | `used_at`      | timestamptz | Set when the link is used. A link works once. |
+
+### tick_runs
+
+One row per attempt to resolve a year. While a row is `running`, that year is closed and no
+action can be submitted or changed.
+
+| Column        | Type        | Notes                               |
+| ------------- | ----------- | ----------------------------------- |
+| `id`          | bigint      | Primary key.                        |
+| `world_id`    | bigint      | Foreign key to `worlds`.            |
+| `year`        | integer     | The year being resolved.            |
+| `status`      | text        | `running`, `succeeded` or `failed`. |
+| `started_at`  | timestamptz |                                     |
+| `finished_at` | timestamptz | Null exactly while `running`.       |
+| `error`       | text        | Why a failed run failed.            |
+
+A world has at most one `running` row. The resolver must insert its `running` row while
+holding a `FOR UPDATE` lock on the world's row; submitting an action holds `FOR SHARE` on the
+same row, so a submission and the start of a resolution can never overlap.
 
 ## Seed
 

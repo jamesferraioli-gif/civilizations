@@ -50,7 +50,7 @@ Three decisions the brief left open:
 - **Lineage record columns.** The brief's list is cut off after "discoveri…". The table has
   `lives`, `longest_life`, `eras_witnessed`, `die_offs_survived`, `goals_completed`,
   `discoveries` and `titles`.
-- **Dilemma answers** are stored as `common` or `safe`.
+- **Dilemma answers** were stored as `common` or `safe`. The action submission part changed them to `a` or `b`.
 - **The seed runs on every deploy**, after the migrations, so staging always has a world. It
   only adds what is missing.
 

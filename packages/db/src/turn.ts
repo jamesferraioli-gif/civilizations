@@ -1,0 +1,244 @@
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import type { Database } from "./client";
+import {
+  type ActionType,
+  type DilemmaAnswer,
+  actions,
+  characters,
+  lineages,
+  regions,
+  tickRuns,
+  worlds,
+  yearResults,
+} from "./schema";
+
+/**
+ * Data access for a player's turn: what they need to see, and saving the one
+ * action they choose for the year.
+ *
+ * An action is private. Nothing here reads another character's action, and
+ * nothing counts actions across characters.
+ */
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Executor = Database | Transaction;
+
+export interface StoredAction {
+  actionType: ActionType;
+  dilemmaAnswer: DilemmaAnswer | null;
+  targetProjectId: number | null;
+  targetRegionId: number | null;
+  submittedAt: Date;
+  updatedAt: Date;
+}
+
+/** Everything about one player's current turn. */
+export interface TurnContext {
+  character: {
+    id: number;
+    bornYear: number;
+    gold: number;
+    missedTurns: number;
+    defaultAction: ActionType;
+    region: { id: number; name: string };
+  };
+  world: { id: number; year: number; era: number };
+  /** When the current year began: when the year before it was resolved, or the world started. */
+  yearStartedAt: Date;
+  /** True while the resolver is working on the current year. */
+  tickRunning: boolean;
+  /** Discovered regions other than the one the character lives in. */
+  otherRegions: { id: number; name: string }[];
+  /** The character's own action for the current year, if they have submitted one. */
+  action: StoredAction | null;
+}
+
+const actionColumns = {
+  actionType: actions.actionType,
+  dilemmaAnswer: actions.dilemmaAnswer,
+  targetProjectId: actions.targetProjectId,
+  targetRegionId: actions.targetRegionId,
+  submittedAt: actions.submittedAt,
+  updatedAt: actions.updatedAt,
+};
+
+async function readTurn(
+  executor: Executor,
+  userId: number,
+  lockWorld: boolean,
+): Promise<TurnContext | null> {
+  const [found] = await executor
+    .select({
+      id: characters.id,
+      worldId: characters.worldId,
+      bornYear: characters.bornYear,
+      gold: characters.gold,
+      missedTurns: characters.missedTurns,
+      defaultAction: characters.defaultAction,
+      regionId: regions.id,
+      regionName: regions.name,
+    })
+    .from(characters)
+    .innerJoin(lineages, eq(lineages.id, characters.lineageId))
+    .innerJoin(regions, eq(regions.id, characters.regionId))
+    .where(and(eq(lineages.userId, userId), isNull(characters.diedYear)))
+    .limit(1);
+  if (!found) return null;
+
+  // Read the world after the character and, when saving, lock it: the year
+  // cannot start resolving, or move on, until this transaction ends.
+  const worldQuery = executor
+    .select({
+      id: worlds.id,
+      year: worlds.currentYear,
+      era: worlds.era,
+      startedAt: worlds.startedAt,
+    })
+    .from(worlds)
+    .where(and(eq(worlds.id, found.worldId), eq(worlds.status, "active")))
+    .limit(1);
+  const [world] = await (lockWorld ? worldQuery.for("share") : worldQuery);
+  if (!world) return null;
+
+  const [lastResult] = await executor
+    .select({ resolvedAt: yearResults.resolvedAt })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, world.id))
+    .orderBy(desc(yearResults.year))
+    .limit(1);
+
+  const [running] = await executor
+    .select({ id: tickRuns.id })
+    .from(tickRuns)
+    .where(
+      and(
+        eq(tickRuns.worldId, world.id),
+        eq(tickRuns.year, world.year),
+        eq(tickRuns.status, "running"),
+      ),
+    )
+    .limit(1);
+
+  const otherRegions = await executor
+    .select({ id: regions.id, name: regions.name })
+    .from(regions)
+    .where(
+      and(
+        eq(regions.worldId, world.id),
+        eq(regions.discovered, true),
+        ne(regions.id, found.regionId),
+      ),
+    )
+    .orderBy(regions.id);
+
+  const [action] = await executor
+    .select(actionColumns)
+    .from(actions)
+    .where(and(eq(actions.characterId, found.id), eq(actions.year, world.year)))
+    .limit(1);
+
+  return {
+    character: {
+      id: found.id,
+      bornYear: found.bornYear,
+      gold: found.gold,
+      missedTurns: found.missedTurns,
+      defaultAction: found.defaultAction,
+      region: { id: found.regionId, name: found.regionName },
+    },
+    world: { id: world.id, year: world.year, era: world.era },
+    yearStartedAt: lastResult?.resolvedAt ?? world.startedAt,
+    tickRunning: !!running,
+    otherRegions,
+    action: action ?? null,
+  };
+}
+
+/** The current turn of a user's living character, or null if they have none. */
+export function loadTurn(db: Database, userId: number): Promise<TurnContext | null> {
+  return readTurn(db, userId, false);
+}
+
+export interface ActionInput {
+  actionType: ActionType;
+  dilemmaAnswer: DilemmaAnswer | null;
+  targetProjectId: number | null;
+  targetRegionId: number | null;
+}
+
+export type SubmitActionResult<Refusal> =
+  | { status: "saved"; turn: TurnContext; action: StoredAction }
+  /** `check` refused the action. Nothing was changed. */
+  | { status: "refused"; refusal: Refusal }
+  /** The user has no living character. */
+  | { status: "no_character" };
+
+class Rollback<T> extends Error {
+  constructor(readonly result: T) {
+    super("rollback");
+  }
+}
+
+/**
+ * Saves a character's action for the current year, replacing any earlier one,
+ * and clears their missed-turn count. One transaction: either both happen or
+ * neither does.
+ *
+ * `check` decides whether the action is allowed. It is called inside the
+ * transaction, with the world's row locked, so what it sees cannot change
+ * before the action is saved. Return null to allow, or a refusal to reject.
+ */
+export async function submitAction<Refusal>(
+  db: Database,
+  input: { userId: number; action: ActionInput; now: () => Date },
+  check: (turn: TurnContext) => Refusal | null,
+): Promise<SubmitActionResult<Refusal>> {
+  try {
+    return await db.transaction(async (tx) => {
+      const turn = await readTurn(tx, input.userId, true);
+      if (!turn) return { status: "no_character" as const };
+
+      const refusal = check(turn);
+      if (refusal !== null) return { status: "refused" as const, refusal };
+
+      const at = input.now();
+
+      // Submitting anything at all clears the missed-turn count, here and now,
+      // not when the year resolves.
+      const cleared = await tx
+        .update(characters)
+        .set({ missedTurns: 0 })
+        .where(and(eq(characters.id, turn.character.id), isNull(characters.diedYear)))
+        .returning({ id: characters.id });
+      if (cleared.length === 0) {
+        throw new Rollback<SubmitActionResult<Refusal>>({ status: "no_character" });
+      }
+
+      // One row per character per year: the unique rule turns a second
+      // submission, even a simultaneous one, into an update of the first.
+      const [action] = await tx
+        .insert(actions)
+        .values({
+          characterId: turn.character.id,
+          year: turn.world.year,
+          ...input.action,
+          submittedAt: at,
+          updatedAt: at,
+        })
+        .onConflictDoUpdate({
+          target: [actions.characterId, actions.year],
+          set: { ...input.action, updatedAt: at },
+        })
+        .returning(actionColumns);
+
+      return {
+        status: "saved" as const,
+        turn: { ...turn, character: { ...turn.character, missedTurns: 0 }, action: action! },
+        action: action!,
+      };
+    });
+  } catch (error) {
+    if (error instanceof Rollback) return error.result as SubmitActionResult<Refusal>;
+    throw error;
+  }
+}
