@@ -1,5 +1,5 @@
 import { loadEnv } from "@civ/config";
-import { checkConnection, createDb, loadActiveRuleset } from "@civ/db";
+import { checkConnection, createDb, loadActiveRuleset, sweepExpiredAuth } from "@civ/db";
 import { tick } from "./tick";
 
 // Entry point invoked by the host cron. Pass --force to run regardless of the clock.
@@ -17,6 +17,7 @@ async function main(): Promise<number> {
           (active) => active.version,
           () => null,
         ),
+      sweepExpiredAuth: () => sweepExpiredAuth(db, new Date()),
       log: (entry) => console.log(JSON.stringify(entry)),
     });
   } finally {

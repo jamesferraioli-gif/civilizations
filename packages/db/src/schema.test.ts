@@ -8,7 +8,7 @@ import { seedFirstWorld } from "./seed-data";
 const databaseUrl = process.env.DATABASE_URL;
 const isLocal = !!databaseUrl && ["localhost", "127.0.0.1"].includes(new URL(databaseUrl).hostname);
 
-/** Every table this part owns, with exactly the columns it creates. */
+/** Every table in the database, with exactly the columns the migrations create. */
 const EXPECTED_COLUMNS: Record<string, string[]> = {
   actions: [
     "action_type",
@@ -47,9 +47,19 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "titles",
     "user_id",
   ],
+  magic_link_tokens: [
+    "created_at",
+    "email",
+    "expires_at",
+    "id",
+    "requested_ip",
+    "token_hash",
+    "used_at",
+  ],
   queue_entries: ["foresight", "id", "joined_at", "lineage_id", "projected_birth_year", "world_id"],
   regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
   ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
+  sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
   users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
   worlds: [
     "current_year",
@@ -123,7 +133,7 @@ describe.skipIf(!isLocal)("core schema", () => {
     await close();
   });
 
-  it("creates exactly the nine core tables, with exactly the documented columns", async () => {
+  it("creates exactly the documented tables, with exactly the documented columns", async () => {
     expect(await publicColumns()).toEqual(EXPECTED_COLUMNS);
   });
 
@@ -335,7 +345,9 @@ describe.skipIf(!isLocal)("core schema", () => {
     ).toBe(UNIQUE_VIOLATION);
   });
 
-  it("rolls the migration back to an empty database and applies it again", async () => {
+  it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0001_sign-in-sessions");
+    expect(Object.keys(await publicColumns())).not.toContain("sessions");
     expect(await rollbackLatest(sql)).toBe("0000_core-schema");
     expect(await publicColumns()).toEqual({});
 

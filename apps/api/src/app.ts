@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import { type AuthDeps, installAuth } from "./auth/plugin";
 
 export interface AppDeps {
   /** Git commit hash of the running build. */
@@ -7,6 +8,8 @@ export interface AppDeps {
   checkDatabase: () => Promise<boolean>;
   /** Resolves the active ruleset's version, or null if none loads. Must not throw. */
   rulesetVersion: () => Promise<number | null>;
+  /** Sign-in. Left out, the app has no sign-in routes and no sessions. */
+  auth?: AuthDeps;
   logger?: boolean;
 }
 
@@ -19,7 +22,11 @@ export interface HealthResponse {
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
-  const app = Fastify({ logger: deps.logger ?? false });
+  // Requests arrive through the web app and the platform's load balancer, so the
+  // caller's address is taken from the forwarding header.
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: true });
+
+  if (deps.auth) installAuth(app, deps.auth);
 
   // 200 only when the database is reachable, so deploy smoke tests and the
   // platform health check both fail on a broken database connection.

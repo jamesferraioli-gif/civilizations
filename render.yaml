@@ -46,6 +46,20 @@ projects:
                   property: connectionString
               - key: REDIS_URL
                 sync: false
+              # Sign-in. APP_URL is the public address of the web app: every sign-in
+              # link and redirect is built from it. The four below it are entered in
+              # the dashboard (see docs/auth.md). Until they are, that sign-in method
+              # is switched off and everything else runs normally.
+              - key: APP_URL
+                value: https://civ-staging-web.onrender.com
+              - key: RESEND_API_KEY
+                sync: false
+              - key: EMAIL_FROM
+                sync: false
+              - key: GOOGLE_CLIENT_ID
+                sync: false
+              - key: GOOGLE_CLIENT_SECRET
+                sync: false
 
           - type: web
             name: civ-staging-web
@@ -114,6 +128,17 @@ projects:
       #             name: civ-production-db
       #             property: connectionString
       #         - key: REDIS_URL
+      #           sync: false
+      #         # Sign-in: see the staging API above and docs/auth.md.
+      #         - key: APP_URL
+      #           sync: false
+      #         - key: RESEND_API_KEY
+      #           sync: false
+      #         - key: EMAIL_FROM
+      #           sync: false
+      #         - key: GOOGLE_CLIENT_ID
+      #           sync: false
+      #         - key: GOOGLE_CLIENT_SECRET
       #           sync: false
       #
       #     - type: web

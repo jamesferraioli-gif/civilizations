@@ -72,15 +72,18 @@ If Postgres and Redis already run on your machine, skip Docker with `pnpm dev:ap
 from the loader in `packages/config/src/env.ts`. The loader validates everything at start-up
 and reports every problem at once, by variable name, never by value.
 
-| Variable                        | Used by     | Notes                                                              |
-| ------------------------------- | ----------- | ------------------------------------------------------------------ |
-| `APP_ENV`                       | all         | `development`, `test`, `staging` or `production`.                  |
-| `DATABASE_URL`                  | api, worker | Required in staging and production.                                |
-| `REDIS_URL`                     | api, worker | Required in staging and production (Upstash).                      |
-| `API_PORT`                      | api         | Local port, default 4000. On Render the platform's `PORT` is used. |
-| `API_URL`                       | web         | Base URL of the API. On Render it is derived from the API service. |
-| `GIT_COMMIT`                    | all         | Reported by `/health`. On Render, `RENDER_GIT_COMMIT` is used.     |
-| `STAGING_YEAR_INTERVAL_MINUTES` | worker      | Staging only. Ignored everywhere else, including production.       |
+| Variable                                   | Used by     | Notes                                                                |
+| ------------------------------------------ | ----------- | -------------------------------------------------------------------- |
+| `APP_ENV`                                  | all         | `development`, `test`, `staging` or `production`.                    |
+| `DATABASE_URL`                             | api, worker | Required in staging and production.                                  |
+| `REDIS_URL`                                | api, worker | Required in staging and production (Upstash).                        |
+| `APP_URL`                                  | api         | Public address of the web app. Sign-in links are built from it.      |
+| `RESEND_API_KEY`, `EMAIL_FROM`             | api         | Optional. Together they switch email sign-in on. See `docs/auth.md`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | api         | Optional. Together they switch Google sign-in on.                    |
+| `API_PORT`                                 | api         | Local port, default 4000. On Render the platform's `PORT` is used.   |
+| `API_URL`                                  | web         | Base URL of the API. On Render it is derived from the API service.   |
+| `GIT_COMMIT`                               | all         | Reported by `/health`. On Render, `RENDER_GIT_COMMIT` is used.       |
+| `STAGING_YEAR_INTERVAL_MINUTES`            | worker      | Staging only. Ignored everywhere else, including production.         |
 
 Secrets live in the Render dashboard and in GitHub Actions secrets. None are committed, and
 CI scans the full git history with gitleaks on every pull request.

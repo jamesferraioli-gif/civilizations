@@ -1,6 +1,9 @@
-// The connection helper, the tables and their row types, and the ruleset loader.
+// The connection helper, the tables and their row types, the ruleset loader and
+// the sign-in queries.
 // Migration and seed commands live in their own files and are run through the
-// db:* and ruleset:* scripts, never imported by apps.
+// db:* and ruleset:* scripts, never imported by apps. Test support is imported
+// from "@civ/db/testing".
+export * from "./auth";
 export * from "./client";
 export * from "./ruleset";
 export * from "./schema";
