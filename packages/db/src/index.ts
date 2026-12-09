@@ -1,5 +1,6 @@
-// The connection helper, the tables and their row types.
+// The connection helper, the tables and their row types, and the ruleset loader.
 // Migration and seed commands live in their own files and are run through the
-// db:migrate, db:seed, db:rollback and db:reset scripts, never imported by apps.
+// db:* and ruleset:* scripts, never imported by apps.
 export * from "./client";
+export * from "./ruleset";
 export * from "./schema";

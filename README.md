@@ -12,16 +12,16 @@ configuration and the scheduled worker trigger. It contains no game logic yet.
 
 ## Layout
 
-| Path              | What it is                                                               |
-| ----------------- | ------------------------------------------------------------------------ |
-| `apps/web`        | Next.js 16 app (App Router, Tailwind 4). Home page shows system status.  |
-| `apps/api`        | Fastify API. `GET /health` reports the commit and database connectivity. |
-| `apps/worker`     | Entry point the host cron invokes. Decides if a run is due, logs, exits. |
-| `packages/config` | Validated env loader, the deadline constant, the worker run schedule.    |
-| `packages/db`     | Tables, typed queries, migrations and the seed. See `docs/schema.md`.    |
-| `packages/rules`  | Rules engine. A pure library, kept that way by lint guards.              |
-| `render.yaml`     | Render Blueprint. Staging is live; production is defined, switched off.  |
-| `scripts/`        | Deploy trigger and smoke test used by CI.                                |
+| Path              | What it is                                                                   |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `apps/web`        | Next.js 16 app (App Router, Tailwind 4). Home page shows system status.      |
+| `apps/api`        | Fastify API. `GET /health` reports the commit, database and ruleset version. |
+| `apps/worker`     | Entry point the host cron invokes. Decides if a run is due, logs, exits.     |
+| `packages/config` | Validated env loader, the deadline constant, the worker run schedule.        |
+| `packages/db`     | Tables, typed queries, migrations and the seed. See `docs/schema.md`.        |
+| `packages/rules`  | Rules engine. A pure library, kept that way by lint guards.                  |
+| `render.yaml`     | Render Blueprint. Staging is live; production is defined, switched off.      |
+| `scripts/`        | Deploy trigger and smoke test used by CI.                                    |
 
 Workspace packages are consumed as TypeScript source. The API, worker and migration runner
 are bundled with tsup for production; Next compiles what the web app imports.
@@ -50,19 +50,21 @@ If Postgres and Redis already run on your machine, skip Docker with `pnpm dev:ap
 
 ## Commands
 
-| Command            | What it does                                                      |
-| ------------------ | ----------------------------------------------------------------- |
-| `pnpm dev`         | Start local services and all apps.                                |
-| `pnpm lint`        | ESLint and a Prettier check.                                      |
-| `pnpm format`      | Rewrite files with Prettier.                                      |
-| `pnpm typecheck`   | `tsc --noEmit` in every package.                                  |
-| `pnpm test`        | Vitest in every package.                                          |
-| `pnpm build`       | Production builds of every app and the migration runner.          |
-| `pnpm db:migrate`  | Apply database migrations to the database in `DATABASE_URL`.      |
-| `pnpm db:seed`     | Create the first world if the database has none. Safe to repeat.  |
-| `pnpm db:rollback` | Undo the latest migration. Local and staging only.                |
-| `pnpm db:reset`    | Drop everything and re-apply all migrations. Never in production. |
-| `pnpm worker:run`  | Invoke the worker once, regardless of the clock (manual trigger). |
+| Command                | What it does                                                      |
+| ---------------------- | ----------------------------------------------------------------- |
+| `pnpm dev`             | Start local services and all apps.                                |
+| `pnpm lint`            | ESLint and a Prettier check.                                      |
+| `pnpm format`          | Rewrite files with Prettier.                                      |
+| `pnpm typecheck`       | `tsc --noEmit` in every package.                                  |
+| `pnpm test`            | Vitest in every package.                                          |
+| `pnpm build`           | Production builds of every app and the migration runner.          |
+| `pnpm db:migrate`      | Apply database migrations to the database in `DATABASE_URL`.      |
+| `pnpm db:seed`         | Create the first world if the database has none. Safe to repeat.  |
+| `pnpm db:rollback`     | Undo the latest migration. Local and staging only.                |
+| `pnpm db:reset`        | Drop everything and re-apply all migrations. Never in production. |
+| `pnpm ruleset:show`    | Print or save the active ruleset. See `docs/ruleset.md`.          |
+| `pnpm ruleset:publish` | Validate a ruleset file and publish it as the next version.       |
+| `pnpm worker:run`      | Invoke the worker once, regardless of the clock (manual trigger). |
 
 ## Environment variables
 
@@ -190,6 +192,10 @@ production.
   is passed in. Only 0, 1 and -1 may be written in a formula. Starting values live in one
   file, `packages/rules/src/ruleset-defaults.ts`. Every number in the game design is a playtest
   starting value, so none may be buried in code where it cannot be retuned.
+- **Seeded randomness only.** Every roll comes from `rngFor(worldSeed, year, stepName)`, so a
+  resolved year can be replayed exactly.
+
+`docs/ruleset.md` lists every parameter with its unit and explains how to change one.
 
 See CONTRIBUTING.md for package responsibilities and the migration rules.
 

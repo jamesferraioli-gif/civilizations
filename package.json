@@ -19,7 +19,9 @@
     "db:seed": "pnpm --filter @civ/db seed",
     "db:rollback": "pnpm --filter @civ/db rollback",
     "db:reset": "pnpm --filter @civ/db reset",
-    "worker:run": "pnpm --filter @civ/worker run:once"
+    "worker:run": "pnpm --filter @civ/worker run:once",
+    "ruleset:publish": "pnpm --filter @civ/db ruleset:publish",
+    "ruleset:show": "pnpm --filter @civ/db ruleset:show"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

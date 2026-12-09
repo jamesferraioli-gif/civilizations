@@ -120,6 +120,9 @@ importers:
       '@civ/config':
         specifier: workspace:*
         version: link:../config
+      '@civ/rules':
+        specifier: workspace:*
+        version: link:../rules
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(postgres@4.2.0)
@@ -131,7 +134,11 @@ importers:
         specifier: ^0.31.11
         version: 0.31.11
 
-  packages/rules: {}
+  packages/rules:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

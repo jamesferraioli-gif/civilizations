@@ -31,11 +31,17 @@ Every number in the game design is a playtest starting value. A formula reads it
 the active ruleset version, which is passed in as an argument. It never writes one down.
 
 - Only 0, 1 and -1 may appear in rules engine code.
-- Starting values go in `packages/rules/src/ruleset-defaults.ts`, the one file exempt from the
-  check.
+- Starting values go in `packages/rules/src/ruleset-defaults.ts`. Add the parameter to the
+  schema in `packages/rules/src/ruleset/schema.ts` and document it in `docs/ruleset.md` in the
+  same change.
+- `packages/rules/src/rng.ts` is also exempt, for the fixed constants of its algorithms. No
+  game value belongs there.
 - To change a number in a running world, activate a new ruleset version. Do not edit code.
 
 If lint reports a numeric literal, add a named value to the ruleset and read it from there.
+
+Existing databases pick up a new parameter on the next deploy: the seed step publishes a new
+ruleset version that adds it at its default and keeps every value already stored.
 
 ## Migrations
 

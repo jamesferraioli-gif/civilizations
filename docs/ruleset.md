@@ -1,0 +1,220 @@
+# Ruleset and seeded randomness
+
+Every tunable number in the game lives in a **ruleset**: a versioned document stored in the
+`ruleset_versions` table. Formulas never contain numbers. They are handed the active ruleset
+and read from it, so balance can be changed without changing code.
+
+Every random roll comes from a **seeded generator**, so a resolved year can be replayed and
+will come out exactly the same.
+
+## Where things live
+
+| Thing                               | Location                                    |
+| ----------------------------------- | ------------------------------------------- |
+| Shape of a ruleset, with validation | `packages/rules/src/ruleset/schema.ts`      |
+| Starting values                     | `packages/rules/src/ruleset-defaults.ts`    |
+| Seeded generator                    | `packages/rules/src/rng.ts`                 |
+| Loader, publisher and upgrade       | `packages/db/src/ruleset.ts`                |
+| Commands                            | `pnpm ruleset:show`, `pnpm ruleset:publish` |
+
+## Units
+
+Units are part of the contract, to rule out factor-of-100 mistakes.
+
+- A **chance** or a **share** is a fraction from 0 to 1. Write 0.8 percent as `0.008`, never
+  `0.8`. Validation rejects anything above 1.
+- A **toll** is the share of the living population that dies, from 0 to 1.
+- A **modifier** or **multiplier** multiplies a risk. 1 means no effect.
+- Durations are whole **days** or whole **years**. One day of real time is one game year.
+- **Food** and **knowledge** are plain amounts.
+
+## Parameters
+
+"Design" means the value comes from the design document. "Placeholder" means the design gives
+no number and one was chosen only so the game can run; these need a decision or a balance pass.
+
+### turn
+
+| Parameter       | Default | Unit   | Source | Meaning                                               |
+| --------------- | ------- | ------ | ------ | ----------------------------------------------------- |
+| `defaultAction` | `work`  | action | Design | Played when a player submits nothing by the deadline. |
+
+### risk
+
+| Parameter              | Default | Unit       | Source      | Meaning                                                         |
+| ---------------------- | ------- | ---------- | ----------- | --------------------------------------------------------------- |
+| `missedTurnMultiplier` | 2       | multiplier | Design      | Risk is multiplied by this for each consecutive missed turn.    |
+| `sicknessBaseChance`   | 0.01    | chance     | Design      | Chance of fatal sickness on the first missed turn.              |
+| `probabilityCap`       | 0.9     | chance     | Design      | No chance of death rises above this, so death is never certain. |
+| `restRiskModifier`     | 0.5     | modifier   | Placeholder | Multiplies the risk of a character who rested.                  |
+| `exploreRiskModifier`  | 1.1     | modifier   | Placeholder | Multiplies the risk of a character who explored.                |
+
+### cataclysm
+
+| Parameter                  | Default | Unit   | Source | Meaning                                          |
+| -------------------------- | ------- | ------ | ------ | ------------------------------------------------ |
+| `dailyChance`              | 0.008   | chance | Design | Chance per day that a cataclysm strikes.         |
+| `lockoutDays`              | 30      | days   | Design | Days after a cataclysm when no other can strike. |
+| `tiers.minor.share`        | 0.7     | share  | Design | Share of cataclysms that are minor.              |
+| `tiers.minor.tollMin`      | 0.05    | toll   | Design |                                                  |
+| `tiers.minor.tollMax`      | 0.1     | toll   | Design |                                                  |
+| `tiers.major.share`        | 0.25    | share  | Design | Share of cataclysms that are major.              |
+| `tiers.major.tollMin`      | 0.15    | toll   | Design |                                                  |
+| `tiers.major.tollMax`      | 0.3     | toll   | Design |                                                  |
+| `tiers.extinction.tollMin` | 0.4     | toll   | Design |                                                  |
+| `tiers.extinction.tollMax` | 0.7     | toll   | Design |                                                  |
+
+Extinction-level events have no share of their own: they take whatever minor and major leave,
+which is 0.05 with the defaults. The two shares together cannot exceed 1.
+
+### windfall
+
+| Parameter     | Default | Unit   | Source | Meaning                       |
+| ------------- | ------- | ------ | ------ | ----------------------------- |
+| `dailyChance` | 0.015   | chance | Design | Chance per day of a windfall. |
+
+### attrition
+
+| Parameter           | Default | Unit       | Source | Meaning                                                       |
+| ------------------- | ------- | ---------- | ------ | ------------------------------------------------------------- |
+| `luckMin`           | 0.6     | multiplier | Design | The expected toll is multiplied by a luck roll in this range. |
+| `luckMax`           | 1.4     | multiplier | Design |                                                               |
+| `stackingCap`       | 0.75    | toll       | Design | Most that stacked triggers can remove in one year.            |
+| `transitionTollMin` | 0.15    | toll       | Design | Expected toll of an era transition.                           |
+| `transitionTollMax` | 0.4     | toll       | Design |                                                               |
+| `otherTollMin`      | 0.05    | toll       | Design | Expected toll of any other trigger.                           |
+| `otherTollMax`      | 0.2     | toll       | Design |                                                               |
+
+### births
+
+| Parameter        | Default | Unit  | Source | Meaning                                                 |
+| ---------------- | ------- | ----- | ------ | ------------------------------------------------------- |
+| `yearlyRate`     | 0.05    | share | Design | Births per year as a share of the living population.    |
+| `childhoodYears` | 3       | years | Design | Years after birth before a character can learn a skill. |
+
+An open design decision belongs here. At 5 percent a year, a new world admits about one player
+a day at first, so a few hundred sign-ups would wait months. A founding band and a faster early
+birth rate need to be decided before the births part is built, and added here when they are.
+
+### world
+
+| Parameter          | Default        | Unit       | Source      | Meaning                                    |
+| ------------------ | -------------- | ---------- | ----------- | ------------------------------------------ |
+| `homelandTerrain`  | `river_valley` | terrain    | Placeholder | Terrain of the region a world starts with. |
+| `homelandCapacity` | 150            | characters | Placeholder | How many characters the homeland holds.    |
+
+### stoneAge
+
+| Parameter                | Default | Unit      | Source      | Meaning                                            |
+| ------------------------ | ------- | --------- | ----------- | -------------------------------------------------- |
+| `workFood`               | 2       | food      | Placeholder | Food from one character's year of Work.            |
+| `restFood`               | 0.25    | food      | Placeholder | Food from one character's year of Rest.            |
+| `exploreFoodCost`        | 0.5     | food      | Placeholder | Extra food one year of Explore uses up.            |
+| `exploreDiscoveryChance` | 0.02    | chance    | Placeholder | Chance that one year of Explore makes a discovery. |
+| `foodPerPerson`          | 1       | food      | Placeholder | Food one character eats in a year.                 |
+| `knowledgePerDiscovery`  | 1       | knowledge | Placeholder | Knowledge gained from one discovery.               |
+
+## Tune these first
+
+By the founder's order:
+
+1. **Daily cataclysm chance**: `cataclysm.dailyChance`.
+2. **Die-off sizes**: the `attrition.*Toll*` ranges, `attrition.stackingCap`, and the cataclysm
+   tier tolls.
+3. **Skill costs**: not in the ruleset yet. They arrive with the Gold and Skills parts.
+4. **Missed-turn multiplier**: `risk.missedTurnMultiplier`.
+
+The placeholders come next, because nothing in the design fixes them.
+
+## Changing the numbers
+
+A ruleset is never edited. A change is published as a new version, and the old version stays
+in the table, so any past year can be replayed under the rules it was resolved with.
+
+```sh
+pnpm ruleset:show --out=ruleset.json      # save the active ruleset to a file
+# edit ruleset.json
+pnpm ruleset:publish ruleset.json --dry-run
+pnpm ruleset:publish ruleset.json --notes="Halve the cataclysm chance for the playtest"
+```
+
+`ruleset:publish` validates the file first. If any field is missing, negative where it may not
+be, out of range, or misspelled, it names every such field, exits with an error and writes
+nothing. Otherwise it prints each changed field with its old and new value, inserts the next
+version number, and makes it the only active version, all in one transaction. Publishing a
+file identical to the active ruleset writes nothing.
+
+Both commands act on the database in `DATABASE_URL`. `pnpm ruleset:show --defaults` prints the
+starting values built into the code, without a database.
+
+## How a ruleset reaches the code
+
+- **The year resolver** calls `loadActiveRuleset(db)` once, at the start of a tick, and passes
+  the result to every step. One year is never resolved under two rulesets, even if a new
+  version is published while the tick is running.
+- **Request handling** calls `getActiveRuleset(db)`, which caches the ruleset for the life of
+  the process. Each call makes one small query for the active version's id and re-validates
+  only when it has changed, so a new version takes effect without a restart.
+
+`GET /health` reports the active version as `ruleset.version`.
+
+## The year result contract
+
+Every `year_results.summary` records which rules produced it, under two fixed keys:
+
+```json
+{
+  "ruleset": { "id": 7, "version": 3 },
+  "rulesVersion": "0.1.0"
+}
+```
+
+- `ruleset.id` and `ruleset.version` identify the `ruleset_versions` row used for that year.
+- `rulesVersion` is `RULES_VERSION` from the rules engine: the version of the formulas.
+
+The resolver adds them with `stampYearSummary(summary, activeRuleset)`. To replay a year, load
+that ruleset version, use the world's seed and the year, and run the same rules version.
+
+## Adding a parameter
+
+When a part needs a new number:
+
+1. Add it to the schema in `ruleset/schema.ts`, with its unit in a comment.
+2. Add its starting value to `ruleset-defaults.ts`.
+3. Document it in this file.
+
+Nothing else is needed for existing databases. On the next deploy, the seed step sees that the
+active ruleset lacks the new parameter and publishes a new version that keeps every stored
+value and adds only what is missing, at its default. The version's notes list what was added.
+It never overwrites a tuned value, and it refuses to guess: a stored ruleset that is invalid
+for any other reason fails the deploy with the field named.
+
+## Seeded randomness
+
+```ts
+import { rngFor } from "@civ/rules";
+
+const rng = rngFor(world.seed, year, "cataclysm");
+rng.next(); // a number from 0 up to, not including, 1
+rng.int(1, 6); // a whole number from 1 to 6
+rng.chance(0.008); // true 0.8 percent of the time
+```
+
+The generator is derived from three things: the world's seed, the year, and the name of the
+step that is rolling.
+
+- **Same inputs, same numbers.** Resolving a year again gives the same rolls.
+- **One stream per step.** Each step name has its own stream. A roll added to the cataclysm
+  step cannot change the outcome of births, and the order in which steps run does not matter.
+- **One stream per character where it matters.** A step that rolls once per character should
+  derive a generator per character, for example `rngFor(seed, year, "selection:" + id)`. Then a
+  new player joining never changes anyone else's fate.
+
+Rules:
+
+- Never use `Math.random` or `Date.now` in the rules engine. Lint rejects both.
+- Never seed from the clock or from a database id.
+- Do not change the generator or the hash. A test pins their output; if it changes, old years
+  can no longer be replayed.
+
+The generator is sfc32, seeded from a 128-bit hash of `seed|year|stepName`.

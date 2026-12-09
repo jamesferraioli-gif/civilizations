@@ -52,10 +52,18 @@ describe("rules engine lint guards", { timeout: 60_000 }, () => {
     expect(ids).toEqual([]);
   });
 
-  it("allows numbers in the ruleset defaults file and in tests", async () => {
+  it("allows numbers in the ruleset defaults, the random generator and tests", async () => {
     const code = "export const cataclysmChance = 0.008;\n";
     expect(await ruleIds(code, "packages/rules/src/ruleset-defaults.ts")).toEqual([]);
+    expect(await ruleIds(code, "packages/rules/src/rng.ts")).toEqual([]);
     expect(await ruleIds(code, "packages/rules/src/example.test.ts")).toEqual([]);
+  });
+
+  it("rejects numbers in the ruleset schema, where only 0 and 1 bounds belong", async () => {
+    const code = "export const cap = 0.9;\n";
+    expect(await ruleIds(code, "packages/rules/src/ruleset/schema.ts")).toEqual([
+      "civ/no-numeric-literals",
+    ]);
   });
 
   it("leaves other packages free to use numbers and servers", async () => {
@@ -66,14 +74,16 @@ describe("rules engine lint guards", { timeout: 60_000 }, () => {
     expect(ids).toEqual([]);
   });
 
-  it("keeps the rules package free of runtime and workspace dependencies", () => {
+  it("keeps the rules package free of workspace and impure dependencies", () => {
     const manifest = JSON.parse(
       readFileSync(join(root, "packages/rules/package.json"), "utf8"),
     ) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
     };
-    expect(manifest.dependencies ?? {}).toEqual({});
+    // zod validates data and does no input or output, so it is the one runtime
+    // dependency allowed. Anything else needs a deliberate change to this list.
+    expect(Object.keys(manifest.dependencies ?? {})).toEqual(["zod"]);
     const workspaceDeps = Object.keys(manifest.devDependencies ?? {}).filter((name) =>
       name.startsWith("@civ/"),
     );

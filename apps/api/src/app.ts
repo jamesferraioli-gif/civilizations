@@ -5,6 +5,8 @@ export interface AppDeps {
   commit: string;
   /** Resolves true when the database answers. Must not throw. */
   checkDatabase: () => Promise<boolean>;
+  /** Resolves the active ruleset's version, or null if none loads. Must not throw. */
+  rulesetVersion: () => Promise<number | null>;
   logger?: boolean;
 }
 
@@ -12,6 +14,8 @@ export interface HealthResponse {
   status: "ok" | "degraded";
   commit: string;
   database: { ok: boolean };
+  /** Informational. Null when the database is down or no valid ruleset is active. */
+  ruleset: { version: number | null };
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -25,6 +29,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       status: ok ? "ok" : "degraded",
       commit: deps.commit,
       database: { ok },
+      ruleset: { version: ok ? await deps.rulesetVersion() : null },
     };
     return reply.code(ok ? 200 : 503).send(body);
   });
