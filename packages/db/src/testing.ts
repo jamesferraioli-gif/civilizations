@@ -18,6 +18,8 @@ export function isLocalDatabase(databaseUrl: string | undefined): databaseUrl is
 export interface TestDatabase {
   db: Database;
   sql: Sql;
+  /** Connection string of this test database, for opening a second connection. */
+  url: string;
   /** Empties every table, keeping the schema. Call between tests. */
   truncateAll: () => Promise<void>;
   /** Closes the connection and drops the database. */
@@ -50,6 +52,7 @@ export async function createTestDatabase(
   return {
     db,
     sql,
+    url: url.toString(),
     truncateAll: async () => {
       const tables = await sql<{ tablename: string }[]>`
         select tablename from pg_tables where schemaname = 'public'

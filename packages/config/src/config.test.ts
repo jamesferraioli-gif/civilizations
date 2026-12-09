@@ -6,7 +6,10 @@ import {
   EnvError,
   LOCAL_DEFAULTS,
   RESOLVE_CRON_UTC,
-  decideRun,
+  RESOLVE_MINUTE_UTC,
+  WORKER_CRON_INTERVAL_MINUTES,
+  WORKER_CRON_UTC,
+  isYearDue,
   loadEnv,
   loadWebEnv,
   nextDeadline,
@@ -33,10 +36,12 @@ describe("deadline", () => {
     );
   });
 
-  it("matches the production cron schedule in render.yaml", () => {
+  it("is a minute at which the production worker is invoked, per render.yaml", () => {
     const blueprint = repoFile("render.yaml");
     const production = blueprint.slice(blueprint.indexOf("- name: production"));
-    expect(production).toContain(`schedule: "${RESOLVE_CRON_UTC}"`);
+    expect(production).toContain(`schedule: "${WORKER_CRON_UTC}"`);
+    expect(WORKER_CRON_UTC).toBe("*/5 * * * *");
+    expect(RESOLVE_MINUTE_UTC % WORKER_CRON_INTERVAL_MINUTES).toBe(0);
   });
 });
 
@@ -134,35 +139,42 @@ describe("loadWebEnv", () => {
   });
 });
 
-describe("decideRun", () => {
+describe("isYearDue", () => {
   const at = (iso: string) => new Date(iso);
+  const started = at("2026-03-08T00:00:40Z");
 
-  it("runs every production invocation, even a late one, and ignores the interval", () => {
+  it("is due once the deadline has passed, and not before", () => {
+    const options = { appEnv: "production", yearIntervalMinutes: 10 } as const;
+    expect(isYearDue(at("2026-03-08T23:59:59Z"), started, options).due).toBe(false);
+    expect(isYearDue(at("2026-03-09T00:00:00Z"), started, options).due).toBe(true);
+    expect(isYearDue(at("2026-03-09T00:00:05Z"), started, options).due).toBe(true);
+  });
+
+  it("is still due hours late, so a worker that was down catches up", () => {
     const options = { appEnv: "production", yearIntervalMinutes: null } as const;
-    expect(decideRun(at("2026-03-09T00:00:05Z"), options).due).toBe(true);
-    expect(decideRun(at("2026-03-09T00:07:00Z"), options).due).toBe(true);
+    expect(isYearDue(at("2026-03-09T06:00:00Z"), started, options).due).toBe(true);
+    // Resolved at 06:00, the next year is due at the next midnight, not a day after that.
+    const resolvedLate = at("2026-03-09T06:00:10Z");
+    expect(isYearDue(at("2026-03-09T23:59:00Z"), resolvedLate, options).due).toBe(false);
+    expect(isYearDue(at("2026-03-10T00:00:00Z"), resolvedLate, options).due).toBe(true);
   });
 
-  it("runs every tenth minute on staging when the interval is 10", () => {
+  it("follows the interval on staging when one is set", () => {
     const options = { appEnv: "staging", yearIntervalMinutes: 10 } as const;
-    const due = [];
-    for (let minute = 0; minute < 60; minute++) {
-      const time = at(`2026-03-09T14:${String(minute).padStart(2, "0")}:20Z`);
-      if (decideRun(time, options).due) due.push(minute);
-    }
-    expect(due).toEqual([0, 10, 20, 30, 40, 50]);
+    const begun = at("2026-03-09T12:10:04Z");
+    expect(isYearDue(at("2026-03-09T12:19:00Z"), begun, options).due).toBe(false);
+    expect(isYearDue(at("2026-03-09T12:20:00Z"), begun, options).due).toBe(true);
   });
 
-  it("runs only in the deadline minute on staging with no interval", () => {
-    const options = { appEnv: "staging", yearIntervalMinutes: null } as const;
-    expect(decideRun(at("2026-03-09T00:00:30Z"), options).due).toBe(true);
-    expect(decideRun(at("2026-03-09T00:01:00Z"), options).due).toBe(false);
-    expect(decideRun(at("2026-03-09T12:00:00Z"), options).due).toBe(false);
-  });
-
-  it("always runs when forced", () => {
-    const options = { appEnv: "staging", yearIntervalMinutes: null, force: true } as const;
-    expect(decideRun(at("2026-03-09T12:34:00Z"), options).due).toBe(true);
+  it("is always due in development, and when forced", () => {
+    const early = at("2026-03-08T00:01:00Z");
+    expect(
+      isYearDue(early, started, { appEnv: "development", yearIntervalMinutes: null }).due,
+    ).toBe(true);
+    expect(
+      isYearDue(early, started, { appEnv: "production", yearIntervalMinutes: null, force: true })
+        .due,
+    ).toBe(true);
   });
 });
 

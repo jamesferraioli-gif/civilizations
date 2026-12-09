@@ -69,8 +69,11 @@ Proven by the CI run for commit `4db1251` (the merge of pull request #2):
 
 ### 4. Production schedule
 
-`render.yaml`, service `civ-production-worker`: `schedule: "0 0 * * *"`. Render cron schedules
-are in UTC. A unit test fails if this value and `RESOLVE_CRON_UTC` ever differ.
+`render.yaml`, service `civ-production-worker`. Render cron schedules are in UTC. This was
+`schedule: "0 0 * * *"` when this part was built. The daily resolution part changed it to
+`*/5 * * * *` so a missed midnight is caught up; the worker still resolves a year only once
+the 00:00 UTC deadline has passed. A unit test fails if the schedule and `WORKER_CRON_UTC`
+ever differ.
 
 The production block is commented out, so the schedule is visible in the repository but no
 production job exists on Render yet.

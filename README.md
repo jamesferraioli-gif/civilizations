@@ -41,7 +41,7 @@ then starts the three apps:
 
 - Web: http://localhost:3000
 - API: http://localhost:4000/health
-- Worker: runs once, logs one JSON line and exits. Run it again with `pnpm worker:run`.
+- Worker: resolves the current year, logs what it did and exits. Run it again with `pnpm worker:run`.
 
 No `.env` file is needed locally. In development the env loader falls back to the Docker
 Compose services. To override a value, copy `.env.example` to `.env`.
@@ -91,20 +91,19 @@ CI scans the full git history with gitleaks on every pull request.
 ## The deadline and the worker
 
 The deadline is defined once, in `packages/config/src/deadline.ts`, in UTC. No app computes it
-from local time. A test checks that the production cron schedule in `render.yaml` matches it.
+from local time. A year closes at the first 00:00 UTC after it began, and the worker resolves
+it once that moment has passed. `docs/acceptance-daily-resolution.md` describes the resolver.
 
-- **Production.** Render invokes the worker at 00:00 UTC (`0 0 * * *`; Render cron schedules
-  are always UTC). Every invocation runs, so a start that is a few seconds late still runs.
-  This applies once the production environment is switched on.
-- **Staging.** Render invokes the worker every minute and the worker decides which minutes
-  count. By default that is only 00:00 UTC. Set `STAGING_YEAR_INTERVAL_MINUTES=10` on the
-  `civ-staging-worker` service and it runs on every tenth minute of the UTC clock.
-- **Manual trigger.** Locally: `pnpm worker:run`. On Render: open the worker's Runs page and
-  choose Trigger Run. Production always runs when triggered. On staging a manual trigger
-  outside the interval is skipped; set the interval to `1` to make every trigger count.
-
-The worker runs as its own cron service, never inside the web or API process, so a deploy or
-restart of those services cannot interrupt it.
+- **Production.** Render invokes the worker every five minutes (`*/5 * * * *`; Render cron
+  schedules are always UTC). Most invocations find nothing due and exit. The one at 00:00
+  resolves the year. If the worker was down at 00:00, the first invocation after it comes back
+  resolves the missed year, once. This applies once the production environment is switched on.
+- **Staging.** Render invokes the worker every minute, with the same rule. Set
+  `STAGING_YEAR_INTERVAL_MINUTES=10` on both `civ-staging-worker` and `civ-staging-api` and a
+  year closes on every tenth minute of the UTC clock instead of at midnight.
+- **Manual trigger.** Locally, `pnpm worker:run` resolves the current year on the spot. On
+  Render, a triggered run follows the same rule as a scheduled one: it resolves a year only if
+  its deadline has passed.
 
 ## Continuous integration
 

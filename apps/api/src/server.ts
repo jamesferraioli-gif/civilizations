@@ -1,5 +1,11 @@
 import { loadEnv, yearDeadline } from "@civ/config";
-import { checkConnection, createDb, getActiveRuleset } from "@civ/db";
+import {
+  YEAR_RESOLVED_CHANNEL,
+  type YearResolvedEvent,
+  checkConnection,
+  createDb,
+  getActiveRuleset,
+} from "@civ/db";
 import { buildApp } from "./app";
 import { googleClient } from "./auth/google";
 import { logMailer, resendMailer } from "./auth/mailer";
@@ -37,6 +43,23 @@ const app = buildApp({
     childhoodYears: () =>
       getActiveRuleset(db).then((active) => active.ruleset.births.childhoodYears),
     yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
+  },
+  events: {
+    source: {
+      // The worker announces a resolved year through Postgres, which delivers it
+      // only once the year's transaction has committed. The client keeps one
+      // connection for listening and reconnects by itself if it drops.
+      subscribe: async (onYearResolved) => {
+        const { unlisten } = await sql.listen(YEAR_RESOLVED_CHANNEL, (payload) => {
+          try {
+            onYearResolved(JSON.parse(payload) as YearResolvedEvent);
+          } catch {
+            // A malformed announcement is dropped. It carries nothing clients cannot refetch.
+          }
+        });
+        return unlisten;
+      },
+    },
   },
   logger: true,
 });

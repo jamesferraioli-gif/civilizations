@@ -1,11 +1,22 @@
 import { loadEnv } from "@civ/config";
-import { checkConnection, createDb, loadActiveRuleset, sweepExpiredAuth } from "@civ/db";
+import {
+  checkConnection,
+  createDb,
+  listActiveWorlds,
+  loadActiveRuleset,
+  sweepExpiredAuth,
+} from "@civ/db";
+import { buildRegistry } from "./registry";
+import { resolveYear } from "./resolve-year";
 import { tick } from "./tick";
 
-// Entry point invoked by the host cron. Pass --force to run regardless of the clock.
+// Entry point invoked by the host cron. Pass --force to resolve the current year now,
+// whether or not its deadline has passed.
 async function main(): Promise<number> {
   const env = loadEnv();
-  const { db, sql, close } = createDb(env.databaseUrl, { max: 1 });
+  const { db, sql, close } = createDb(env.databaseUrl, { max: 2 });
+  const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
+  const registry = buildRegistry();
   try {
     return await tick({
       env,
@@ -17,8 +28,10 @@ async function main(): Promise<number> {
           (active) => active.version,
           () => null,
         ),
+      listActiveWorlds: () => listActiveWorlds(db),
+      resolveYear: (worldId, year) => resolveYear({ db, registry, log }, worldId, year),
       sweepExpiredAuth: () => sweepExpiredAuth(db, new Date()),
-      log: (entry) => console.log(JSON.stringify(entry)),
+      log,
     });
   } finally {
     await close();

@@ -354,12 +354,13 @@ export const magicLinkTokens = pgTable(
   ],
 );
 
-export const TICK_RUN_STATUSES = ["running", "succeeded", "failed"] as const;
+export const TICK_RUN_STATUSES = ["running", "finished", "failed"] as const;
 export type TickRunStatus = (typeof TICK_RUN_STATUSES)[number];
 
 /**
- * One row per attempt to resolve a year. While a row is `running`, the year is
- * closed: no action can be submitted or changed.
+ * One row per world and year: the record of resolving that year. A run that
+ * fails is marked `failed`, and running it again reuses the row. While a row is
+ * `running`, the year is closed: no action can be submitted or changed.
  *
  * The resolver must insert its `running` row while holding a FOR UPDATE lock on
  * the world's row. Submitting an action holds a FOR SHARE lock on the same row,
@@ -378,13 +379,15 @@ export const tickRuns = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     // Why a failed run failed. Null otherwise.
     error: text("error"),
+    // Each step that ran, in order, with how long it took in milliseconds.
+    steps: jsonb("steps"),
   },
   (t) => [
     // A world resolves one year at a time.
     uniqueIndex("tick_runs_one_running_per_world_key")
       .on(t.worldId)
       .where(sql`${t.status} = 'running'`),
-    index("tick_runs_world_id_year_idx").on(t.worldId, t.year),
+    unique("tick_runs_world_id_year_key").on(t.worldId, t.year),
     check("tick_runs_status_valid", sql`${t.status} in (${inList(TICK_RUN_STATUSES)})`),
     check("tick_runs_year_positive", sql`${t.year} >= 1`),
     check(

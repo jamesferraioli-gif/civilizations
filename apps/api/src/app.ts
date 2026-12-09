@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
+import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
 import { type TurnDeps, installTurn } from "./turn/routes";
 
@@ -16,6 +17,8 @@ export interface AppDeps {
   blockedLineageNames?: () => Promise<readonly string[]>;
   /** The turn endpoints. Needs `auth`. Left out, they do not exist. */
   turn?: Omit<TurnDeps, "db" | "now">;
+  /** The public event stream. Left out, GET /api/events does not exist. */
+  events?: EventsDeps;
   logger?: boolean;
 }
 
@@ -41,6 +44,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });
   }
+
+  if (deps.events) installEvents(app, deps.events);
 
   // 200 only when the database is reachable, so deploy smoke tests and the
   // platform health check both fail on a broken database connection.

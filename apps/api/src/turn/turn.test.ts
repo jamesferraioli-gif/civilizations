@@ -455,7 +455,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       `;
       await database.sql`
         insert into tick_runs (world_id, year, status, finished_at)
-        values (${worldId}, ${WORLD_YEAR - 1}, 'succeeded', now())
+        values (${worldId}, ${WORLD_YEAR - 1}, 'finished', now())
       `;
       expect((await put(ash, { action_type: "rest" })).statusCode).toBe(200);
     });
