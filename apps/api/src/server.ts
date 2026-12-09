@@ -1,13 +1,18 @@
 import { loadEnv } from "@civ/config";
-import { checkConnection, createDb } from "@civ/db";
+import { checkConnection, createDb, getActiveRuleset } from "@civ/db";
 import { buildApp } from "./app";
 
 const env = loadEnv();
-const { sql, close } = createDb(env.databaseUrl);
+const { db, sql, close } = createDb(env.databaseUrl);
 
 const app = buildApp({
   commit: env.gitCommit,
   checkDatabase: () => checkConnection(sql),
+  rulesetVersion: () =>
+    getActiveRuleset(db).then(
+      (active) => active.version,
+      () => null,
+    ),
   logger: true,
 });
 

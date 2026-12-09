@@ -7,6 +7,7 @@ interface ApiHealth {
   status: string;
   commit: string;
   database: { ok: boolean };
+  ruleset?: { version: number | null };
 }
 
 async function getApiHealth(apiUrl: string): Promise<ApiHealth | null> {
@@ -32,6 +33,7 @@ export default async function HomePage() {
     ["API", health ? health.status : "unreachable"],
     ["API commit", health?.commit ?? "unknown"],
     ["Database", health ? (health.database.ok ? "ok" : "unreachable") : "unknown"],
+    ["Ruleset version", health?.ruleset?.version != null ? String(health.ruleset.version) : "none"],
     ["Next deadline (UTC)", deadline.toISOString()],
   ];
 

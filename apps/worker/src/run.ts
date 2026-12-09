@@ -1,17 +1,22 @@
 import { loadEnv } from "@civ/config";
-import { checkConnection, createDb } from "@civ/db";
+import { checkConnection, createDb, loadActiveRuleset } from "@civ/db";
 import { tick } from "./tick";
 
 // Entry point invoked by the host cron. Pass --force to run regardless of the clock.
 async function main(): Promise<number> {
   const env = loadEnv();
-  const { sql, close } = createDb(env.databaseUrl, { max: 1 });
+  const { db, sql, close } = createDb(env.databaseUrl, { max: 1 });
   try {
     return await tick({
       env,
       now: new Date(),
       force: process.argv.includes("--force"),
       checkDatabase: () => checkConnection(sql),
+      loadRulesetVersion: () =>
+        loadActiveRuleset(db).then(
+          (active) => active.version,
+          () => null,
+        ),
       log: (entry) => console.log(JSON.stringify(entry)),
     });
   } finally {

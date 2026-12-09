@@ -15,8 +15,9 @@ const webFiles = ["apps/web/**/*.{ts,tsx,js,jsx,mjs}"];
 // ---------------------------------------------------------------------------
 const rulesSource = ["packages/rules/src/**/*.ts"];
 const rulesTests = ["packages/rules/src/**/*.test.ts"];
-// The one file in the rules engine where numbers may be written.
-const rulesetDefaults = ["packages/rules/src/ruleset-defaults.ts"];
+// The only rules engine files where numbers may be written: the ruleset's starting
+// values, and the fixed constants of the hash and random generator algorithms.
+const numbersAllowed = ["packages/rules/src/ruleset-defaults.ts", "packages/rules/src/rng.ts"];
 
 const pureMessage =
   "The rules engine must stay pure: no database, network, filesystem or other packages. " +
@@ -157,10 +158,10 @@ export default tseslint.config(
       ],
     },
   },
-  // Rules engine: no hard-coded numbers outside the ruleset defaults file.
+  // Rules engine: no hard-coded numbers outside the two files listed above.
   {
     files: rulesSource,
-    ignores: [...rulesTests, ...rulesetDefaults],
+    ignores: [...rulesTests, ...numbersAllowed],
     plugins: { civ: civPlugin },
     rules: { "civ/no-numeric-literals": "error" },
   },

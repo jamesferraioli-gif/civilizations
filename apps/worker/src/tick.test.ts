@@ -12,7 +12,13 @@ const env = (overrides: Partial<ServerEnv>): ServerEnv => ({
   ...overrides,
 });
 
-function run(options: { env: ServerEnv; now: string; force?: boolean; databaseOk?: boolean }) {
+function run(options: {
+  env: ServerEnv;
+  now: string;
+  force?: boolean;
+  databaseOk?: boolean;
+  rulesetVersion?: number | null;
+}) {
   const logs: Record<string, unknown>[] = [];
   let databaseChecks = 0;
   return tick({
@@ -23,6 +29,8 @@ function run(options: { env: ServerEnv; now: string; force?: boolean; databaseOk
       databaseChecks++;
       return options.databaseOk ?? true;
     },
+    loadRulesetVersion: async () =>
+      options.rulesetVersion === undefined ? 1 : options.rulesetVersion,
     log: (entry) => logs.push(entry),
   }).then((exitCode) => ({ exitCode, logs, databaseChecks }));
 }
@@ -40,7 +48,11 @@ describe("worker tick", () => {
   it("runs in production whatever the minute, and logs the commit", async () => {
     const result = await run({ env: env({ appEnv: "production" }), now: "2026-03-09T00:00:05Z" });
     expect(result.exitCode).toBe(0);
-    expect(result.logs[0]).toMatchObject({ event: "worker.run", commit: "abc1234" });
+    expect(result.logs[0]).toMatchObject({
+      event: "worker.run",
+      commit: "abc1234",
+      rulesetVersion: 1,
+    });
   });
 
   it("runs off schedule when forced", async () => {
@@ -55,5 +67,15 @@ describe("worker tick", () => {
       databaseOk: false,
     });
     expect(result.exitCode).toBe(1);
+  });
+
+  it("exits non-zero when no valid ruleset is active, so a year is never resolved without one", async () => {
+    const result = await run({
+      env: env({ appEnv: "production" }),
+      now: "2026-03-09T00:00:05Z",
+      rulesetVersion: null,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.logs[0]).toMatchObject({ event: "worker.run", rulesetVersion: null });
   });
 });

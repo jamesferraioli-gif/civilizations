@@ -302,13 +302,16 @@ Constraints: only one row can be active, enforced by a partial unique index.
 
 `pnpm db:seed` creates, only where missing:
 
-- ruleset version 1, active, with an empty placeholder config
+- ruleset version 1, active, holding the starting values from `ruleset-defaults.ts`
 - world number 1: active, year 1, era 1, with a random seed
-- its region `Homeland`: discovered, terrain `river_valley`, capacity 150
+- its region `Homeland`: discovered, with the terrain and capacity the active ruleset gives
 
 It is safe to run any number of times and runs on every deploy, after the migrations. It never
-creates a world in a database that already has one. The homeland's terrain and capacity are
-playtest starting values.
+creates a world in a database that already has one.
+
+It also keeps the ruleset up to date. If the active ruleset lacks a parameter this release
+needs, the seed publishes a new version that adds it at its default and keeps every stored
+value. See `docs/ruleset.md`.
 
 ## Commands
 

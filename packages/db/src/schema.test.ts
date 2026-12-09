@@ -130,6 +130,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   it("seeds one active world in year 1 of era 1 with a discovered homeland", async () => {
     expect(await seedFirstWorld(db)).toEqual({
       rulesetVersionCreated: true,
+      rulesetUpgradedTo: null,
       worldCreated: true,
       homelandCreated: true,
     });
@@ -152,6 +153,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   it("creates no duplicates when the seed runs again", async () => {
     expect(await seedFirstWorld(db)).toEqual({
       rulesetVersionCreated: false,
+      rulesetUpgradedTo: null,
       worldCreated: false,
       homelandCreated: false,
     });

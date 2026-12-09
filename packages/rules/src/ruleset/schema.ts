@@ -1,0 +1,185 @@
+import { z } from "zod";
+
+/**
+ * The shape of a ruleset: every tunable number the first phase of the game needs.
+ *
+ * Units are part of the contract. A chance or a share is a fraction from 0 to 1,
+ * never a percentage. Durations are whole days or whole years. A modifier
+ * multiplies a risk. docs/ruleset.md describes every parameter.
+ *
+ * Later parts add their own parameters here when they need them, and existing
+ * worlds pick them up through a new ruleset version.
+ */
+
+/** A probability or a share of a whole: 0 to 1. */
+const fraction = z.number().min(0).max(1);
+const positive = z.number().positive();
+const notNegative = z.number().min(0);
+const wholePositive = z.number().int().positive();
+
+const ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
+
+/** A death toll range, as shares of the living population. */
+const tollRange = z
+  .strictObject({ tollMin: fraction, tollMax: fraction })
+  .refine((range) => range.tollMin <= range.tollMax, {
+    path: ["tollMax"],
+    message: "must be at least tollMin",
+  });
+
+const cataclysmTier = z
+  .strictObject({ share: fraction, tollMin: fraction, tollMax: fraction })
+  .refine((tier) => tier.tollMin <= tier.tollMax, {
+    path: ["tollMax"],
+    message: "must be at least tollMin",
+  });
+
+export const rulesetSchema = z.strictObject({
+  turn: z.strictObject({
+    /** Played for a character whose player submits nothing before the deadline. */
+    defaultAction: z.enum(ACTION_TYPES),
+  }),
+
+  risk: z.strictObject({
+    /** A character's risk is multiplied by this for each consecutive missed turn. */
+    missedTurnMultiplier: positive,
+    /** Chance of fatal sickness on the first missed turn, before the multiplier. */
+    sicknessBaseChance: fraction,
+    /** No single chance of death ever rises above this, so death is never certain. */
+    probabilityCap: fraction,
+    /** Multiplies personal risk for a character who rested. 1 means no effect. */
+    restRiskModifier: fraction,
+    /** Multiplies personal risk for a character who explored. 1 means no effect. */
+    exploreRiskModifier: z.number().min(1),
+  }),
+
+  cataclysm: z
+    .strictObject({
+      /** Chance per day that a cataclysm strikes. */
+      dailyChance: fraction,
+      /** Days after a cataclysm during which no other can strike. */
+      lockoutDays: wholePositive,
+      tiers: z.strictObject({
+        minor: cataclysmTier,
+        major: cataclysmTier,
+        // Extinction-level takes whatever share minor and major leave over.
+        extinction: tollRange,
+      }),
+    })
+    .refine((value) => value.tiers.minor.share + value.tiers.major.share <= 1, {
+      path: ["tiers", "major", "share"],
+      message: "minor and major shares together must not exceed 1",
+    }),
+
+  windfall: z.strictObject({
+    /** Chance per day of a windfall. */
+    dailyChance: fraction,
+  }),
+
+  attrition: z
+    .strictObject({
+      /** The expected toll is multiplied by a luck roll between these two values. */
+      luckMin: positive,
+      luckMax: positive,
+      /** Most of the population that stacked triggers can remove in one year. */
+      stackingCap: fraction,
+      /** Expected toll of an era transition. */
+      transitionTollMin: fraction,
+      transitionTollMax: fraction,
+      /** Expected toll of any other attrition trigger. */
+      otherTollMin: fraction,
+      otherTollMax: fraction,
+    })
+    .refine((value) => value.luckMin <= value.luckMax, {
+      path: ["luckMax"],
+      message: "must be at least luckMin",
+    })
+    .refine((value) => value.transitionTollMin <= value.transitionTollMax, {
+      path: ["transitionTollMax"],
+      message: "must be at least transitionTollMin",
+    })
+    .refine((value) => value.otherTollMin <= value.otherTollMax, {
+      path: ["otherTollMax"],
+      message: "must be at least otherTollMin",
+    }),
+
+  births: z.strictObject({
+    /** Births per year as a share of the living population. */
+    yearlyRate: fraction,
+    /** Years after birth before a character may learn a skill. */
+    childhoodYears: wholePositive,
+  }),
+
+  world: z.strictObject({
+    /** Terrain of the region a new world starts with. */
+    homelandTerrain: z.string().min(1),
+    /** How many characters the homeland can hold. */
+    homelandCapacity: wholePositive,
+  }),
+
+  stoneAge: z.strictObject({
+    /** Food one character produces in a year of Work. */
+    workFood: notNegative,
+    /** Food one character produces in a year of Rest. */
+    restFood: notNegative,
+    /** Food one character uses up in a year of Explore, on top of what they eat. */
+    exploreFoodCost: notNegative,
+    /** Chance that one year of Explore makes a discovery. */
+    exploreDiscoveryChance: fraction,
+    /** Food one character eats in a year. */
+    foodPerPerson: positive,
+    /** Knowledge gained from one discovery. */
+    knowledgePerDiscovery: notNegative,
+  }),
+});
+
+export type Ruleset = z.infer<typeof rulesetSchema>;
+
+/** One reason a candidate ruleset was rejected: the field and what is wrong with it. */
+export interface RulesetIssue {
+  /** Dotted path to the field, for example `cataclysm.dailyChance`. */
+  field: string;
+  message: string;
+}
+
+export class RulesetValidationError extends Error {
+  readonly issues: RulesetIssue[];
+
+  constructor(issues: RulesetIssue[]) {
+    super(
+      `Invalid ruleset:\n${issues.map((issue) => `  - ${issue.field}: ${issue.message}`).join("\n")}`,
+    );
+    this.name = "RulesetValidationError";
+    this.issues = issues;
+  }
+}
+
+/** Validates a candidate ruleset. Throws RulesetValidationError naming every bad field. */
+export function parseRuleset(candidate: unknown): Ruleset {
+  const result = rulesetSchema.safeParse(candidate);
+  if (result.success) return result.data;
+
+  const issues: RulesetIssue[] = [];
+  for (const issue of result.error.issues) {
+    const path = issue.path.map(String);
+    if (issue.code === "unrecognized_keys") {
+      // Name each unknown key, so a typo points at itself.
+      for (const key of issue.keys) {
+        issues.push({ field: [...path, key].join("."), message: "is not a ruleset parameter" });
+      }
+    } else {
+      issues.push({ field: path.join(".") || "(ruleset)", message: issue.message });
+    }
+  }
+  throw new RulesetValidationError(issues);
+}
+
+/** The chance of each cataclysm tier. Extinction-level takes the remainder. */
+export function cataclysmTierShares(ruleset: Ruleset) {
+  const { minor, major } = ruleset.cataclysm.tiers;
+  return {
+    minor: minor.share,
+    major: major.share,
+    extinction: Math.max(0, 1 - minor.share - major.share),
+  };
+}
