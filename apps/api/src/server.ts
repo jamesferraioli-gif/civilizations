@@ -47,6 +47,10 @@ const app = buildApp({
       })),
     yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
   },
+  world: {
+    ruleset: () => getActiveRuleset(db).then((active) => active.ruleset),
+    yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
+  },
   events: {
     source: {
       // The worker announces a resolved year through Postgres, which delivers it

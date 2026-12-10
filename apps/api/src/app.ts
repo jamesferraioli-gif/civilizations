@@ -3,6 +3,7 @@ import { type AuthDeps, installAuth } from "./auth/plugin";
 import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
 import { type TurnDeps, installTurn } from "./turn/routes";
+import { type WorldDeps, installWorld } from "./world/routes";
 
 export interface AppDeps {
   /** Git commit hash of the running build. */
@@ -17,6 +18,8 @@ export interface AppDeps {
   blockedLineageNames?: () => Promise<readonly string[]>;
   /** The turn endpoints. Needs `auth`. Left out, they do not exist. */
   turn?: Omit<TurnDeps, "db" | "now">;
+  /** The dashboard, queue, review and tick-health endpoints. Needs `auth`. */
+  world?: Omit<WorldDeps, "db" | "now">;
   /** The public event stream. Left out, GET /api/events does not exist. */
   events?: EventsDeps;
   logger?: boolean;
@@ -43,6 +46,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       now: deps.auth.now,
     });
     if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });
+    if (deps.world) installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
   }
 
   if (deps.events) installEvents(app, deps.events);

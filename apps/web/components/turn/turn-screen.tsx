@@ -139,6 +139,7 @@ function LoadedView({
           deadlineAt={turn.deadline_at}
           serverNow={serverNow}
           resolving={turn.resolving}
+          resolvingHref="/resolving?next=/home"
         />
         <div className="md:col-span-2">
           <SituationPanel turn={turn} answer={answer} closed={closed} onAnswer={chooseAnswer} />
