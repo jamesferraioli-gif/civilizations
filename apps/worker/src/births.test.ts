@@ -1,0 +1,315 @@
+import { publishRuleset } from "@civ/db";
+import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
+import { RULESET_DEFAULTS, killCharacters, registerStep } from "@civ/rules";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buildRegistry } from "./registry";
+import { type ResolveYearDeps, resolveYear } from "./resolve-year";
+
+// Runs against a private database on a local Postgres: CI's service or Docker Compose.
+const databaseUrl = process.env.DATABASE_URL;
+const YEAR = 10;
+
+describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", () => {
+  let database: TestDatabase;
+  let worldId: number;
+  let homelandId: number;
+  let clock: Date;
+  let year: number;
+
+  const deps = (overrides: Partial<ResolveYearDeps> = {}): ResolveYearDeps => ({
+    db: database.db,
+    // The registry the deployed worker runs, with the real births step.
+    registry: buildRegistry(),
+    now: () => clock,
+    ...overrides,
+  });
+
+  /** Resolves the current year and moves the clock on a day. */
+  async function resolve(overrides: Partial<ResolveYearDeps> = {}) {
+    const result = await resolveYear(deps(overrides), worldId, year);
+    if (result.status !== "resolved") throw new Error(`year ${year}: ${JSON.stringify(result)}`);
+    year++;
+    clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
+    return result;
+  }
+
+  /** Creates `count` lineages named `prefix1..N`, each with its own user. Returns their ids in order. */
+  async function lineages(prefix: string, count: number): Promise<number[]> {
+    const rows = await database.sql`
+      with new_users as (
+        insert into users (email)
+        select ${prefix} || n || '@example.com' from generate_series(1, ${count}) as n
+        returning id, email
+      )
+      insert into lineages (user_id, name)
+      select id, split_part(email, '@', 1) from new_users order by id
+      returning id
+    `;
+    return rows.map((row) => Number(row.id)).sort((a, b) => a - b);
+  }
+
+  /** Gives each lineage a living character. */
+  async function living(lineageIds: number[]) {
+    await database.sql`
+      insert into characters (lineage_id, world_id, region_id, born_year)
+      select id, ${worldId}, ${homelandId}, 1 from unnest(${lineageIds}::bigint[]) as id
+    `;
+  }
+
+  /** Puts lineages in the queue, one second apart from `from`, in the order given. */
+  async function enqueue(lineageIds: number[], from: string, secondsApart = 1) {
+    await database.sql`
+      insert into queue_entries (lineage_id, world_id, joined_at)
+      select id, ${worldId}, ${from}::timestamptz + (position - 1) * ${secondsApart} * interval '1 second'
+      from unnest(${lineageIds}::bigint[]) with ordinality as entry(id, position)
+    `;
+  }
+
+  const queue = () =>
+    database.sql`
+      select lineage_id, projected_birth_year, joined_at
+      from queue_entries where world_id = ${worldId} order by joined_at, id
+    `;
+  const queueIds = async () => (await queue()).map((row) => Number(row.lineage_id));
+  const livingCount = async () =>
+    Number(
+      (await database.sql`select count(*)::int as n from characters where died_year is null`)[0]!.n,
+    );
+
+  beforeAll(async () => {
+    database = await createTestDatabase(databaseUrl!, "worker_births");
+  });
+
+  beforeEach(async () => {
+    await database.truncateAll();
+    clock = new Date("2026-12-10T00:00:05Z");
+    year = YEAR;
+    await publishRuleset(database.db, RULESET_DEFAULTS, { notes: "test" });
+    const [row] = await database.sql`
+      insert into worlds (number, seed, current_year) values (1, 42, ${YEAR}) returning id
+    `;
+    worldId = Number(row!.id);
+    const [region] = await database.sql`
+      insert into regions (world_id, name, terrain, capacity, discovered)
+      values (${worldId}, 'Homeland', 'river_valley', 150, true) returning id
+    `;
+    homelandId = Number(region!.id);
+  });
+
+  afterAll(async () => {
+    await database.destroy();
+  });
+
+  it("admits at most 5 when 100 live and the cap is 1,000, even with 500 in the queue", async () => {
+    await living(await lineages("alive", 100));
+    await enqueue(await lineages("waiting", 500), "2026-12-01T00:00:00Z");
+
+    const result = await resolve();
+    expect(result).toMatchObject({ births: 5, living: 105 });
+    expect(await livingCount()).toBe(105);
+    expect(await queue()).toHaveLength(495);
+
+    const [summary] = await database.sql`select summary from year_results where year = ${YEAR}`;
+    expect(summary!.summary.births).toEqual({ born: 5, waiting: 495, populationCap: 1000 });
+  });
+
+  it("admits strictly in order of joined_at, with ties broken by id", async () => {
+    await living(await lineages("alive", 60));
+    const [a, b, c, d, e] = await lineages("waiting", 5);
+    // d joined first. a, b and c all joined at the same instant. e joined last.
+    await enqueue([d!], "2026-12-01T00:00:00Z");
+    // Inserted c, a, b: with one joined_at, their queue ids are in that order.
+    await enqueue([c!, a!, b!], "2026-12-02T00:00:00Z", 0);
+    await enqueue([e!], "2026-12-03T00:00:00Z");
+
+    // 60 living: three births.
+    await resolve();
+    const born = await database.sql`
+      select lineage_id from characters where born_year = ${YEAR} order by id
+    `;
+    expect(born.map((row) => Number(row.lineage_id))).toEqual([d, c, a]);
+    expect(await queueIds()).toEqual([b, e]);
+  });
+
+  it("gives a newborn nothing: no gold, born this year, and three years before they can learn", async () => {
+    await living(await lineages("alive", 20));
+    const [newcomer] = await lineages("waiting", 1);
+    await enqueue([newcomer!], "2026-12-01T00:00:00Z");
+    await database.sql`update lineages set lives = 4 where id = ${newcomer!}`;
+
+    await resolve();
+
+    const [row] = await database.sql`
+      select * from characters where lineage_id = ${newcomer!}
+    `;
+    expect(row).toMatchObject({
+      gold: 0,
+      born_year: YEAR,
+      learn_from_year: YEAR + 3,
+      missed_turns: 0,
+      default_action: "work",
+      died_year: null,
+      briefing_seen: false,
+    });
+    expect(Number(row!.region_id)).toBe(homelandId);
+    // One more life on the lineage's record.
+    const [lineage] = await database.sql`select lives from lineages where id = ${newcomer!}`;
+    expect(lineage!.lives).toBe(5);
+    // No skill column exists yet: skills arrive with the skill catalogue part.
+  });
+
+  it("keeps the cap after a die-off, and limits the next year's births to 5% of the survivors", async () => {
+    const alive = await lineages("alive", 100);
+    await living(alive);
+    await enqueue(await lineages("waiting", 300), "2026-12-01T00:00:00Z");
+
+    // A die-off takes 60 of the 100 this year. Births come first: 5.
+    const registry = buildRegistry();
+    registerStep(registry, "attrition", {
+      name: "famine",
+      run: (state) =>
+        state.world.year === YEAR
+          ? killCharacters(
+              state,
+              state.characters.slice(0, 60).map((entry) => entry.id),
+              "famine",
+            )
+          : state,
+    });
+    const first = await resolve({ registry });
+    expect(first).toMatchObject({ births: 5, deaths: 60, living: 45 });
+
+    // Next year: 45 living. 5% is 2.25, so 3 are born. The room under the cap (955) is not the limit.
+    const second = await resolve({ registry });
+    expect(second).toMatchObject({ births: 3, deaths: 0, living: 48 });
+    const summaries = await database.sql`select summary from year_results order by year`;
+    expect(summaries.map((row) => row.summary.births.populationCap)).toEqual([1000, 1000]);
+  });
+
+  it("sends the dead to the back of the same queue, behind everyone already waiting", async () => {
+    const alive = await lineages("alive", 40);
+    await living(alive);
+    const waiting = await lineages("waiting", 10);
+    await enqueue(waiting, "2026-12-01T00:00:00Z");
+
+    const registry = buildRegistry();
+    registerStep(registry, "attrition", {
+      name: "sickness",
+      run: (state) =>
+        killCharacters(
+          state,
+          state.characters.slice(0, 2).map((entry) => entry.id),
+          "sickness",
+        ),
+    });
+    const resolvedAt = clock;
+    await resolve({ registry });
+
+    // 40 living: two born from the front. The two dead join at the back.
+    const rows = await queue();
+    expect(rows.map((row) => Number(row.lineage_id))).toEqual([
+      ...waiting.slice(2),
+      alive[0],
+      alive[1],
+    ]);
+    // Their place is from the moment they died, not from any earlier wait.
+    for (const row of rows.slice(-2)) {
+      expect(new Date(row.joined_at).toISOString()).toBe(resolvedAt.toISOString());
+    }
+    // One list: a new sign-up and a dead player are rows of the same table.
+    const tables = await database.sql`
+      select table_name from information_schema.tables
+      where table_schema = 'public' and table_name like '%queue%'
+    `;
+    expect(tables.map((row) => row.table_name)).toEqual(["queue_entries"]);
+  });
+
+  it("lets a dead player be born again when their turn comes", async () => {
+    const [only] = await lineages("alive", 1);
+    await living([only!]);
+    const registry = buildRegistry();
+    registerStep(registry, "attrition", {
+      name: "sickness",
+      run: (state) =>
+        state.world.year === YEAR
+          ? killCharacters(state, [state.characters[0]!.id], "sickness")
+          : state,
+    });
+
+    await resolve({ registry });
+    expect(await livingCount()).toBe(0);
+    expect(await queueIds()).toEqual([only]);
+
+    await resolve({ registry });
+    expect(await livingCount()).toBe(1);
+    expect(await queueIds()).toEqual([]);
+    const lives = await database.sql`
+      select born_year, died_year from characters where lineage_id = ${only!} order by id
+    `;
+    expect(lives).toEqual([
+      { born_year: 1, died_year: YEAR },
+      { born_year: YEAR + 1, died_year: null },
+    ]);
+  });
+
+  it("recovers a nearly extinct world one birth a year, and starts an empty one with a band", async () => {
+    await living(await lineages("alive", 3));
+    await enqueue(await lineages("waiting", 30), "2026-12-01T00:00:00Z");
+    for (const expected of [4, 5, 6]) {
+      expect((await resolve()).living).toBe(expected);
+    }
+
+    // A brand-new world with nobody living: the founding band, not one person.
+    await database.sql`truncate actions, characters, queue_entries cascade`;
+    await enqueue(await lineages("founder", 30), "2026-12-05T00:00:00Z");
+    expect(await resolve()).toMatchObject({ births: 20, living: 20 });
+    // From then on, in proportion to the living.
+    expect(await resolve()).toMatchObject({ births: 1, living: 21 });
+    expect(await resolve()).toMatchObject({ births: 2, living: 23 });
+  });
+
+  it("stores a projected birth year on every queue entry and recalculates it each year", async () => {
+    await living(await lineages("alive", 100));
+    await enqueue(await lineages("waiting", 20), "2026-12-01T00:00:00Z");
+    // New entries have no estimate until a year resolves.
+    expect((await queue()).every((row) => row.projected_birth_year === null)).toBe(true);
+
+    await resolve();
+    // 5 were born in year 10. 105 living: 6 next year (11), 6 in 12, 3 of the last 15 in 13.
+    let projected = (await queue()).map((row) => row.projected_birth_year);
+    expect(projected).toEqual([11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 13, 13, 13]);
+    const lastBefore = projected.at(-1)!;
+
+    // A die-off: far fewer living, so fewer births a year, and the estimate moves later.
+    const registry = buildRegistry();
+    registerStep(registry, "attrition", {
+      name: "plague",
+      run: (state) =>
+        killCharacters(
+          state,
+          state.characters.slice(0, 90).map((entry) => entry.id),
+          "plague",
+        ),
+    });
+    await resolve({ registry });
+    const rows = await queue();
+    projected = rows.map((row) => row.projected_birth_year);
+    // 6 were born, 90 died and joined the back: 9 from before, then 90 dead.
+    expect(rows).toHaveLength(99);
+    expect(projected.every((value) => value !== null)).toBe(true);
+    // Later in line is never earlier.
+    for (let index = 1; index < projected.length; index++) {
+      expect(projected[index]).toBeGreaterThanOrEqual(projected[index - 1]);
+    }
+    // The person who was last now expects to wait longer than they were told.
+    expect(projected[8]).toBeGreaterThan(lastBefore);
+
+    // And it moves earlier again as the population recovers and births are made.
+    const waitingFor = projected[8]!;
+    await resolve();
+    const next = (await queue()).map((row) => row.projected_birth_year);
+    expect(next[0]).toBe(year);
+    expect(next.length).toBeLessThan(projected.length);
+    expect(next[7]).toBeLessThanOrEqual(waitingFor);
+  });
+});

@@ -1,4 +1,4 @@
-import { type YearStepRegistry, createStepRegistry } from "@civ/rules";
+import { type YearStepRegistry, births, createStepRegistry, registerStep } from "@civ/rules";
 
 /**
  * The step handlers the deployed worker runs.
@@ -14,5 +14,6 @@ import { type YearStepRegistry, createStepRegistry } from "@civ/rules";
  */
 export function buildRegistry(): YearStepRegistry {
   const registry = createStepRegistry();
+  registerStep(registry, "births", births);
   return registry;
 }

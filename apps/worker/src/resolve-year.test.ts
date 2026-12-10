@@ -481,7 +481,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
     ]);
   });
 
-  it("saves births: the character is created for the next year and leaves the queue", async () => {
+  it("saves births: the character is created and leaves the queue", async () => {
     const first = await queued("Ash", "2026-12-01T00:00:00Z");
     const second = await queued("Birch", "2026-12-02T00:00:00Z");
     const third = await queued("Cedar", "2026-12-03T00:00:00Z");
@@ -515,9 +515,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
     `;
     expect(born.map((row) => Number(row.lineage_id))).toEqual([first, second]);
     for (const row of born) {
-      // Not paid for a year they did not live through.
+      // Not paid for the year they were born in.
       expect(row).toMatchObject({
-        born_year: YEAR + 1,
+        born_year: YEAR,
         gold: 0,
         missed_turns: 0,
         default_action: "work",

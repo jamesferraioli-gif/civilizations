@@ -10,6 +10,7 @@ export const metadata: Metadata = { title: "Sign in · Civilizations" };
 const ERRORS: Record<string, string> = {
   expired: "That sign-in link has expired or was already used. Ask for a new one below.",
   failed: "Sign-in did not work. Try again.",
+  session: "Your session has ended. Sign in again to continue.",
   google_unavailable: "Signing in with Google is not set up yet.",
 };
 

@@ -1,7 +1,8 @@
 import { ACTION_TYPES, type ActionType } from "@civ/db";
 
 /**
- * Which of the six base actions a character may take this year.
+ * Which of the six base actions a character may take this year, and what each
+ * one is for.
  *
  * Pure: everything it needs is passed in. The turn screen shows the result, and
  * submitting an action is checked against the same function, so the two can
@@ -17,9 +18,39 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   migrate: "Migrate",
 };
 
+/** What each action does, and what it risks, in words. The numbers live in the ruleset. */
+const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
+  work: {
+    effect: "Gather food for everyone.",
+    risk_note: "No extra risk.",
+  },
+  explore: {
+    effect: "Search for new lands and discoveries. Uses extra food.",
+    risk_note: "Riskier than staying close to home.",
+  },
+  build: {
+    effect: "Put a year of labour into a shared project.",
+    risk_note: "No extra risk.",
+  },
+  rest: {
+    effect: "Recover. You produce very little this year.",
+    risk_note: "Lowers your own risk this year.",
+  },
+  learn: {
+    effect: "Spend the year learning a skill.",
+    risk_note: "No extra risk.",
+  },
+  migrate: {
+    effect: "Move to another region. You produce nothing this year.",
+    risk_note: "You face the risks of the region you move to.",
+  },
+};
+
 export interface ActionAvailability {
   action_type: ActionType;
   label: string;
+  effect: string;
+  risk_note: string;
   enabled: boolean;
   /** Why the action is disabled. Null when it is enabled. */
   reason: string | null;
@@ -28,9 +59,9 @@ export interface ActionAvailability {
 export interface AvailabilityInput {
   /** The world's current year. */
   worldYear: number;
-  /** The year the character was born. */
-  bornYear: number;
-  /** Years after birth before a character may learn: the ruleset's `births.childhoodYears`. */
+  /** The first year the character may learn. */
+  learnFromYear: number;
+  /** Length of the newborn lock, for the message: the ruleset's `births.childhoodYears`. */
   childhoodYears: number;
   /** How many discovered regions exist besides the one the character lives in. */
   otherRegionCount: number;
@@ -41,7 +72,7 @@ const years = (count: number) => `${count} ${count === 1 ? "year" : "years"}`;
 function disabledReason(action: ActionType, input: AvailabilityInput): string | null {
   switch (action) {
     case "learn":
-      return input.worldYear - input.bornYear < input.childhoodYears
+      return input.worldYear < input.learnFromYear
         ? `Newborns cannot learn for ${years(input.childhoodYears)}`
         : null;
     case "migrate":
@@ -62,6 +93,12 @@ function disabledReason(action: ActionType, input: AvailabilityInput): string | 
 export function actionAvailability(input: AvailabilityInput): ActionAvailability[] {
   return ACTION_TYPES.map((action) => {
     const reason = disabledReason(action, input);
-    return { action_type: action, label: ACTION_LABELS[action], enabled: reason === null, reason };
+    return {
+      action_type: action,
+      label: ACTION_LABELS[action],
+      ...ACTION_TEXT[action],
+      enabled: reason === null,
+      reason,
+    };
   });
 }

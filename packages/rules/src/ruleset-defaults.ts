@@ -57,6 +57,9 @@ export const RULESET_DEFAULTS = {
   births: {
     yearlyRate: 0.05,
     childhoodYears: 3,
+    minBirths: 1,
+    foundingBand: 20, // placeholder
+    populationCapByEra: { "1": 1000 }, // placeholder
   },
 
   world: {

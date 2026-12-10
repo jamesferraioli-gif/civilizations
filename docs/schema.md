@@ -197,20 +197,22 @@ Public: every column.
 
 One life of a lineage in one world. A death is recorded on the row and the row is kept.
 
-| Column           | Type        | Notes                                                           |
-| ---------------- | ----------- | --------------------------------------------------------------- |
-| `id`             | bigint      | Primary key.                                                    |
-| `lineage_id`     | bigint      |                                                                 |
-| `world_id`       | bigint      |                                                                 |
-| `region_id`      | bigint      | Required. Must be a region of the same world.                   |
-| `born_year`      | integer     |                                                                 |
-| `died_year`      | integer     | Null while living. Never before `born_year`.                    |
-| `cause_of_death` | text        | Set exactly when `died_year` is set.                            |
-| `status`         | text        | Derived by the database: `living` or `dead`. Cannot be written. |
-| `gold`           | integer     | Default 0, never negative.                                      |
-| `missed_turns`   | integer     | Consecutive missed turns. Default 0.                            |
-| `default_action` | text        | Played when nothing is submitted. Default `work`.               |
-| `created_at`     | timestamptz |                                                                 |
+| Column            | Type        | Notes                                                                                                                                  |
+| ----------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | bigint      | Primary key.                                                                                                                           |
+| `lineage_id`      | bigint      |                                                                                                                                        |
+| `world_id`        | bigint      |                                                                                                                                        |
+| `region_id`       | bigint      | Required. Must be a region of the same world.                                                                                          |
+| `born_year`       | integer     |                                                                                                                                        |
+| `died_year`       | integer     | Null while living. Never before `born_year`.                                                                                           |
+| `cause_of_death`  | text        | Set exactly when `died_year` is set.                                                                                                   |
+| `status`          | text        | Derived by the database: `living` or `dead`. Cannot be written.                                                                        |
+| `gold`            | integer     | Default 0, never negative.                                                                                                             |
+| `missed_turns`    | integer     | Consecutive missed turns. Default 0.                                                                                                   |
+| `default_action`  | text        | Played when nothing is submitted. Default `work`.                                                                                      |
+| `learn_from_year` | integer     | First year the character may learn: `born_year` plus the childhood length when they were born. Null on older rows, which use that sum. |
+| `briefing_seen`   | boolean     | True once the player has dismissed the first-life briefing.                                                                            |
+| `created_at`      | timestamptz |                                                                                                                                        |
 
 Constraints: a lineage has at most one living character at a time. A composite foreign key on
 `(region_id, world_id)` guarantees the region belongs to the character's world.
@@ -263,7 +265,7 @@ A lineage waiting to be born: dead players and new sign-ups alike.
 
 Constraints: a lineage is queued at most once per world.
 
-Public: position and projected birth year. Indexes: `(world_id, joined_at)`.
+Public: position and projected birth year. Indexes: `(world_id, joined_at, id)`.
 
 ### year_results
 

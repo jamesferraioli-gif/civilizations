@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { Database, Executor } from "./client";
 import {
   type ActionType,
@@ -37,8 +37,13 @@ export interface TurnContext {
     gold: number;
     missedTurns: number;
     defaultAction: ActionType;
+    /** First year the character may learn. Null on characters older than the column. */
+    learnFromYear: number | null;
+    /** True once the player has dismissed the first-life briefing. */
+    briefingSeen: boolean;
     region: { id: number; name: string };
   };
+  lineage: { name: string };
   world: { id: number; year: number; era: number };
   /** When the current year began: when the year before it was resolved, or the world started. */
   yearStartedAt: Date;
@@ -72,6 +77,9 @@ async function readTurn(
       gold: characters.gold,
       missedTurns: characters.missedTurns,
       defaultAction: characters.defaultAction,
+      learnFromYear: characters.learnFromYear,
+      briefingSeen: characters.briefingSeen,
+      lineageName: lineages.name,
       regionId: regions.id,
       regionName: regions.name,
     })
@@ -141,8 +149,11 @@ async function readTurn(
       gold: found.gold,
       missedTurns: found.missedTurns,
       defaultAction: found.defaultAction,
+      learnFromYear: found.learnFromYear,
+      briefingSeen: found.briefingSeen,
       region: { id: found.regionId, name: found.regionName },
     },
+    lineage: { name: found.lineageName },
     world: { id: world.id, year: world.year, era: world.era },
     yearStartedAt: lastResult?.resolvedAt ?? world.startedAt,
     tickRunning: !!running,
@@ -238,4 +249,25 @@ export async function submitAction<Refusal>(
     if (error instanceof Rollback) return error.result as SubmitActionResult<Refusal>;
     throw error;
   }
+}
+
+/**
+ * Records that a user's living character has seen the first-life briefing.
+ * Resolves false if they have no living character.
+ */
+export async function markBriefingSeen(db: Database, userId: number): Promise<boolean> {
+  const updated = await db
+    .update(characters)
+    .set({ briefingSeen: true })
+    .where(
+      and(
+        isNull(characters.diedYear),
+        inArray(
+          characters.lineageId,
+          db.select({ id: lineages.id }).from(lineages).where(eq(lineages.userId, userId)),
+        ),
+      ),
+    )
+    .returning({ id: characters.id });
+  return updated.length > 0;
 }

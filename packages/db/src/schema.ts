@@ -177,6 +177,12 @@ export const characters = pgTable(
     missedTurns: integer("missed_turns").notNull().default(0),
     // Played when the player submits nothing before the deadline.
     defaultAction: text("default_action").$type<ActionType>().notNull().default("work"),
+    // First year the character may learn a skill: born_year plus the childhood
+    // length in force when they were born. Null on rows older than this column,
+    // which fall back to that sum.
+    learnFromYear: integer("learn_from_year"),
+    // True once the player has dismissed the briefing shown before a first action.
+    briefingSeen: boolean("briefing_seen").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -257,7 +263,8 @@ export const queueEntries = pgTable(
   },
   (t) => [
     unique("queue_entries_lineage_id_world_id_key").on(t.lineageId, t.worldId),
-    index("queue_entries_world_id_joined_at_idx").on(t.worldId, t.joinedAt),
+    // The order of the line: first in, first out, with id settling a tie.
+    index("queue_entries_world_id_joined_at_id_idx").on(t.worldId, t.joinedAt, t.id),
     check("queue_entries_foresight_not_negative", sql`${t.foresight} >= 0`),
   ],
 );

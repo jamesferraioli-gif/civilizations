@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import {
+  RULESET_DEFAULTS,
+  type Ruleset,
+  type YearCharacter,
+  type YearState,
+  admitFromQueue,
+  births,
+  birthsAllowed,
+  createStepRegistry,
+  killCharacters,
+  populationCap,
+  projectBirthYears,
+  registerStep,
+  runYearSteps,
+} from "./index";
+
+const ruleset: Ruleset = RULESET_DEFAULTS;
+
+const people = (count: number): YearCharacter[] =>
+  Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    lineageId: index + 1,
+    regionId: 1,
+    bornYear: 1,
+    gold: 0,
+    missedTurns: 0,
+    action: "work",
+    submitted: true,
+    dilemmaAnswer: null,
+    targetRegionId: null,
+    targetProjectId: null,
+    alive: true,
+    causeOfDeath: null,
+  }));
+
+const state = (living: number, queued: number): YearState => ({
+  world: { id: 1, year: 5, era: 1, seed: 99 },
+  regions: [
+    {
+      id: 1,
+      name: "Homeland",
+      terrain: "river_valley",
+      capacity: 150,
+      discovered: true,
+      foodReserve: 0,
+    },
+  ],
+  characters: people(living),
+  queue: Array.from({ length: queued }, (_, index) => ({ lineageId: 1000 + index })),
+  births: [],
+  summary: {},
+});
+
+describe("births", () => {
+  it("starts from the design's numbers", () => {
+    expect(ruleset.births).toMatchObject({ yearlyRate: 0.05, minBirths: 1, childhoodYears: 3 });
+    expect(populationCap(ruleset, 1)).toBe(1000);
+  });
+
+  it("admits at most 5 when 100 live and the cap is 1,000, even with 500 waiting", () => {
+    expect(birthsAllowed({ living: 100, cap: 1000, queueLength: 500 }, ruleset)).toBe(5);
+    expect(admitFromQueue(state(100, 500), ruleset)).toHaveLength(5);
+  });
+
+  it("admits the front of the queue, in order", () => {
+    const admitted = admitFromQueue(state(100, 500), ruleset);
+    expect(admitted.map((entry) => entry.lineageId)).toEqual([1000, 1001, 1002, 1003, 1004]);
+  });
+
+  it("is limited by the survivors after a die-off, with the cap unchanged", () => {
+    const registry = createStepRegistry();
+    registerStep(registry, "births", births);
+    registerStep(registry, "attrition", {
+      name: "die-off",
+      run: (current) =>
+        killCharacters(
+          current,
+          current.characters.slice(0, 60).map((entry) => entry.id),
+          "famine",
+        ),
+    });
+
+    // The year of the die-off: births come first, from the 100 then living.
+    const first = runYearSteps(state(100, 500), registry, ruleset);
+    expect(first.births).toHaveLength(5);
+    expect(first.summary.births).toMatchObject({ populationCap: 1000 });
+
+    // The next year: 40 survivors and 5 newborns, so 45 living. 5% of 45, rounded up, is 3.
+    expect(populationCap(ruleset, 1)).toBe(1000);
+    expect(birthsAllowed({ living: 45, cap: 1000, queueLength: 495 }, ruleset)).toBe(3);
+    expect(birthsAllowed({ living: 40, cap: 1000, queueLength: 495 }, ruleset)).toBe(2);
+  });
+
+  it("gives at least the minimum when fewer than 20 live, and is otherwise proportional", () => {
+    for (const living of [1, 5, 19]) {
+      expect(birthsAllowed({ living, cap: 1000, queueLength: 50 }, ruleset)).toBe(1);
+    }
+    expect(birthsAllowed({ living: 20, cap: 1000, queueLength: 50 }, ruleset)).toBe(1);
+    expect(birthsAllowed({ living: 21, cap: 1000, queueLength: 50 }, ruleset)).toBe(2);
+    expect(birthsAllowed({ living: 200, cap: 1000, queueLength: 50 }, ruleset)).toBe(10);
+    expect(birthsAllowed({ living: 400, cap: 1000, queueLength: 50 }, ruleset)).toBe(20);
+
+    // The minimum comes from the ruleset.
+    const generous = { ...ruleset, births: { ...ruleset.births, minBirths: 3 } };
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 50 }, generous)).toBe(3);
+    const none = { ...ruleset, births: { ...ruleset.births, minBirths: 0 } };
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 50 }, none)).toBe(0);
+  });
+
+  it("admits nobody from an empty queue", () => {
+    expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 0 }, ruleset)).toBe(0);
+    expect(birthsAllowed({ living: 100, cap: 1000, queueLength: 0 }, ruleset)).toBe(0);
+  });
+
+  it("starts an empty world with a founding band, or the minimum when the band is off", () => {
+    expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 500 }, ruleset)).toBe(20);
+    expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 3 }, ruleset)).toBe(3);
+    const noBand = { ...ruleset, births: { ...ruleset.births, foundingBand: 0 } };
+    expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 500 }, noBand)).toBe(1);
+  });
+
+  it("never passes the cap, counting only the living", () => {
+    expect(birthsAllowed({ living: 998, cap: 1000, queueLength: 500 }, ruleset)).toBe(2);
+    expect(birthsAllowed({ living: 1000, cap: 1000, queueLength: 500 }, ruleset)).toBe(0);
+    expect(birthsAllowed({ living: 1200, cap: 1000, queueLength: 500 }, ruleset)).toBe(0);
+  });
+
+  it("is not thrown off by floating-point error", () => {
+    // 140 x 0.05 is 7.000000000000001 in floating point.
+    expect(birthsAllowed({ living: 140, cap: 10_000, queueLength: 500 }, ruleset)).toBe(7);
+    for (let living = 20; living <= 2000; living += 20) {
+      expect(birthsAllowed({ living, cap: 100_000, queueLength: 10_000 }, ruleset)).toBe(
+        living / 20,
+      );
+    }
+  });
+
+  it("uses the nearest earlier era's cap for an era with none of its own", () => {
+    const caps = {
+      ...ruleset,
+      births: { ...ruleset.births, populationCapByEra: { "1": 1000, "3": 5000 } },
+    };
+    expect([1, 2, 3, 4].map((era) => populationCap(caps, era))).toEqual([1000, 1000, 5000, 5000]);
+  });
+
+  it("puts newborns in the homeland, and has none without a discovered region", () => {
+    const after = births.run(state(100, 10), { ruleset, rng: undefined as never });
+    expect(after.births).toEqual(
+      [1000, 1001, 1002, 1003, 1004].map((lineageId) => ({ lineageId, regionId: 1 })),
+    );
+    expect(after.summary.births).toEqual({ born: 5, waiting: 5, populationCap: 1000 });
+
+    const lost = { ...state(100, 10), regions: [] };
+    expect(births.run(lost, { ruleset, rng: undefined as never }).births).toEqual([]);
+  });
+
+  describe("projected birth years", () => {
+    const project = (queueLength: number, living: number, cap = 1000) =>
+      projectBirthYears({ queueLength, living, cap, nextYear: 11 }, ruleset);
+
+    it("plays births forward: later in line is never earlier", () => {
+      // 100 living: 5 next year, then 6 from 105, then 6 from 111.
+      const years = project(17, 100);
+      expect(years).toEqual([11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13]);
+      const long = project(400, 100);
+      for (let index = 1; index < long.length; index++) {
+        expect(long[index]!).toBeGreaterThanOrEqual(long[index - 1]!);
+      }
+    });
+
+    it("moves earlier when more are living, and later when fewer are", () => {
+      const last = (living: number) => project(60, living).at(-1)!;
+      expect(last(400)).toBeLessThan(last(100));
+      expect(last(100)).toBeLessThan(last(10));
+    });
+
+    it("is one a year for a tiny population", () => {
+      expect(project(4, 3)).toEqual([11, 12, 13, 14]);
+    });
+
+    it("is null for places the world has no room for", () => {
+      expect(project(4, 998)).toEqual([11, 11, null, null]);
+      expect(project(2, 1000)).toEqual([null, null]);
+    });
+
+    it("is empty for an empty queue", () => {
+      expect(project(0, 100)).toEqual([]);
+    });
+  });
+});

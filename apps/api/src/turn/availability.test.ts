@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actionAvailability } from "./availability";
 
-const base = { worldYear: 10, bornYear: 1, childhoodYears: 3, otherRegionCount: 1 };
+const base = { worldYear: 10, learnFromYear: 4, childhoodYears: 3, otherRegionCount: 1 };
 const find = (input: typeof base, action: string) =>
   actionAvailability(input).find((entry) => entry.action_type === action)!;
 
@@ -20,10 +20,11 @@ describe("action availability", () => {
     );
   });
 
-  it("locks Learn until the character is three years old, and nothing else", () => {
-    for (const age of [0, 1, 2]) {
-      const entries = actionAvailability({ ...base, worldYear: 20 + age, bornYear: 20 });
-      expect(entries.filter((entry) => !entry.enabled)).toEqual([
+  it("locks Learn until the learn-from year, and nothing else", () => {
+    // Born in year 20, so learning opens in year 23.
+    for (const worldYear of [20, 21, 22]) {
+      const entries = actionAvailability({ ...base, worldYear, learnFromYear: 23 });
+      expect(entries.filter((entry) => !entry.enabled)).toMatchObject([
         {
           action_type: "learn",
           label: "Learn",
@@ -32,18 +33,25 @@ describe("action availability", () => {
         },
       ]);
     }
-    expect(find({ ...base, worldYear: 23, bornYear: 20 }, "learn").enabled).toBe(true);
+    expect(find({ ...base, worldYear: 23, learnFromYear: 23 }, "learn").enabled).toBe(true);
   });
 
-  it("takes the length of the lock from the ruleset", () => {
-    const input = { ...base, worldYear: 5, bornYear: 1 };
+  it("takes the length of the lock in the message from the ruleset", () => {
+    const input = { ...base, worldYear: 5, learnFromYear: 9 };
     expect(find({ ...input, childhoodYears: 5 }, "learn").reason).toBe(
       "Newborns cannot learn for 5 years",
     );
-    expect(find({ ...input, childhoodYears: 1 }, "learn").enabled).toBe(true);
-    expect(find({ ...input, worldYear: 1, childhoodYears: 1 }, "learn").reason).toBe(
+    expect(find({ ...input, childhoodYears: 1 }, "learn").reason).toBe(
       "Newborns cannot learn for 1 year",
     );
+  });
+
+  it("describes every action in words, with no numbers about anyone", () => {
+    for (const entry of actionAvailability(base)) {
+      expect(entry.effect.length).toBeGreaterThan(10);
+      expect(entry.risk_note.length).toBeGreaterThan(5);
+      expect(`${entry.effect} ${entry.risk_note}`).not.toMatch(/[0-9]/);
+    }
   });
 
   it("disables Migrate while there is only one region", () => {

@@ -23,12 +23,14 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   ],
   characters: [
     "born_year",
+    "briefing_seen",
     "cause_of_death",
     "created_at",
     "default_action",
     "died_year",
     "gold",
     "id",
+    "learn_from_year",
     "lineage_id",
     "missed_turns",
     "region_id",
@@ -348,6 +350,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0004_births-and-home");
     expect(await rollbackLatest(sql)).toBe("0003_daily-resolution");
     expect(await rollbackLatest(sql)).toBe("0002_action-submission");
     expect(Object.keys(await publicColumns())).not.toContain("tick_runs");

@@ -40,8 +40,11 @@ const app = buildApp({
   blockedLineageNames: () =>
     getActiveRuleset(db).then((active) => active.ruleset.lineage.blockedNames),
   turn: {
-    childhoodYears: () =>
-      getActiveRuleset(db).then((active) => active.ruleset.births.childhoodYears),
+    rules: () =>
+      getActiveRuleset(db).then(({ ruleset }) => ({
+        childhoodYears: ruleset.births.childhoodYears,
+        missedTurnMultiplier: ruleset.risk.missedTurnMultiplier,
+      })),
     yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
   },
   events: {
