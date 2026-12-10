@@ -1,0 +1,463 @@
+import { type Ruleset, populationCap, projectBirthYears } from "@civ/rules";
+import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import type { Database } from "./client";
+import {
+  type ActionType,
+  actions,
+  characters,
+  lineages,
+  queueEntries,
+  regions,
+  tickRuns,
+  worlds,
+  yearResults,
+} from "./schema";
+
+/**
+ * Read-only views of the world for the screens: the public dashboard, a
+ * player's place in the queue, a player's own year in review, and the health of
+ * the daily resolution.
+ *
+ * Everything public here is a total. Nothing reads an individual's action
+ * except for that individual.
+ */
+
+interface ActiveWorldRow {
+  id: number;
+  number: number;
+  year: number;
+  era: number;
+  startedAt: Date;
+}
+
+async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
+  const [world] = await db
+    .select({
+      id: worlds.id,
+      number: worlds.number,
+      year: worlds.currentYear,
+      era: worlds.era,
+      startedAt: worlds.startedAt,
+    })
+    .from(worlds)
+    .where(eq(worlds.status, "active"))
+    .limit(1);
+  return world ?? null;
+}
+
+async function livingCount(db: Database, worldId: number): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(characters)
+    .where(and(eq(characters.worldId, worldId), isNull(characters.diedYear)));
+  return row?.count ?? 0;
+}
+
+async function queueLength(db: Database, worldId: number): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(queueEntries)
+    .where(eq(queueEntries.worldId, worldId));
+  return row?.count ?? 0;
+}
+
+async function yearStart(db: Database, world: ActiveWorldRow): Promise<Date> {
+  const [last] = await db
+    .select({ resolvedAt: yearResults.resolvedAt })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, world.id))
+    .orderBy(desc(yearResults.year))
+    .limit(1);
+  return last?.resolvedAt ?? world.startedAt;
+}
+
+async function isTickRunning(db: Database, world: ActiveWorldRow): Promise<boolean> {
+  const [running] = await db
+    .select({ id: tickRuns.id })
+    .from(tickRuns)
+    .where(
+      and(
+        eq(tickRuns.worldId, world.id),
+        eq(tickRuns.year, world.year),
+        eq(tickRuns.status, "running"),
+      ),
+    )
+    .limit(1);
+  return !!running;
+}
+
+/** The totals a resolved year published. Read defensively: old years may lack some. */
+export interface YearTotals {
+  year: number;
+  resolvedAt: Date;
+  populationStart: number;
+  births: number;
+  deaths: number;
+  populationEnd: number;
+  deathsByCause: Record<string, number>;
+  /** Gold paid to each survivor that year. */
+  goldPerSurvivor: number;
+}
+
+function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): YearTotals {
+  const summary = (row.summary ?? {}) as {
+    population?: { start?: number; births?: number; deaths?: number; end?: number };
+    deathsByCause?: Record<string, number>;
+    gold?: { perCharacter?: number };
+  };
+  return {
+    year: row.year,
+    resolvedAt: row.resolvedAt,
+    populationStart: summary.population?.start ?? 0,
+    births: summary.population?.births ?? 0,
+    deaths: summary.population?.deaths ?? 0,
+    populationEnd: summary.population?.end ?? 0,
+    deathsByCause: summary.deathsByCause ?? {},
+    goldPerSurvivor: summary.gold?.perCharacter ?? 0,
+  };
+}
+
+export interface Dashboard {
+  world: { id: number; number: number; year: number; era: number };
+  yearStartedAt: Date;
+  tickRunning: boolean;
+  population: { living: number; cap: number };
+  queueLength: number;
+  /** Discovered regions with how many live in each. */
+  regions: { id: number; name: string; terrain: string; capacity: number; population: number }[];
+  /** The most recent resolved years, oldest first. */
+  history: YearTotals[];
+}
+
+/** The public state of the active world, or null when there is none. */
+export async function loadDashboard(
+  db: Database,
+  ruleset: Ruleset,
+  historyYears: number,
+): Promise<Dashboard | null> {
+  const world = await activeWorld(db);
+  if (!world) return null;
+
+  const regionRows = await db
+    .select({
+      id: regions.id,
+      name: regions.name,
+      terrain: regions.terrain,
+      capacity: regions.capacity,
+      // Written out by hand: inside a select list the query builder drops the
+      // table names, which would compare the subquery's columns with each other.
+      population: sql<number>`(
+        select count(*)::int from characters as resident
+        where resident.region_id = "regions"."id" and resident.died_year is null
+      )`,
+    })
+    .from(regions)
+    .where(and(eq(regions.worldId, world.id), eq(regions.discovered, true)))
+    .orderBy(regions.id);
+
+  const recent = await db
+    .select({
+      year: yearResults.year,
+      summary: yearResults.summary,
+      resolvedAt: yearResults.resolvedAt,
+    })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, world.id))
+    .orderBy(desc(yearResults.year))
+    .limit(historyYears);
+
+  return {
+    world: { id: world.id, number: world.number, year: world.year, era: world.era },
+    yearStartedAt: recent[0]?.resolvedAt ?? world.startedAt,
+    tickRunning: await isTickRunning(db, world),
+    population: {
+      living: await livingCount(db, world.id),
+      cap: populationCap(ruleset, world.era),
+    },
+    queueLength: await queueLength(db, world.id),
+    regions: regionRows,
+    history: recent.map(totalsOf).reverse(),
+  };
+}
+
+export type QueueStanding =
+  | {
+      status: "queued";
+      lineage: { name: string };
+      world: { number: number; year: number; era: number };
+      yearStartedAt: Date;
+      tickRunning: boolean;
+      /** 1 is the front of the line. */
+      position: number;
+      queueLength: number;
+      joinedAt: Date;
+      /**
+       * An estimate of the year this place will be born, assuming nobody dies
+       * and nobody else joins. Null when the world has no room in sight.
+       */
+      projectedBirthYear: number | null;
+      population: { living: number; cap: number };
+      /** The lineage's most recent life in this world, if it has had one. */
+      lastLife: { bornYear: number; diedYear: number; causeOfDeath: string } | null;
+    }
+  /** The user has a living character: they belong on the turn screen. */
+  | { status: "living" }
+  /** The user has no lineage yet. */
+  | { status: "no_lineage" }
+  /** Named, but neither living nor queued: there is no active world to wait for. */
+  | { status: "not_queued" };
+
+/** Where a user stands in the active world's queue. */
+export async function loadQueueStanding(
+  db: Database,
+  userId: number,
+  ruleset: Ruleset,
+): Promise<QueueStanding> {
+  const [lineage] = await db
+    .select({ id: lineages.id, name: lineages.name })
+    .from(lineages)
+    .where(eq(lineages.userId, userId))
+    .limit(1);
+  if (!lineage) return { status: "no_lineage" };
+
+  const [alive] = await db
+    .select({ id: characters.id })
+    .from(characters)
+    .where(and(eq(characters.lineageId, lineage.id), isNull(characters.diedYear)))
+    .limit(1);
+  if (alive) return { status: "living" };
+
+  const world = await activeWorld(db);
+  if (!world) return { status: "not_queued" };
+
+  const [entry] = await db
+    .select({ id: queueEntries.id, joinedAt: queueEntries.joinedAt })
+    .from(queueEntries)
+    .where(and(eq(queueEntries.lineageId, lineage.id), eq(queueEntries.worldId, world.id)))
+    .limit(1);
+  if (!entry) return { status: "not_queued" };
+
+  // First in, first out: by joining time, then by id for the same instant.
+  const [ahead] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(queueEntries)
+    .where(
+      and(
+        eq(queueEntries.worldId, world.id),
+        or(
+          lt(queueEntries.joinedAt, entry.joinedAt),
+          and(eq(queueEntries.joinedAt, entry.joinedAt), lt(queueEntries.id, entry.id)),
+        ),
+      ),
+    );
+  const position = (ahead?.count ?? 0) + 1;
+  const length = await queueLength(db, world.id);
+  const living = await livingCount(db, world.id);
+  const cap = populationCap(ruleset, world.era);
+
+  // Worked out now, from the present, so it is right for someone who joined a
+  // moment ago as well as after a resolution. The next births are born in the
+  // world's current year, when it resolves.
+  const projected = projectBirthYears(
+    { queueLength: position, living, cap, nextYear: world.year },
+    ruleset,
+  );
+
+  const [last] = await db
+    .select({
+      bornYear: characters.bornYear,
+      diedYear: characters.diedYear,
+      causeOfDeath: characters.causeOfDeath,
+    })
+    .from(characters)
+    .where(and(eq(characters.lineageId, lineage.id), eq(characters.worldId, world.id)))
+    .orderBy(desc(characters.bornYear), desc(characters.id))
+    .limit(1);
+
+  return {
+    status: "queued",
+    lineage: { name: lineage.name },
+    world: { number: world.number, year: world.year, era: world.era },
+    yearStartedAt: await yearStart(db, world),
+    tickRunning: await isTickRunning(db, world),
+    position,
+    queueLength: length,
+    joinedAt: entry.joinedAt,
+    projectedBirthYear: projected[position - 1] ?? null,
+    population: { living, cap },
+    lastLife:
+      last && last.diedYear !== null
+        ? {
+            bornYear: last.bornYear,
+            diedYear: last.diedYear,
+            causeOfDeath: last.causeOfDeath ?? "unknown",
+          }
+        : null,
+  };
+}
+
+export type YearReview =
+  | {
+      status: "ok";
+      world: { number: number; currentYear: number };
+      totals: YearTotals;
+      /** What the year was for this player. */
+      you:
+        | {
+            /** Alive at the start of the year. `died` when the year killed them. */
+            outcome: "lived" | "died";
+            /** What they did: their own submission, or their default. */
+            action: ActionType;
+            /** False when the default was played because nothing was submitted. */
+            submitted: boolean;
+            goldEarned: number;
+            causeOfDeath: string | null;
+            /** Their age at the start of the year. */
+            age: number;
+          }
+        /** Born when this year resolved. Their first turn is the year after. */
+        | { outcome: "born" }
+        /** Named, but not alive in this year: waiting in the queue. */
+        | { outcome: "waiting" }
+        /** Had not joined yet when this year resolved. */
+        | { outcome: "not_playing" };
+      /** The first and last years that can be reviewed. */
+      firstYear: number;
+      lastYear: number;
+    }
+  | { status: "no_world" }
+  /** No year has been resolved yet, or the year asked for has not been. */
+  | { status: "no_such_year"; lastYear: number | null };
+
+/**
+ * One resolved year from one player's point of view: what they did, what
+ * became of them, and the world's totals. `year` defaults to the latest.
+ */
+export async function loadYearReview(
+  db: Database,
+  userId: number,
+  year: number | null,
+): Promise<YearReview> {
+  const world = await activeWorld(db);
+  if (!world) return { status: "no_world" };
+
+  const [range] = await db
+    .select({
+      first: sql<number | null>`min(${yearResults.year})`,
+      last: sql<number | null>`max(${yearResults.year})`,
+    })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, world.id));
+  const lastYear = range?.last ?? null;
+  if (lastYear === null) return { status: "no_such_year", lastYear: null };
+  const wanted = year ?? lastYear;
+
+  const [result] = await db
+    .select({
+      year: yearResults.year,
+      summary: yearResults.summary,
+      resolvedAt: yearResults.resolvedAt,
+    })
+    .from(yearResults)
+    .where(and(eq(yearResults.worldId, world.id), eq(yearResults.year, wanted)))
+    .limit(1);
+  if (!result) return { status: "no_such_year", lastYear };
+  const totals = totalsOf(result);
+
+  const base = {
+    status: "ok" as const,
+    world: { number: world.number, currentYear: world.year },
+    totals,
+    firstYear: range?.first ?? lastYear,
+    lastYear,
+  };
+
+  const [lineage] = await db
+    .select({ id: lineages.id, createdAt: lineages.createdAt })
+    .from(lineages)
+    .where(eq(lineages.userId, userId))
+    .limit(1);
+  if (!lineage || lineage.createdAt > result.resolvedAt) {
+    return { ...base, you: { outcome: "not_playing" } };
+  }
+
+  // The life that covers this year: born in or before it, and not dead before it.
+  const [life] = await db
+    .select({
+      id: characters.id,
+      bornYear: characters.bornYear,
+      diedYear: characters.diedYear,
+      causeOfDeath: characters.causeOfDeath,
+      defaultAction: characters.defaultAction,
+    })
+    .from(characters)
+    .where(
+      and(
+        eq(characters.lineageId, lineage.id),
+        eq(characters.worldId, world.id),
+        sql`${characters.bornYear} <= ${wanted}`,
+        sql`(${characters.diedYear} is null or ${characters.diedYear} >= ${wanted})`,
+      ),
+    )
+    // A life that ended this year comes before one that began in it.
+    .orderBy(asc(characters.bornYear))
+    .limit(1);
+
+  if (!life) return { ...base, you: { outcome: "waiting" } };
+  if (life.bornYear === wanted) return { ...base, you: { outcome: "born" } };
+
+  // Their own action, and only theirs.
+  const [action] = await db
+    .select({ actionType: actions.actionType })
+    .from(actions)
+    .where(and(eq(actions.characterId, life.id), eq(actions.year, wanted)))
+    .limit(1);
+  const died = life.diedYear === wanted;
+
+  return {
+    ...base,
+    you: {
+      outcome: died ? "died" : "lived",
+      action: action?.actionType ?? life.defaultAction,
+      submitted: !!action,
+      goldEarned: died ? 0 : totals.goldPerSurvivor,
+      causeOfDeath: died ? (life.causeOfDeath ?? "unknown") : null,
+      age: wanted - life.bornYear,
+    },
+  };
+}
+
+export interface TickHealth {
+  world: { number: number; year: number } | null;
+  /** When the current year began. Its deadline is counted from here. */
+  yearStartedAt: Date | null;
+  /** The record of resolving the current year, if it has been attempted. */
+  currentRun: { status: "running" | "finished" | "failed"; startedAt: Date } | null;
+  /** The most recent year that finished resolving. */
+  lastResolved: { year: number; resolvedAt: Date } | null;
+}
+
+/** What a monitor needs to judge whether years are being resolved on time. */
+export async function loadTickHealth(db: Database): Promise<TickHealth> {
+  const world = await activeWorld(db);
+  if (!world) return { world: null, yearStartedAt: null, currentRun: null, lastResolved: null };
+
+  const [run] = await db
+    .select({ status: tickRuns.status, startedAt: tickRuns.startedAt })
+    .from(tickRuns)
+    .where(and(eq(tickRuns.worldId, world.id), eq(tickRuns.year, world.year)))
+    .limit(1);
+  const [last] = await db
+    .select({ year: yearResults.year, resolvedAt: yearResults.resolvedAt })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, world.id))
+    .orderBy(desc(yearResults.year))
+    .limit(1);
+
+  return {
+    world: { number: world.number, year: world.year },
+    yearStartedAt: last?.resolvedAt ?? world.startedAt,
+    currentRun: run ?? null,
+    lastResolved: last ?? null,
+  };
+}
