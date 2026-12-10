@@ -1,0 +1,565 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Turn } from "../../lib/turn";
+import { TurnScreen } from "./turn-screen";
+
+const SERVER_NOW = "2026-12-09T20:00:00.000Z";
+const DEADLINE = "2026-12-10T00:00:00.000Z";
+
+const LABELS = ["Work", "Explore", "Build", "Rest", "Learn", "Migrate"] as const;
+
+function makeTurn(overrides: Partial<Turn> = {}): Turn {
+  return {
+    server_now: SERVER_NOW,
+    world: { year: 12, era: 1 },
+    deadline_at: DEADLINE,
+    resolving: false,
+    lineage: { name: "Oakwood" },
+    character: {
+      id: 1,
+      born_year: 9,
+      age: 3,
+      region: { id: 1, name: "Homeland" },
+      gold: 4,
+      missed_turns: 0,
+      can_learn_from_year: 12,
+    },
+    missed_turn_multiplier: 1,
+    briefing_seen: true,
+    goals: [],
+    default_action: "work",
+    default_action_label: "Work",
+    action: null,
+    situation: null,
+    actions: LABELS.map((label) => ({
+      action_type: label.toLowerCase() as Turn["actions"][number]["action_type"],
+      label,
+      effect: `${label} effect.`,
+      risk_note: `${label} risk.`,
+      enabled: label !== "Migrate",
+      reason: label === "Migrate" ? "There is nowhere to migrate to yet" : null,
+    })),
+    migrate_targets: [],
+    ...overrides,
+  };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+interface FakeServer {
+  turn: Turn;
+  /** Every request the page made, in order. */
+  requests: { method: string; url: string; body: unknown }[];
+  /** Set to make the next PUT /api/me/action answer with this instead. */
+  failNextPut: Response | null;
+  turnStatus: number;
+}
+
+/** A stand-in for the API that behaves like it: a PUT replaces the stored action. */
+function fakeServer(turn: Turn): FakeServer {
+  const server: FakeServer = { turn, requests: [], failNextPut: null, turnStatus: 200 };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      server.requests.push({ method, url, body });
+
+      if (url === "/api/me/turn") {
+        if (server.turnStatus === 401)
+          return json(401, { code: "NOT_SIGNED_IN", message: "Sign in" });
+        if (server.turnStatus === 404)
+          return json(404, { code: "NO_LIVING_CHARACTER", message: "No" });
+        if (server.turnStatus !== 200) return json(server.turnStatus, {});
+        return json(200, server.turn);
+      }
+      if (url === "/api/me/action" && method === "PUT") {
+        if (server.failNextPut) {
+          const response = server.failNextPut;
+          server.failNextPut = null;
+          return response;
+        }
+        const option = server.turn.actions.find((entry) => entry.action_type === body.action_type)!;
+        const action = {
+          action_type: body.action_type,
+          label: option.label,
+          dilemma_answer: body.dilemma_answer ?? null,
+          target_project_id: null,
+          target_region_id: body.target_region_id ?? null,
+          submitted_at: SERVER_NOW,
+          updated_at: SERVER_NOW,
+        };
+        server.turn = {
+          ...server.turn,
+          action,
+          character: { ...server.turn.character, missed_turns: 0 },
+          missed_turn_multiplier: 1,
+        };
+        return json(200, { year: server.turn.world.year, action, missed_turns: 0 });
+      }
+      if (url === "/api/me/briefing-seen" && method === "PUT") {
+        server.turn = { ...server.turn, briefing_seen: true };
+        return json(200, { briefing_seen: true });
+      }
+      return json(404, {});
+    }),
+  );
+  return server;
+}
+
+const card = (label: string) =>
+  document.querySelector(`button[data-action="${label.toLowerCase()}"]`) as HTMLButtonElement;
+const cards = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-action]"));
+const puts = (server: FakeServer) =>
+  server.requests.filter((request) => request.url === "/api/me/action");
+
+async function renderLoaded(server: FakeServer, navigate = vi.fn()) {
+  render(<TurnScreen navigate={navigate} />);
+  if (server.turn.briefing_seen) await waitFor(() => expect(cards()).toHaveLength(6));
+  return navigate;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("home turn screen", () => {
+  describe("action cards", () => {
+    it("shows exactly six cards, with Work marked as the default when nothing is submitted", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+
+      expect(
+        cards().map(
+          (entry) =>
+            within(entry).getByText(/^(Work|Explore|Build|Rest|Learn|Migrate)$/).textContent,
+        ),
+      ).toEqual([...LABELS]);
+      expect(within(card("Work")).getByText("Default")).toBeTruthy();
+      expect(within(card("Work")).getByText("Played for you if you choose nothing.")).toBeTruthy();
+      for (const label of LABELS.slice(1)) {
+        expect(within(card(label)).queryByText("Default")).toBeNull();
+      }
+      // Nothing is shown as chosen.
+      expect(cards().every((entry) => entry.getAttribute("aria-pressed") === "false")).toBe(true);
+      expect(screen.getByText(/Nothing chosen yet/)).toBeTruthy();
+    });
+
+    it("shows each card's effect and risk note from the response", async () => {
+      await renderLoaded(fakeServer(makeTurn()));
+      expect(within(card("Explore")).getByText("Explore effect.")).toBeTruthy();
+      expect(within(card("Explore")).getByText("Explore risk.")).toBeTruthy();
+    });
+
+    it("saves a chosen card with PUT /api/me/action and shows it as the choice", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+
+      fireEvent.click(card("Explore"));
+      await waitFor(() => expect(within(card("Explore")).getByText("✓ Your choice")).toBeTruthy());
+
+      expect(puts(server)).toEqual([
+        { method: "PUT", url: "/api/me/action", body: { action_type: "explore" } },
+      ]);
+      expect(card("Explore").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByText(/Saved: Explore/)).toBeTruthy();
+      // Once something is chosen, nothing is marked as the default.
+      expect(screen.queryByText("Default")).toBeNull();
+    });
+
+    it("replaces the choice when another card is selected before the deadline", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+
+      fireEvent.click(card("Explore"));
+      await waitFor(() => expect(screen.getByText(/Saved: Explore/)).toBeTruthy());
+      fireEvent.click(card("Rest"));
+      await waitFor(() => expect(screen.getByText(/Saved: Rest/)).toBeTruthy());
+
+      expect(puts(server).map((request) => request.body)).toEqual([
+        { action_type: "explore" },
+        { action_type: "rest" },
+      ]);
+      expect(card("Rest").getAttribute("aria-pressed")).toBe("true");
+      expect(card("Explore").getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getAllByText("✓ Your choice")).toHaveLength(1);
+    });
+
+    it("shows an already saved choice when the page loads", async () => {
+      const turn = makeTurn();
+      turn.action = {
+        action_type: "build",
+        label: "Build",
+        dilemma_answer: null,
+        target_project_id: null,
+        target_region_id: null,
+        submitted_at: SERVER_NOW,
+        updated_at: SERVER_NOW,
+      };
+      await renderLoaded(fakeServer(turn));
+      expect(card("Build").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByText("Default")).toBeNull();
+    });
+
+    it("does not choose a card that is unavailable, and says why", async () => {
+      const turn = makeTurn();
+      turn.actions[4] = {
+        ...turn.actions[4]!,
+        enabled: false,
+        reason: "Newborns cannot learn for 3 years",
+      };
+      const server = fakeServer(turn);
+      await renderLoaded(server);
+
+      const learn = card("Learn");
+      expect(learn.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        within(learn).getByText("Not available: Newborns cannot learn for 3 years."),
+      ).toBeTruthy();
+      fireEvent.click(learn);
+      expect(puts(server)).toHaveLength(0);
+    });
+
+    it("sends the chosen region with Migrate", async () => {
+      const turn = makeTurn({
+        migrate_targets: [
+          { id: 7, name: "Hills" },
+          { id: 9, name: "Coast" },
+        ],
+      });
+      turn.actions[5] = { ...turn.actions[5]!, enabled: true, reason: null };
+      const server = fakeServer(turn);
+      await renderLoaded(server);
+
+      fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "9" } });
+      fireEvent.click(card("Migrate"));
+      await waitFor(() => expect(puts(server)).toHaveLength(1));
+      expect(puts(server)[0]!.body).toEqual({ action_type: "migrate", target_region_id: 9 });
+    });
+
+    it("puts the old choice back and says so when the save is refused", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(screen.getByText(/Saved: Work/)).toBeTruthy());
+
+      server.failNextPut = json(500, {});
+      fireEvent.click(card("Rest"));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /could not be saved\. Your previous choice still stands/,
+        ),
+      );
+      expect(card("Work").getAttribute("aria-pressed")).toBe("true");
+      expect(card("Rest").getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("works from the keyboard: every card can be focused, and the choice is not shown by colour alone", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+
+      for (const entry of cards()) {
+        expect(entry.tagName).toBe("BUTTON");
+        expect(entry.tabIndex).toBe(0);
+        // Not the disabled attribute: an unavailable card must stay reachable so its reason can be read.
+        expect(entry.disabled).toBe(false);
+        entry.focus();
+        expect(document.activeElement).toBe(entry);
+      }
+      // Migrate is unavailable, and its reason is tied to the button for screen readers.
+      const reasonId = card("Migrate").getAttribute("aria-describedby")!;
+      expect(document.getElementById(reasonId)!.textContent).toMatch(/nowhere to migrate/);
+
+      // A native button turns Enter and Space into a click.
+      card("Rest").focus();
+      fireEvent.click(document.activeElement!);
+      await waitFor(() => expect(card("Rest").getAttribute("aria-pressed")).toBe("true"));
+      expect(within(card("Rest")).getByText("✓ Your choice")).toBeTruthy();
+    });
+  });
+
+  describe("countdown", () => {
+    it("counts hours, minutes and seconds to the deadline from server time", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(SERVER_NOW));
+      await renderLoaded(fakeServer(makeTurn()));
+
+      expect(screen.getByRole("timer").textContent).toBe("04:00:00");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000);
+      });
+      expect(screen.getByRole("timer").textContent).toBe("03:58:59");
+      expect(screen.getByRole("timer").getAttribute("aria-label")).toBe(
+        "3 hours, 58 minutes and 59 seconds until the deadline",
+      );
+    });
+
+    it("is correct when the device clock is an hour wrong, either way", async () => {
+      for (const deviceTime of ["2026-12-09T21:00:00.000Z", "2026-12-09T19:00:00.000Z"]) {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.setSystemTime(new Date(deviceTime));
+        await renderLoaded(fakeServer(makeTurn()));
+
+        // Four hours by the server, whatever the device believes.
+        expect(screen.getByRole("timer").textContent).toBe("04:00:00");
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2000);
+        });
+        expect(screen.getByRole("timer").textContent).toBe("03:59:58");
+        cleanup();
+        vi.useRealTimers();
+      }
+    });
+
+    it("switches to a resolving message at zero, and closes the cards", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date("2026-12-09T23:59:58.000Z"));
+      const server = fakeServer(makeTurn({ server_now: "2026-12-09T23:59:58.000Z" }));
+      await renderLoaded(server);
+      expect(screen.getByRole("timer").textContent).toBe("00:00:02");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.queryByRole("timer")).toBeNull();
+      expect(screen.getByText("The year is resolving")).toBeTruthy();
+      expect(cards().every((entry) => entry.getAttribute("aria-disabled") === "true")).toBe(true);
+      fireEvent.click(card("Work"));
+      expect(puts(server)).toHaveLength(0);
+    });
+
+    it("shows the resolving message when the server says the year is resolving", async () => {
+      await renderLoaded(fakeServer(makeTurn({ resolving: true })));
+      expect(screen.getByText("The year is resolving")).toBeTruthy();
+    });
+  });
+
+  describe("missed-turn warning", () => {
+    it("states the count and the multiplier for a character with missed turns", async () => {
+      const turn = makeTurn({ missed_turn_multiplier: 8 });
+      turn.character.missed_turns = 3;
+      await renderLoaded(fakeServer(turn));
+      const warning = screen.getByRole("alert");
+      expect(warning.textContent).toContain("You have missed 3 turns in a row.");
+      expect(warning.textContent).toContain("×8");
+    });
+
+    it("uses the singular for one missed turn", async () => {
+      const turn = makeTurn({ missed_turn_multiplier: 2 });
+      turn.character.missed_turns = 1;
+      await renderLoaded(fakeServer(turn));
+      expect(screen.getByRole("alert").textContent).toContain("You have missed 1 turn in a row.");
+      expect(screen.getByRole("alert").textContent).toContain("×2");
+    });
+
+    it("shows no warning to a character with no missed turns", async () => {
+      await renderLoaded(fakeServer(makeTurn()));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(/missed/)).toBeNull();
+    });
+
+    it("clears the warning once an action is chosen", async () => {
+      const turn = makeTurn({ missed_turn_multiplier: 4 });
+      turn.character.missed_turns = 2;
+      await renderLoaded(fakeServer(turn));
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(screen.queryByText(/You have missed/)).toBeNull());
+    });
+  });
+
+  describe("newborn briefing", () => {
+    it("is shown before the cards are usable, and not again after it is dismissed", async () => {
+      const server = fakeServer(makeTurn({ briefing_seen: false }));
+      render(<TurnScreen navigate={vi.fn()} />);
+
+      const briefing = await screen.findByRole("dialog");
+      expect(within(briefing).getByText(/is born/).textContent).toBe("Oakwood is born");
+      expect(briefing.textContent).toContain("Year 12 of the Stone Age");
+      expect(briefing.textContent).toContain("Choices are blind");
+      expect(briefing.textContent).toContain("If you choose nothing, you Work");
+      expect(briefing.textContent).toContain("Death is part of it");
+      // No cards yet.
+      expect(cards()).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole("button", { name: "Begin" }));
+      await waitFor(() => expect(cards()).toHaveLength(6));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(server.requests.some((request) => request.url === "/api/me/briefing-seen")).toBe(true);
+
+      // Reloading the page: the server remembers.
+      cleanup();
+      render(<TurnScreen navigate={vi.fn()} />);
+      await waitFor(() => expect(cards()).toHaveLength(6));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  describe("situation and goals", () => {
+    it("shows a quiet year and an empty goals list until those parts exist", async () => {
+      await renderLoaded(fakeServer(makeTurn()));
+      expect(screen.getByText("A quiet year")).toBeTruthy();
+      expect(screen.getByText(/No goals yet/)).toBeTruthy();
+    });
+
+    it("shows a condition", async () => {
+      await renderLoaded(
+        fakeServer(
+          makeTurn({
+            situation: {
+              id: 4,
+              kind: "condition",
+              title: "A hard winter",
+              description: "Food is scarce.",
+            },
+          }),
+        ),
+      );
+      expect(screen.getByText("A hard winter")).toBeTruthy();
+      expect(screen.getByText("Food is scarce.")).toBeTruthy();
+    });
+
+    it("sends a dilemma answer in the same request as the action", async () => {
+      const server = fakeServer(
+        makeTurn({
+          situation: {
+            id: 5,
+            kind: "dilemma",
+            title: "Strangers at the border",
+            options: { a: "Take them in", b: "Turn them away" },
+          },
+        }),
+      );
+      await renderLoaded(server);
+
+      // Answer first: nothing is sent until an action is chosen.
+      fireEvent.click(screen.getByRole("button", { name: "Take them in" }));
+      expect(puts(server)).toHaveLength(0);
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(puts(server)).toHaveLength(1));
+      expect(puts(server)[0]!.body).toEqual({ action_type: "work", dilemma_answer: "a" });
+
+      // Changing the answer afterwards re-sends the same action with the new answer.
+      fireEvent.click(screen.getByRole("button", { name: /Turn them away/ }));
+      await waitFor(() => expect(puts(server)).toHaveLength(2));
+      expect(puts(server)[1]!.body).toMatchObject({ action_type: "work", dilemma_answer: "b" });
+    });
+
+    it("shows three goals with their progress when the API returns them", async () => {
+      await renderLoaded(
+        fakeServer(
+          makeTurn({
+            goals: [
+              { id: 1, title: "Survive 10 years", progress: 3, target: 10 },
+              { id: 2, title: "Make a discovery", progress: 0, target: 1 },
+              { id: 3, title: "Work 5 times", progress: 5, target: 5, completed: true },
+            ],
+          }),
+        ),
+      );
+      expect(screen.getByText("Survive 10 years")).toBeTruthy();
+      expect(screen.getByText("3/10")).toBeTruthy();
+      expect(screen.getByText("✓ Work 5 times")).toBeTruthy();
+    });
+  });
+
+  describe("character status", () => {
+    it("shows the lineage name, age, region, skill and gold from the private response", async () => {
+      await renderLoaded(fakeServer(makeTurn()));
+      const status = screen.getByRole("region", { name: "Your character" });
+      expect(status.textContent).toContain("Oakwood");
+      expect(status.textContent).toContain("3 years");
+      expect(status.textContent).toContain("Homeland");
+      expect(status.textContent).toContain("None yet");
+      expect(within(status).getByText("4")).toBeTruthy();
+    });
+  });
+
+  describe("loading, errors and redirects", () => {
+    it("sends a player with no living character to the queue", async () => {
+      const server = fakeServer(makeTurn());
+      server.turnStatus = 404;
+      const navigate = vi.fn();
+      render(<TurnScreen navigate={navigate} />);
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/queue"));
+      expect(cards()).toHaveLength(0);
+    });
+
+    it("sends a visitor whose session has ended to sign-in, with the reason", async () => {
+      const server = fakeServer(makeTurn());
+      server.turnStatus = 401;
+      const navigate = vi.fn();
+      render(<TurnScreen navigate={navigate} />);
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/sign-in?error=session"));
+    });
+
+    it("goes to sign-in when the session ends while choosing", async () => {
+      const server = fakeServer(makeTurn());
+      const navigate = await renderLoaded(server);
+      server.failNextPut = json(401, { code: "NOT_SIGNED_IN", message: "Sign in to continue." });
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/sign-in?error=session"));
+    });
+
+    it("shows a loading state, then an error with a retry, and never a chosen action", async () => {
+      const server = fakeServer(makeTurn());
+      server.turnStatus = 400;
+      render(<TurnScreen navigate={vi.fn()} />);
+      expect(screen.getByText("Loading your turn…")).toBeTruthy();
+
+      const error = await screen.findByRole("alert");
+      expect(error.textContent).toContain("Your turn could not be loaded.");
+      expect(error.textContent).toContain("Nothing has been chosen for you.");
+      expect(cards()).toHaveLength(0);
+      expect(screen.queryByText(/Your choice|Default|Saved/)).toBeNull();
+
+      server.turnStatus = 200;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(cards()).toHaveLength(6));
+    });
+
+    it("loads the new year when the server announces that the year has resolved", async () => {
+      const listeners: Record<string, () => void> = {};
+      let closed = false;
+      class FakeEventSource {
+        constructor(readonly url: string) {}
+        addEventListener(name: string, listener: () => void) {
+          listeners[name] = listener;
+        }
+        removeEventListener() {}
+        close() {
+          closed = true;
+        }
+      }
+      vi.stubGlobal("EventSource", FakeEventSource);
+
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+      expect(screen.getByText(/Year 12 of the Stone Age/)).toBeTruthy();
+
+      server.turn = makeTurn({ world: { year: 13, era: 1 } });
+      act(() => listeners["year-resolved"]!());
+      await waitFor(() => expect(screen.getByText(/Year 13 of the Stone Age/)).toBeTruthy());
+
+      cleanup();
+      expect(closed).toBe(true);
+    });
+
+    it("asks the server only for the player's own turn", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(puts(server)).toHaveLength(1));
+      const urls = new Set(server.requests.map((request) => request.url));
+      expect([...urls].sort()).toEqual(["/api/me/action", "/api/me/turn"]);
+    });
+  });
+});

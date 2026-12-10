@@ -74,6 +74,9 @@ importers:
       '@civ/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tanstack/react-query':
+        specifier: ^5.108.7
+        version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
       next:
         specifier: ^16.5.0
         version: 16.5.0(@babel/core@7.29.17)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1429,6 +1432,18 @@ packages:
 
   '@tailwindcss/postcss@4.3.5':
     resolution: {integrity: sha512-FAV37Tlx9wBiT/hkfgVD0Q6CWsP2oUX3lf28nrfjW8+ksILjnpuFulUqWDfNR4/ZiEHHDRBX8DUTzD1Rys687A==}
+
+  '@tanstack/query-core@5.108.7':
+    resolution: {integrity: sha512-xtKF9iDnfshAv9PCytGLAjt7CmZASPhDLa+7CacrrvvAo4ZEMyIlYxM0hcXHsWjoMzbLuPlqcgungQibpaDsyA==}
+
+  '@tanstack/react-query@5.108.7':
+    resolution: {integrity: sha512-vM3UWn7Q+0GYWrYl3ijwJMr6M77tbZfxNZjnsgT2yYAbr3D5jL7JqfLS/yWCICeAc3TWLCIvshTxH0i3+vqL5A==}
+    peerDependencies:
+      '@types/react': ^18 || ^19
+      react: ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -3704,6 +3719,15 @@ snapshots:
       '@tailwindcss/oxide': 4.3.5
       postcss: 8.5.34
       tailwindcss: 4.3.5
+
+  '@tanstack/query-core@5.108.7': {}
+
+  '@tanstack/react-query@5.108.7(@types/react@19.3.3)(react@19.3.1)':
+    dependencies:
+      '@tanstack/query-core': 5.108.7
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
 
   '@testing-library/dom@10.4.2':
     dependencies:

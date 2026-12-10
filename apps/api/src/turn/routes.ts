@@ -6,6 +6,7 @@ import {
   type StoredAction,
   type TurnContext,
   loadTurn,
+  markBriefingSeen,
   submitAction,
 } from "@civ/db";
 import type { FastifyInstance } from "fastify";
@@ -18,10 +19,17 @@ export interface TurnSituation {
   kind: "event" | "dilemma";
 }
 
+export interface TurnRules {
+  /** Years after birth before a character may learn: `births.childhoodYears`. */
+  childhoodYears: number;
+  /** What a character's risk is multiplied by for each missed turn in a row: `risk.missedTurnMultiplier`. */
+  missedTurnMultiplier: number;
+}
+
 export interface TurnDeps {
   db: Database;
-  /** Years after birth before a character may learn, from the active ruleset. */
-  childhoodYears: () => Promise<number>;
+  /** The numbers a turn needs from the active ruleset. */
+  rules: () => Promise<TurnRules>;
   /** When a year that began at the given moment closes. */
   yearDeadline: (yearStartedAt: Date) => Date;
   /**
@@ -80,7 +88,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
   const availabilityFor = (turn: TurnContext, childhoodYears: number) =>
     actionAvailability({
       worldYear: turn.world.year,
-      bornYear: turn.character.bornYear,
+      learnFromYear: turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
       childhoodYears,
       otherRegionCount: turn.otherRegions.length,
     });
@@ -96,10 +104,9 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       if (!turn) return reply.code(404).send(NO_CHARACTER);
 
       const at = now();
-      const [childhoodYears, situation] = await Promise.all([
-        deps.childhoodYears(),
-        situationFor(turn.world),
-      ]);
+      const [rules, situation] = await Promise.all([deps.rules(), situationFor(turn.world)]);
+      const { childhoodYears } = rules;
+      const misses = turn.character.missedTurns;
 
       return {
         server_now: at.toISOString(),
@@ -107,14 +114,28 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
         deadline_at: deps.yearDeadline(turn.yearStartedAt).toISOString(),
         /** True from the deadline until the next year begins. Nothing can be submitted. */
         resolving: isResolving(turn, at),
+        lineage: turn.lineage,
         character: {
           id: turn.character.id,
           born_year: turn.character.bornYear,
           age: turn.world.year - turn.character.bornYear,
           region: turn.character.region,
           gold: turn.character.gold,
-          missed_turns: turn.character.missedTurns,
+          missed_turns: misses,
+          /** The first year this character may learn a skill. */
+          can_learn_from_year:
+            turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
         },
+        /**
+         * What the character's risk is multiplied by after this many missed turns
+         * in a row. 1 when they have missed none. Worked out here, from the
+         * ruleset, so no client ever computes risk.
+         */
+        missed_turn_multiplier: rules.missedTurnMultiplier ** misses,
+        /** False until the player dismisses the briefing shown before a first action. */
+        briefing_seen: turn.character.briefingSeen,
+        /** Personal goals for this life. Empty until the goals part exists. */
+        goals: [],
         /** Played for the character if nothing is submitted before the deadline. */
         default_action: turn.character.defaultAction,
         default_action_label: ACTION_LABELS[turn.character.defaultAction],
@@ -125,6 +146,13 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
         /** Where Migrate can go. */
         migrate_targets: turn.otherRegions,
       };
+    });
+
+    // Records that the first-life briefing has been read. Safe to call twice.
+    app.put("/api/me/briefing-seen", async (request, reply) => {
+      const marked = await markBriefingSeen(db, request.user!.id);
+      if (!marked) return reply.code(404).send(NO_CHARACTER);
+      return { briefing_seen: true };
     });
 
     app.put("/api/me/action", async (request, reply) => {
@@ -148,7 +176,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       };
 
       // Read before the transaction: neither changes while a year is open.
-      const childhoodYears = await deps.childhoodYears();
+      const { childhoodYears } = await deps.rules();
       const pending = await loadTurn(db, request.user!.id);
       if (!pending) return reply.code(404).send(NO_CHARACTER);
       const situation = await situationFor(pending.world);

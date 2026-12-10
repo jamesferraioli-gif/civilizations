@@ -130,7 +130,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         now: () => clock,
       },
       turn: {
-        childhoodYears: async () => 3,
+        rules: async () => ({ childhoodYears: 3, missedTurnMultiplier: 2 }),
         yearDeadline: (started) =>
           yearDeadline(started, { appEnv: "production", yearIntervalMinutes: null }),
         situation: async () => situation,
@@ -157,6 +157,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         ["Work", "Explore", "Build", "Rest", "Learn", "Migrate"].map((label) => ({
           action_type: label.toLowerCase(),
           label,
+          effect: expect.any(String),
+          risk_note: expect.any(String),
           enabled: label !== "Migrate",
           reason:
             label === "Migrate"
@@ -164,6 +166,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
               : null,
         })),
       );
+      expect(body.actions).toHaveLength(6);
       expect(body.deadline_at).toBe(DEADLINE);
       expect(body.server_now).toBe(clock.toISOString());
       expect(body.world).toEqual({ year: WORLD_YEAR, era: 1 });
@@ -175,7 +178,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         region: { id: homelandId, name: "Homeland" },
         gold: 0,
         missed_turns: 2,
+        can_learn_from_year: 4,
       });
+      expect(body.lineage).toEqual({ name: "Ash" });
+      expect(body.missed_turn_multiplier).toBe(4);
+      expect(body.goals).toEqual([]);
       expect(body.situation).toBeNull();
     });
 
@@ -566,6 +573,61 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
     });
   });
 
+  describe("missed turns and the briefing", () => {
+    it("reports the multiplier as the ruleset's value to the power of the misses", async () => {
+      const cases: [number, number][] = [
+        [0, 1],
+        [1, 2],
+        [3, 8],
+      ];
+      for (const [misses, multiplier] of cases) {
+        const who = await player(`Missed${misses}`, { missedTurns: misses });
+        const body = (await getTurn(who)).json();
+        expect(body.character.missed_turns).toBe(misses);
+        expect(body.missed_turn_multiplier).toBe(multiplier);
+      }
+    });
+
+    it("uses the stored learn-from year when a character has one", async () => {
+      const ash = await player("Ash", { bornYear: WORLD_YEAR - 1 });
+      await database.sql`update characters set learn_from_year = ${WORLD_YEAR}`;
+      const body = (await getTurn(ash)).json();
+      expect(body.character.can_learn_from_year).toBe(WORLD_YEAR);
+      expect((await put(ash, { action_type: "learn" })).statusCode).toBe(200);
+    });
+
+    it("shows the briefing as unseen until it is dismissed, once, for that character only", async () => {
+      const ash = await player("Ash");
+      const birch = await player("Birch");
+      expect((await getTurn(ash)).json().briefing_seen).toBe(false);
+
+      const seen = () =>
+        app.inject({
+          method: "PUT",
+          url: "/api/me/briefing-seen",
+          headers: { cookie: ash.cookie },
+        });
+      expect((await seen()).json()).toEqual({ briefing_seen: true });
+      expect((await seen()).statusCode).toBe(200);
+
+      expect((await getTurn(ash)).json().briefing_seen).toBe(true);
+      expect((await getTurn(birch)).json().briefing_seen).toBe(false);
+    });
+
+    it("refuses to mark a briefing for someone with no living character, or signed out", async () => {
+      const queued = await player("Queued", null);
+      const response = await app.inject({
+        method: "PUT",
+        url: "/api/me/briefing-seen",
+        headers: { cookie: queued.cookie },
+      });
+      expect(response.statusCode).toBe(404);
+      expect((await app.inject({ method: "PUT", url: "/api/me/briefing-seen" })).statusCode).toBe(
+        401,
+      );
+    });
+  });
+
   describe("privacy", () => {
     it("never shows one player another player's action, or any count of choices", async () => {
       const ash = await player("Ash");
@@ -588,11 +650,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       expect(Object.keys((await getTurn(ash)).json()).sort()).toEqual([
         "action",
         "actions",
+        "briefing_seen",
         "character",
         "deadline_at",
         "default_action",
         "default_action_label",
+        "goals",
+        "lineage",
         "migrate_targets",
+        "missed_turn_multiplier",
         "resolving",
         "server_now",
         "situation",

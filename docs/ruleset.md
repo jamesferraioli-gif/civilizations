@@ -87,14 +87,21 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 
 ### births
 
-| Parameter        | Default | Unit  | Source | Meaning                                                 |
-| ---------------- | ------- | ----- | ------ | ------------------------------------------------------- |
-| `yearlyRate`     | 0.05    | share | Design | Births per year as a share of the living population.    |
-| `childhoodYears` | 3       | years | Design | Years after birth before a character can learn a skill. |
+| Parameter            | Default       | Unit       | Source      | Meaning                                                                                       |
+| -------------------- | ------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `yearlyRate`         | 0.05          | share      | Design      | Births per year as a share of the living population, rounded up.                              |
+| `childhoodYears`     | 3             | years      | Design      | Years after birth before a character can learn a skill.                                       |
+| `minBirths`          | 1             | characters | Design      | Births in a year when too few are living for the rate to give even one (fewer than 20).       |
+| `foundingBand`       | 20            | characters | Placeholder | Born at once into a world with nobody living. 0 switches it off, leaving `minBirths`.         |
+| `populationCapByEra` | `{"1": 1000}` | characters | Placeholder | Most that may be alive at once, by era number. An era with no entry uses the nearest earlier. |
 
-An open design decision belongs here. At 5 percent a year, a new world admits about one player
-a day at first, so a few hundred sign-ups would wait months. A founding band and a faster early
-birth rate need to be decided before the births part is built, and added here when they are.
+Births in a year are the smallest of: the room left under the cap, the length of the queue,
+and what the living can bear (`yearlyRate` times the living, rounded up; `minBirths` when
+that is under one; `foundingBand` when nobody is living). The cap is read from this table
+only, so it never falls when people die.
+
+`foundingBand` is not in the design. Without it a new world would admit one player a day, and
+a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, or set it to 0.
 
 ### world
 

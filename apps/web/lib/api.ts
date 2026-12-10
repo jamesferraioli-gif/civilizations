@@ -54,3 +54,21 @@ export async function getProviders(): Promise<{ email: boolean; google: boolean 
   }
   return { email: false, google: false };
 }
+
+/** True when the signed-in player has a living character in the world. For server components. */
+export async function hasLivingCharacter(): Promise<boolean> {
+  const { apiUrl } = loadWebEnv();
+  const cookie = (await cookies()).toString();
+  try {
+    const response = await fetch(`${apiUrl}/api/me/turn`, {
+      headers: { cookie },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    // Only a clear "no character" sends the player away. If the API is having
+    // trouble, the page loads and shows its own error with a retry.
+    return response.status !== 404;
+  } catch {
+    return true;
+  }
+}

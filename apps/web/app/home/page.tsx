@@ -1,29 +1,30 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { SignOutButton } from "../../components/sign-out-button";
-import { requirePlayer } from "../../lib/api";
+import { TurnScreen } from "../../components/turn/turn-screen";
+import { hasLivingCharacter, requirePlayer } from "../../lib/api";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Home · Civilizations" };
+export const metadata: Metadata = { title: "Your turn · Civilizations" };
 
-// Placeholder. The player's home screen replaces the body of this page.
+/**
+ * The player's home. Signed-out visitors go to sign-in, players with no lineage
+ * to the naming page, and players with no living character to the queue.
+ */
 export default async function PlayerHomePage() {
-  const me = await requirePlayer();
+  const player = await requirePlayer();
+  if (!(await hasLivingCharacter())) redirect("/queue");
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 px-6 py-16">
-      <header className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Home</h1>
-        <p className="text-stone-400">
-          The <span className="text-amber-200">{me.lineage.name}</span> lineage. Signed in as{" "}
-          <span className="font-mono text-stone-200">{me.email}</span>.
-        </p>
+    <main className="mx-auto min-h-screen max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
+      <header className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-xl font-semibold tracking-tight">Civilizations</h1>
+        <div className="flex min-w-0 items-center gap-3 text-sm text-stone-500">
+          <span className="hidden truncate sm:inline">{player.email}</span>
+          <SignOutButton />
+        </div>
       </header>
-      <p className="rounded-lg border border-stone-800 p-5 text-sm text-stone-400">
-        Your turn screen arrives with a later part of the build.
-      </p>
-      <div>
-        <SignOutButton />
-      </div>
+      <TurnScreen />
     </main>
   );
 }

@@ -108,6 +108,23 @@ export const rulesetSchema = z.strictObject({
     yearlyRate: fraction,
     /** Years after birth before a character may learn a skill. */
     childhoodYears: wholePositive,
+    /**
+     * Births in a year when the living population is too small for the yearly
+     * rate to give even one, so a nearly extinct world still recovers, slowly.
+     */
+    minBirths: z.number().int().min(0),
+    /**
+     * How many are born at once into a world with nobody living, so a new world
+     * starts with a band and not a single person. 0 means use minBirths.
+     */
+    foundingBand: z.number().int().min(0),
+    /**
+     * Most characters that may be alive at once, by era number. An era with no
+     * entry uses the nearest earlier one. The cap never falls when people die.
+     */
+    populationCapByEra: z
+      .record(z.string().regex(/^[1-9][0-9]*$/, "must be an era number"), wholePositive)
+      .refine((caps) => "1" in caps, { message: "must include era 1" }),
   }),
 
   world: z.strictObject({

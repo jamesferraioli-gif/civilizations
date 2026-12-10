@@ -1,4 +1,12 @@
-import type { YearBirth, YearCharacter, YearRegion, YearState, YearStepName } from "@civ/rules";
+import {
+  type YearBirth,
+  type YearCharacter,
+  type YearRegion,
+  type YearState,
+  type YearStepName,
+  populationCap,
+  projectBirthYears,
+} from "@civ/rules";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database, Executor, Transaction } from "./client";
 import { type ActiveRuleset, stampYearSummary } from "./ruleset";
@@ -6,6 +14,7 @@ import {
   type ActionType,
   actions,
   characters,
+  lineages,
   queueEntries,
   regions,
   tickRuns,
@@ -306,6 +315,7 @@ export async function saveYear(
 
   let deaths = 0;
   const causes: Record<string, number> = {};
+  const deadLineages: number[] = [];
   for (const character of after.characters) {
     const was = original.get(character.id);
     if (!was) throw new Error(`Step output contains unknown character ${character.id}`);
@@ -322,6 +332,7 @@ export async function saveYear(
       causes[cause] = (causes[cause] ?? 0) + 1;
       changes.diedYear = year;
       changes.causeOfDeath = cause;
+      deadLineages.push(character.lineageId);
     }
     if (Object.keys(changes).length > 0) {
       await tx.update(characters).set(changes).where(eq(characters.id, character.id));
@@ -348,28 +359,37 @@ export async function saveYear(
     }
   }
 
-  // A newborn's first year is the one about to begin.
+  // Births: the lineage leaves the queue and starts a new life with nothing.
   const births: readonly YearBirth[] = after.births;
   if (births.length > 0) {
+    const bornLineages = births.map((birth) => birth.lineageId);
     await tx.insert(characters).values(
       births.map((birth) => ({
         lineageId: birth.lineageId,
         worldId,
         regionId: birth.regionId,
-        bornYear: year + 1,
+        bornYear: year,
+        learnFromYear: year + input.ruleset.ruleset.births.childhoodYears,
+        gold: 0,
         defaultAction: input.defaultAction,
         createdAt: input.now,
       })),
     );
-    await tx.delete(queueEntries).where(
-      and(
-        eq(queueEntries.worldId, worldId),
-        inArray(
-          queueEntries.lineageId,
-          births.map((birth) => birth.lineageId),
-        ),
-      ),
-    );
+    await tx
+      .delete(queueEntries)
+      .where(and(eq(queueEntries.worldId, worldId), inArray(queueEntries.lineageId, bornLineages)));
+    await tx
+      .update(lineages)
+      .set({ lives: sql`${lineages.lives} + 1` })
+      .where(inArray(lineages.id, bornLineages));
+  }
+
+  // Deaths: the lineage goes to the back of the same queue, joining now. It
+  // never gets its old place back.
+  if (deadLineages.length > 0) {
+    await tx
+      .insert(queueEntries)
+      .values(deadLineages.map((lineageId) => ({ lineageId, worldId, joinedAt: input.now })));
   }
 
   const livingAtStart = before.characters.length;
@@ -388,6 +408,14 @@ export async function saveYear(
     .set({ currentYear: year + 1, era: after.world.era })
     .where(eq(worlds.id, worldId));
 
+  await refreshProjectedBirthYears(tx, {
+    worldId,
+    living: livingAtEnd,
+    era: after.world.era,
+    nextYear: year + 1,
+    ruleset: input.ruleset,
+  });
+
   return {
     deaths,
     births: births.length,
@@ -395,6 +423,39 @@ export async function saveYear(
     livingAtEnd,
     summary,
   };
+}
+
+/**
+ * Re-estimates when everyone in a world's queue will be born, and stores it on
+ * their queue entries in one statement. Run after every resolved year.
+ */
+export async function refreshProjectedBirthYears(
+  tx: Transaction,
+  input: { worldId: number; living: number; era: number; nextYear: number; ruleset: ActiveRuleset },
+): Promise<void> {
+  const waiting = await tx
+    .select({ id: queueEntries.id })
+    .from(queueEntries)
+    .where(eq(queueEntries.worldId, input.worldId))
+    .orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+  if (waiting.length === 0) return;
+
+  const years = projectBirthYears(
+    {
+      queueLength: waiting.length,
+      living: input.living,
+      cap: populationCap(input.ruleset.ruleset, input.era),
+      nextYear: input.nextYear,
+    },
+    input.ruleset.ruleset,
+  );
+  const rows = waiting.map((entry, index) => ({ id: entry.id, year: years[index] ?? null }));
+  await tx.execute(sql`
+    update queue_entries as entry
+    set projected_birth_year = projected.year
+    from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as projected(id bigint, year integer)
+    where entry.id = projected.id
+  `);
 }
 
 /** Adds one entry to a resolved year's public result. */
