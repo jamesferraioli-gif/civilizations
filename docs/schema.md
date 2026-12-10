@@ -327,22 +327,24 @@ One row per emailed sign-in link. Also what the hourly request limit counts.
 
 ### tick_runs
 
-One row per attempt to resolve a year. While a row is `running`, that year is closed and no
-action can be submitted or changed.
+One row per world and year: the record of resolving that year. While a row is `running`, that
+year is closed and no action can be submitted or changed. A run that fails is marked `failed`
+with the reason, and running the year again reuses the row.
 
-| Column        | Type        | Notes                               |
-| ------------- | ----------- | ----------------------------------- |
-| `id`          | bigint      | Primary key.                        |
-| `world_id`    | bigint      | Foreign key to `worlds`.            |
-| `year`        | integer     | The year being resolved.            |
-| `status`      | text        | `running`, `succeeded` or `failed`. |
-| `started_at`  | timestamptz |                                     |
-| `finished_at` | timestamptz | Null exactly while `running`.       |
-| `error`       | text        | Why a failed run failed.            |
+| Column        | Type        | Notes                                                            |
+| ------------- | ----------- | ---------------------------------------------------------------- |
+| `id`          | bigint      | Primary key.                                                     |
+| `world_id`    | bigint      | Foreign key to `worlds`. Unique together with `year`.            |
+| `year`        | integer     | The year being resolved.                                         |
+| `status`      | text        | `running`, `finished` or `failed`.                               |
+| `started_at`  | timestamptz | When the latest attempt began.                                   |
+| `finished_at` | timestamptz | Null exactly while `running`.                                    |
+| `error`       | text        | Why a failed run failed.                                         |
+| `steps`       | jsonb       | Each step that ran, in order, with its duration in milliseconds. |
 
-A world has at most one `running` row. The resolver must insert its `running` row while
-holding a `FOR UPDATE` lock on the world's row; submitting an action holds `FOR SHARE` on the
-same row, so a submission and the start of a resolution can never overlap.
+The resolver writes the `running` row while holding a `FOR UPDATE` lock on the world's row;
+submitting an action holds `FOR SHARE` on the same row, so a submission and the start of a
+resolution can never overlap.
 
 ## Seed
 

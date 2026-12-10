@@ -1,0 +1,431 @@
+import type { YearBirth, YearCharacter, YearRegion, YearState, YearStepName } from "@civ/rules";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import type { Database, Executor, Transaction } from "./client";
+import { type ActiveRuleset, stampYearSummary } from "./ruleset";
+import {
+  type ActionType,
+  actions,
+  characters,
+  queueEntries,
+  regions,
+  tickRuns,
+  worlds,
+  yearResults,
+} from "./schema";
+
+/**
+ * Data access for resolving a year: finding worlds that are due, keeping the
+ * tick_runs record, loading a world's state and saving the result.
+ *
+ * The resolver in apps/worker decides the order these are called in.
+ */
+
+/** Postgres channel on which a resolved year is announced. */
+export const YEAR_RESOLVED_CHANNEL = "year_resolved";
+
+/** What is announced when a year has been resolved and committed. */
+export interface YearResolvedEvent {
+  worldId: number;
+  /** The year that was resolved. */
+  year: number;
+  /** The year now open for actions. */
+  nextYear: number;
+}
+
+/** How long one step took. */
+export interface StepTiming {
+  step: YearStepName;
+  ms: number;
+}
+
+export interface ActiveWorld {
+  id: number;
+  number: number;
+  year: number;
+  /** When the current year began: when the year before it was resolved, or the world started. */
+  yearStartedAt: Date;
+}
+
+/** Every active world, with when its current year began. */
+export async function listActiveWorlds(db: Executor): Promise<ActiveWorld[]> {
+  const rows = await db
+    .select({
+      id: worlds.id,
+      number: worlds.number,
+      year: worlds.currentYear,
+      startedAt: worlds.startedAt,
+    })
+    .from(worlds)
+    .where(eq(worlds.status, "active"))
+    .orderBy(worlds.id);
+
+  const result: ActiveWorld[] = [];
+  for (const row of rows) {
+    const [last] = await db
+      .select({ resolvedAt: yearResults.resolvedAt })
+      .from(yearResults)
+      .where(eq(yearResults.worldId, row.id))
+      .orderBy(desc(yearResults.year))
+      .limit(1);
+    result.push({
+      id: row.id,
+      number: row.number,
+      year: row.year,
+      yearStartedAt: last?.resolvedAt ?? row.startedAt,
+    });
+  }
+  return result;
+}
+
+export type YearStanding =
+  /** The world is active and this is its current, unresolved year. */
+  | { status: "open"; world: { id: number; year: number; era: number; seed: number } }
+  /** The year has already been resolved. */
+  | { status: "resolved" }
+  /** The world has not reached this year yet. */
+  | { status: "not_reached"; currentYear: number }
+  /** There is no such active world. */
+  | { status: "no_world" };
+
+/**
+ * Locks a world's row for the rest of the transaction and says where the given
+ * year stands. While the lock is held nobody can submit an action for the
+ * world, and no other resolver can get past this point.
+ */
+export async function lockWorldForYear(
+  tx: Transaction,
+  worldId: number,
+  year: number,
+): Promise<YearStanding> {
+  const [world] = await tx
+    .select({
+      id: worlds.id,
+      status: worlds.status,
+      year: worlds.currentYear,
+      era: worlds.era,
+      seed: worlds.seed,
+    })
+    .from(worlds)
+    .where(eq(worlds.id, worldId))
+    .for("update");
+  if (!world || world.status !== "active") return { status: "no_world" };
+  if (world.year > year) return { status: "resolved" };
+  if (world.year < year) return { status: "not_reached", currentYear: world.year };
+
+  const [result] = await tx
+    .select({ id: yearResults.id })
+    .from(yearResults)
+    .where(and(eq(yearResults.worldId, worldId), eq(yearResults.year, year)))
+    .limit(1);
+  if (result) return { status: "resolved" };
+
+  return {
+    status: "open",
+    world: { id: world.id, year: world.year, era: world.era, seed: world.seed },
+  };
+}
+
+/**
+ * Takes the per-world resolver lock for the rest of the transaction. A second
+ * resolver for the same world waits here until the first has committed or
+ * rolled back.
+ */
+export async function takeResolverLock(tx: Transaction, worldId: number): Promise<void> {
+  // Two-key form: a fixed namespace for this purpose, then the world.
+  await tx.execute(sql`select pg_advisory_xact_lock(${RESOLVER_LOCK_NAMESPACE}, ${worldId})`);
+}
+const RESOLVER_LOCK_NAMESPACE = 7001;
+
+/**
+ * Records that a year is being resolved: creates its tick_runs row, or resets
+ * one left by a failed or interrupted run. Never touches a finished row.
+ */
+export async function markTickRunning(
+  tx: Transaction,
+  input: { worldId: number; year: number; now: Date },
+): Promise<void> {
+  await tx
+    .insert(tickRuns)
+    .values({ worldId: input.worldId, year: input.year, status: "running", startedAt: input.now })
+    .onConflictDoUpdate({
+      target: [tickRuns.worldId, tickRuns.year],
+      set: { status: "running", startedAt: input.now, finishedAt: null, error: null, steps: null },
+      setWhere: ne(tickRuns.status, "finished"),
+    });
+}
+
+export async function markTickFinished(
+  tx: Transaction,
+  input: { worldId: number; year: number; now: Date; steps: StepTiming[] },
+): Promise<void> {
+  await tx
+    .update(tickRuns)
+    .set({ status: "finished", finishedAt: input.now, error: null, steps: input.steps })
+    .where(and(eq(tickRuns.worldId, input.worldId), eq(tickRuns.year, input.year)));
+}
+
+/** Records a failed run. Only a row still marked running is changed. */
+export async function markTickFailed(
+  db: Executor,
+  input: { worldId: number; year: number; now: Date; error: string; steps: StepTiming[] },
+): Promise<void> {
+  await db
+    .update(tickRuns)
+    .set({ status: "failed", finishedAt: input.now, error: input.error, steps: input.steps })
+    .where(
+      and(
+        eq(tickRuns.worldId, input.worldId),
+        eq(tickRuns.year, input.year),
+        eq(tickRuns.status, "running"),
+      ),
+    );
+}
+
+export async function findTickRun(db: Executor, worldId: number, year: number) {
+  const [row] = await db
+    .select()
+    .from(tickRuns)
+    .where(and(eq(tickRuns.worldId, worldId), eq(tickRuns.year, year)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Loads a world's state at the start of a year's resolution.
+ *
+ * A living character with no action for the year plays their default action,
+ * and the year counts as a missed turn for them. A character who submitted is
+ * taken exactly as they are.
+ */
+export async function loadYearState(
+  tx: Transaction,
+  world: { id: number; year: number; era: number; seed: number },
+): Promise<YearState> {
+  const characterRows = await tx
+    .select({
+      id: characters.id,
+      lineageId: characters.lineageId,
+      regionId: characters.regionId,
+      bornYear: characters.bornYear,
+      gold: characters.gold,
+      missedTurns: characters.missedTurns,
+      defaultAction: characters.defaultAction,
+      actionType: actions.actionType,
+      dilemmaAnswer: actions.dilemmaAnswer,
+      targetRegionId: actions.targetRegionId,
+      targetProjectId: actions.targetProjectId,
+    })
+    .from(characters)
+    .leftJoin(actions, and(eq(actions.characterId, characters.id), eq(actions.year, world.year)))
+    .where(and(eq(characters.worldId, world.id), isNull(characters.diedYear)))
+    .orderBy(characters.id);
+
+  const regionRows: YearRegion[] = await tx
+    .select({
+      id: regions.id,
+      name: regions.name,
+      terrain: regions.terrain,
+      capacity: regions.capacity,
+      discovered: regions.discovered,
+      foodReserve: regions.foodReserve,
+    })
+    .from(regions)
+    .where(eq(regions.worldId, world.id))
+    .orderBy(regions.id);
+
+  const queue = await tx
+    .select({ lineageId: queueEntries.lineageId })
+    .from(queueEntries)
+    .where(eq(queueEntries.worldId, world.id))
+    .orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+
+  return {
+    world,
+    regions: regionRows,
+    characters: characterRows.map((row): YearCharacter => {
+      const submitted = row.actionType !== null;
+      return {
+        id: row.id,
+        lineageId: row.lineageId,
+        regionId: row.regionId,
+        bornYear: row.bornYear,
+        gold: row.gold,
+        missedTurns: submitted ? row.missedTurns : row.missedTurns + 1,
+        action: row.actionType ?? row.defaultAction,
+        submitted,
+        dilemmaAnswer: row.dilemmaAnswer,
+        targetRegionId: row.targetRegionId,
+        targetProjectId: row.targetProjectId,
+        alive: true,
+        causeOfDeath: null,
+      };
+    }),
+    queue,
+    births: [],
+    summary: {},
+  };
+}
+
+export interface SavedYear {
+  deaths: number;
+  births: number;
+  livingAtStart: number;
+  livingAtEnd: number;
+  summary: Record<string, unknown>;
+}
+
+/**
+ * Saves a resolved year: deaths, gold, missed turns, regions, births, the
+ * year's public result, and the world moving on to the next year. Everything
+ * goes through the caller's transaction, so it is all saved or none of it is.
+ */
+export async function saveYear(
+  tx: Transaction,
+  input: {
+    /** The state as loaded. Only what differs from it is written. */
+    before: YearState;
+    after: YearState;
+    ruleset: ActiveRuleset;
+    /** Played by a newborn when their player submits nothing. */
+    defaultAction: ActionType;
+    /** Extra entries for the year's public result. */
+    extraSummary?: Record<string, unknown>;
+    now: Date;
+  },
+): Promise<SavedYear> {
+  const { before, after } = input;
+  const { id: worldId, year } = before.world;
+  const original = new Map(before.characters.map((character) => [character.id, character]));
+
+  // The stored count, not the loaded one: loading already added this year's miss.
+  const stored = await tx
+    .select({ id: characters.id, missedTurns: characters.missedTurns })
+    .from(characters)
+    .where(and(eq(characters.worldId, worldId), isNull(characters.diedYear)));
+  const storedMissed = new Map(stored.map((row) => [row.id, row.missedTurns]));
+
+  let deaths = 0;
+  const causes: Record<string, number> = {};
+  for (const character of after.characters) {
+    const was = original.get(character.id);
+    if (!was) throw new Error(`Step output contains unknown character ${character.id}`);
+
+    const changes: Partial<typeof characters.$inferInsert> = {};
+    if (character.gold !== was.gold) changes.gold = character.gold;
+    if (character.missedTurns !== storedMissed.get(character.id)) {
+      changes.missedTurns = character.missedTurns;
+    }
+    if (character.regionId !== was.regionId) changes.regionId = character.regionId;
+    if (!character.alive) {
+      deaths++;
+      const cause = character.causeOfDeath ?? "unknown";
+      causes[cause] = (causes[cause] ?? 0) + 1;
+      changes.diedYear = year;
+      changes.causeOfDeath = cause;
+    }
+    if (Object.keys(changes).length > 0) {
+      await tx.update(characters).set(changes).where(eq(characters.id, character.id));
+    }
+  }
+
+  const regionsBefore = new Map(before.regions.map((region) => [region.id, region]));
+  for (const region of after.regions) {
+    const was = regionsBefore.get(region.id);
+    if (!was) throw new Error(`Step output contains unknown region ${region.id}`);
+    if (
+      region.foodReserve !== was.foodReserve ||
+      region.discovered !== was.discovered ||
+      region.capacity !== was.capacity
+    ) {
+      await tx
+        .update(regions)
+        .set({
+          foodReserve: region.foodReserve,
+          discovered: region.discovered,
+          capacity: region.capacity,
+        })
+        .where(eq(regions.id, region.id));
+    }
+  }
+
+  // A newborn's first year is the one about to begin.
+  const births: readonly YearBirth[] = after.births;
+  if (births.length > 0) {
+    await tx.insert(characters).values(
+      births.map((birth) => ({
+        lineageId: birth.lineageId,
+        worldId,
+        regionId: birth.regionId,
+        bornYear: year + 1,
+        defaultAction: input.defaultAction,
+        createdAt: input.now,
+      })),
+    );
+    await tx.delete(queueEntries).where(
+      and(
+        eq(queueEntries.worldId, worldId),
+        inArray(
+          queueEntries.lineageId,
+          births.map((birth) => birth.lineageId),
+        ),
+      ),
+    );
+  }
+
+  const livingAtStart = before.characters.length;
+  const livingAtEnd = livingAtStart - deaths + births.length;
+  const body: Record<string, unknown> = {
+    ...after.summary,
+    ...input.extraSummary,
+    population: { start: livingAtStart, deaths, births: births.length, end: livingAtEnd },
+    deathsByCause: causes,
+  };
+  const summary: Record<string, unknown> = { ...stampYearSummary(body, input.ruleset) };
+
+  await tx.insert(yearResults).values({ worldId, year, summary, resolvedAt: input.now });
+  await tx
+    .update(worlds)
+    .set({ currentYear: year + 1, era: after.world.era })
+    .where(eq(worlds.id, worldId));
+
+  return {
+    deaths,
+    births: births.length,
+    livingAtStart,
+    livingAtEnd,
+    summary,
+  };
+}
+
+/** Adds one entry to a resolved year's public result. */
+export async function setYearSummaryEntry(
+  tx: Transaction,
+  worldId: number,
+  year: number,
+  key: string,
+  value: unknown,
+): Promise<void> {
+  await tx
+    .update(yearResults)
+    .set({
+      summary: sql`${yearResults.summary} || ${JSON.stringify({ [key]: value })}::jsonb`,
+    })
+    .where(and(eq(yearResults.worldId, worldId), eq(yearResults.year, year)));
+}
+
+/**
+ * Announces a resolved year. Sent inside the resolving transaction: Postgres
+ * delivers a notification only when its transaction commits, so nobody is told
+ * about a year that might still roll back.
+ */
+export async function announceYearResolved(
+  tx: Transaction,
+  event: YearResolvedEvent,
+): Promise<void> {
+  await tx.execute(sql`select pg_notify(${YEAR_RESOLVED_CHANNEL}, ${JSON.stringify(event)})`);
+}
+
+/** Runs `work` in one transaction. For the resolver, which lives outside this package. */
+export function inTransaction<T>(db: Database, work: (tx: Transaction) => Promise<T>): Promise<T> {
+  return db.transaction(work);
+}

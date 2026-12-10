@@ -32,6 +32,12 @@ export function createDb(databaseUrl: string, options: DbOptions = {}) {
 /** The typed query layer returned by createDb. */
 export type Database = ReturnType<typeof createDb>["db"];
 
+/** An open transaction on the typed query layer. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** Anything a query can run on: the pool, or an open transaction. */
+export type Executor = Database | Transaction;
+
 /** True when the database answers a trivial query. Never throws. */
 export async function checkConnection(sql: Sql): Promise<boolean> {
   try {

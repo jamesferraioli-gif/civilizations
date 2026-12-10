@@ -103,6 +103,12 @@ birth rate need to be decided before the births part is built, and added here wh
 | `homelandTerrain`  | `river_valley` | terrain    | Placeholder | Terrain of the region a world starts with. |
 | `homelandCapacity` | 150            | characters | Placeholder | How many characters the homeland holds.    |
 
+### gold
+
+| Parameter     | Default | Unit | Source | Meaning                                                   |
+| ------------- | ------- | ---- | ------ | --------------------------------------------------------- |
+| `survivorPay` | 1       | gold | Design | Gold paid to each character still alive when a year ends. |
+
 ### lineage
 
 | Parameter      | Default                                  | Unit | Source      | Meaning                                                                               |

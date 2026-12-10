@@ -2,13 +2,22 @@
  * The daily deadline. This is the only place it is defined.
  *
  * Every app reads the deadline from here and nothing computes it from local time.
- * The production cron schedule in render.yaml must equal RESOLVE_CRON_UTC; a test checks it.
+ * The production worker's cron schedule in render.yaml must fire at this minute; a test checks it.
  */
 export const RESOLVE_HOUR_UTC = 0;
 export const RESOLVE_MINUTE_UTC = 0;
 
 /** Cron expression for the deadline, in UTC. */
 export const RESOLVE_CRON_UTC = `${RESOLVE_MINUTE_UTC} ${RESOLVE_HOUR_UTC} * * *`;
+
+/**
+ * How often the production host invokes the worker, in UTC. Most invocations do
+ * nothing: the worker resolves a year only once its deadline has passed. Firing
+ * every few minutes, not once a day, is what lets a worker that was down at the
+ * deadline catch up as soon as it is back.
+ */
+export const WORKER_CRON_INTERVAL_MINUTES = 5;
+export const WORKER_CRON_UTC = `*/${WORKER_CRON_INTERVAL_MINUTES} * * * *`;
 
 /** The next deadline strictly after `now`. */
 export function nextDeadline(now: Date): Date {
@@ -27,9 +36,4 @@ export function nextDeadline(now: Date): Date {
     deadline.setUTCDate(deadline.getUTCDate() + 1);
   }
   return deadline;
-}
-
-/** True during the one UTC minute in which the daily deadline falls. */
-export function isDeadlineMinute(now: Date): boolean {
-  return now.getUTCHours() === RESOLVE_HOUR_UTC && now.getUTCMinutes() === RESOLVE_MINUTE_UTC;
 }

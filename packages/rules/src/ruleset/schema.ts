@@ -117,6 +117,11 @@ export const rulesetSchema = z.strictObject({
     homelandCapacity: wholePositive,
   }),
 
+  gold: z.strictObject({
+    /** Gold paid to each character still alive when a year ends. */
+    survivorPay: z.number().int().min(0),
+  }),
+
   lineage: z.strictObject({
     /**
      * Names no lineage may take. A name is refused when the whole name, or any

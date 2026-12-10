@@ -10,7 +10,13 @@ import { loadWebEnv } from "@civ/config";
 export const dynamic = "force-dynamic";
 
 const REQUEST_HEADERS = ["cookie", "content-type", "accept", "x-forwarded-for"];
-const RESPONSE_HEADERS = ["content-type", "location", "retry-after", "cache-control"];
+const RESPONSE_HEADERS = [
+  "content-type",
+  "location",
+  "retry-after",
+  "cache-control",
+  "x-accel-buffering",
+];
 
 async function forward(request: Request): Promise<Response> {
   const { apiUrl } = loadWebEnv();
@@ -23,6 +29,9 @@ async function forward(request: Request): Promise<Response> {
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  // An event stream stays open for as long as the browser listens, and closes
+  // with it. Every other request gets a time limit.
+  const isStream = request.headers.get("accept")?.includes("text/event-stream") ?? false;
   let upstream: Response;
   try {
     upstream = await fetch(`${apiUrl}${incoming.pathname}${incoming.search}`, {
@@ -32,7 +41,7 @@ async function forward(request: Request): Promise<Response> {
       // Redirects and cookies are for the browser, not for this server.
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: isStream ? request.signal : AbortSignal.timeout(15_000),
     });
   } catch {
     return Response.json(

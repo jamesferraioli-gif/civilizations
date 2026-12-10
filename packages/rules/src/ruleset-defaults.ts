@@ -64,6 +64,10 @@ export const RULESET_DEFAULTS = {
     homelandCapacity: 150, // placeholder
   },
 
+  gold: {
+    survivorPay: 1,
+  },
+
   lineage: {
     // Names that would pass for the game itself or its staff. Add to this list
     // by publishing a new ruleset version.

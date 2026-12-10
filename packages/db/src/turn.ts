@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, ne } from "drizzle-orm";
-import type { Database } from "./client";
+import type { Database, Executor } from "./client";
 import {
   type ActionType,
   type DilemmaAnswer,
@@ -19,9 +19,6 @@ import {
  * An action is private. Nothing here reads another character's action, and
  * nothing counts actions across characters.
  */
-
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type Executor = Database | Transaction;
 
 export interface StoredAction {
   actionType: ActionType;

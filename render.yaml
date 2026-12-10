@@ -78,9 +78,10 @@ projects:
                   type: web
                   property: hostport
 
-          # Staging fires every minute and the worker decides which minutes count:
-          # only 00:00 UTC by default, or every N minutes when
-          # STAGING_YEAR_INTERVAL_MINUTES=N is set on this service in the dashboard.
+          # Staging fires every minute and the worker decides which invocations count:
+          # a year is resolved once its deadline has passed. The deadline is 00:00 UTC
+          # by default, or every N minutes when STAGING_YEAR_INTERVAL_MINUTES=N is set
+          # on this service and on civ-staging-api in the dashboard.
           - type: cron
             name: civ-staging-worker
             runtime: node
@@ -158,15 +159,16 @@ projects:
       #             type: web
       #             property: hostport
       #
-      #     # The daily deadline: 00:00 UTC. Render cron schedules are always UTC.
-      #     # Must equal RESOLVE_CRON_UTC in packages/config/src/deadline.ts (a test checks it).
+      #     # Invoked every five minutes; the worker resolves a year only once the
+      #     # 00:00 UTC deadline has passed, so a missed midnight is caught up.
+      #     # Must equal WORKER_CRON_UTC in packages/config/src/deadline.ts (a test checks it).
       #     - type: cron
       #       name: civ-production-worker
       #       runtime: node
       #       region: virginia
       #       branch: main
       #       autoDeployTrigger: checksPass
-      #       schedule: "0 0 * * *"
+      #       schedule: "*/5 * * * *"
       #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/worker build
       #       startCommand: node apps/worker/dist/run.js
       #       envVars:
