@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { type YearReview, causeLabel, deathsByCauseText, plural } from "../../lib/world";
+import {
+  type YearReview,
+  cataclysmText,
+  causeLabel,
+  deathsByCauseText,
+  foodText,
+  plural,
+} from "../../lib/world";
 
 /** One resolved year: what it was for this player, then the world's totals. */
 export function ReviewView({ review }: { review: YearReview }) {
@@ -102,9 +109,18 @@ export function ReviewView({ review }: { review: YearReview }) {
             </div>
           ))}
         </dl>
+        {year.cataclysm && (
+          <p className="mt-3 text-sm font-medium text-amber-200">{cataclysmText(year.cataclysm)}</p>
+        )}
         <p className="mt-3 text-sm text-stone-400">
           {year.deaths > 0 ? `Deaths: ${deathsByCauseText(year.deaths_by_cause)}.` : "Nobody died."}
         </p>
+        {year.food && (
+          <p className="mt-1 text-sm text-stone-400">
+            Food: {foodText(year.food.produced)} gathered, {foodText(year.food.needed)} needed
+            {year.food.shortfall > 0 ? `, ${foodText(year.food.shortfall)} short.` : "."}
+          </p>
+        )}
       </section>
 
       <nav aria-label="Other years" className="flex items-center justify-between gap-4 text-sm">

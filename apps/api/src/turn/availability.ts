@@ -34,7 +34,7 @@ const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
   },
   rest: {
     effect: "Recover. You produce very little this year.",
-    risk_note: "Lowers your own risk this year.",
+    risk_note: "Lowers your own risk this year. Earns no gold.",
   },
   learn: {
     effect: "Spend the year learning a skill.",

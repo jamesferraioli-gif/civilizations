@@ -51,18 +51,19 @@ no number and one was chosen only so the game can run; these need a decision or 
 
 ### cataclysm
 
-| Parameter                  | Default | Unit   | Source | Meaning                                          |
-| -------------------------- | ------- | ------ | ------ | ------------------------------------------------ |
-| `dailyChance`              | 0.008   | chance | Design | Chance per day that a cataclysm strikes.         |
-| `lockoutDays`              | 30      | days   | Design | Days after a cataclysm when no other can strike. |
-| `tiers.minor.share`        | 0.7     | share  | Design | Share of cataclysms that are minor.              |
-| `tiers.minor.tollMin`      | 0.05    | toll   | Design |                                                  |
-| `tiers.minor.tollMax`      | 0.1     | toll   | Design |                                                  |
-| `tiers.major.share`        | 0.25    | share  | Design | Share of cataclysms that are major.              |
-| `tiers.major.tollMin`      | 0.15    | toll   | Design |                                                  |
-| `tiers.major.tollMax`      | 0.3     | toll   | Design |                                                  |
-| `tiers.extinction.tollMin` | 0.4     | toll   | Design |                                                  |
-| `tiers.extinction.tollMax` | 0.7     | toll   | Design |                                                  |
+| Parameter                  | Default | Unit   | Source      | Meaning                                                                                                     |
+| -------------------------- | ------- | ------ | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `dailyChance`              | 0.008   | chance | Design      | Chance per day that a cataclysm strikes.                                                                    |
+| `lockoutDays`              | 30      | days   | Design      | Days after a cataclysm when no other can strike.                                                            |
+| `indiscriminateShare`      | 0.5     | share  | Placeholder | How far a cataclysm ignores personal risk: 0 weighs it as attrition does, 1 gives everyone the same chance. |
+| `tiers.minor.share`        | 0.7     | share  | Design      | Share of cataclysms that are minor.                                                                         |
+| `tiers.minor.tollMin`      | 0.05    | toll   | Design      |                                                                                                             |
+| `tiers.minor.tollMax`      | 0.1     | toll   | Design      |                                                                                                             |
+| `tiers.major.share`        | 0.25    | share  | Design      | Share of cataclysms that are major.                                                                         |
+| `tiers.major.tollMin`      | 0.15    | toll   | Design      |                                                                                                             |
+| `tiers.major.tollMax`      | 0.3     | toll   | Design      |                                                                                                             |
+| `tiers.extinction.tollMin` | 0.4     | toll   | Design      |                                                                                                             |
+| `tiers.extinction.tollMax` | 0.7     | toll   | Design      |                                                                                                             |
 
 Extinction-level events have no share of their own: they take whatever minor and major leave,
 which is 0.05 with the defaults. The two shares together cannot exceed 1.
@@ -112,9 +113,21 @@ a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, o
 
 ### gold
 
-| Parameter     | Default | Unit | Source | Meaning                                                   |
-| ------------- | ------- | ---- | ------ | --------------------------------------------------------- |
-| `survivorPay` | 1       | gold | Design | Gold paid to each character still alive when a year ends. |
+| Parameter     | Default | Unit | Source | Meaning                                                                         |
+| ------------- | ------- | ---- | ------ | ------------------------------------------------------------------------------- |
+| `survivorPay` | 1       | gold | Design | Gold paid to each eligible character still alive when a year ends.              |
+| `paidFromEra` | 2       | era  | Design | The first era in which surviving pays gold. In the Stone Age nobody earns gold. |
+
+A character is paid when alive at the end of the year, the era has reached `paidFromEra`,
+and they did not spend the year resting.
+
+### stability
+
+| Parameter          | Default | Unit   | Source      | Meaning                                                                     |
+| ------------------ | ------- | ------ | ----------- | --------------------------------------------------------------------------- |
+| `max`              | 100     | points | Placeholder | The highest stability can be, and where a new world starts.                 |
+| `recoveryPerYear`  | 5       | points | Placeholder | Regained in a year with enough food.                                        |
+| `shortfallPenalty` | 40      | points | Placeholder | Lost in a year with none of the food needed. A part shortfall loses a part. |
 
 ### lineage
 

@@ -61,6 +61,12 @@ export interface YearState {
     era: number;
     /** Root of every random roll in this world. */
     seed: number;
+    /** Knowledge gathered so far, toward the next era. */
+    knowledge: number;
+    /** How well the civilization is holding together, from 0 to the ruleset's maximum. */
+    stability: number;
+    /** The year the last cataclysm struck, or null if none has. */
+    lastCataclysmYear: number | null;
   };
   regions: readonly YearRegion[];
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */

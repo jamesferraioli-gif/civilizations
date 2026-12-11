@@ -14,6 +14,7 @@ import {
   bigint,
   boolean,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -107,6 +108,12 @@ export const worlds = pgTable(
     seed: bigint("seed", { mode: "number" }).notNull(),
     currentYear: integer("current_year").notNull().default(1),
     era: integer("era").notNull().default(1),
+    // Knowledge gathered so far, toward the next era.
+    knowledge: integer("knowledge").notNull().default(0),
+    // How well the civilization is holding together: 0 to the ruleset's maximum.
+    stability: doublePrecision("stability").notNull().default(100),
+    // The year the last cataclysm struck. None can strike for a while after it.
+    lastCataclysmYear: integer("last_cataclysm_year"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.
@@ -122,6 +129,8 @@ export const worlds = pgTable(
     check("worlds_number_positive", sql`${t.number} >= 1`),
     check("worlds_current_year_positive", sql`${t.currentYear} >= 1`),
     check("worlds_era_positive", sql`${t.era} >= 1`),
+    check("worlds_knowledge_not_negative", sql`${t.knowledge} >= 0`),
+    check("worlds_stability_not_negative", sql`${t.stability} >= 0`),
     check("worlds_ended_has_end_time", sql`(${t.status} = 'ended') = (${t.endedAt} is not null)`),
   ],
 );
@@ -138,7 +147,7 @@ export const regions = pgTable(
     terrain: text("terrain").notNull(),
     capacity: integer("capacity").notNull(),
     discovered: boolean("discovered").notNull().default(false),
-    foodReserve: integer("food_reserve").notNull().default(0),
+    foodReserve: doublePrecision("food_reserve").notNull().default(0),
   },
   (t) => [
     unique("regions_world_id_name_key").on(t.worldId, t.name),

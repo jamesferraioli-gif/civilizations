@@ -1,4 +1,12 @@
-import { type YearStepRegistry, births, createStepRegistry, registerStep } from "@civ/rules";
+import {
+  type YearStepRegistry,
+  births,
+  cataclysm,
+  createStepRegistry,
+  neglectSickness,
+  registerStep,
+  tally,
+} from "@civ/rules";
 
 /**
  * The step handlers the deployed worker runs.
@@ -14,6 +22,9 @@ import { type YearStepRegistry, births, createStepRegistry, registerStep } from 
  */
 export function buildRegistry(): YearStepRegistry {
   const registry = createStepRegistry();
+  registerStep(registry, "tally", tally);
   registerStep(registry, "births", births);
+  registerStep(registry, "attrition", neglectSickness);
+  registerStep(registry, "cataclysmAndWindfall", cataclysm);
   return registry;
 }

@@ -5,20 +5,36 @@ import {
   type YearCharacter,
   type YearState,
   births,
+  cataclysm,
   createStepRegistry,
   killCharacters,
   livingCharacters,
+  neglectSickness,
   populationCap,
   registerStep,
   runYearSteps,
+  tally,
 } from "./index";
+
+/** The starting ruleset with no cataclysms, for tests that need a year to go exactly as planned. */
+const QUIET: Ruleset = {
+  ...RULESET_DEFAULTS,
+  cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+};
+
+/** The starting ruleset, with gold paid from the first era and no cataclysms, for the gold test. */
+const PAYING: Ruleset = {
+  ...RULESET_DEFAULTS,
+  gold: { survivorPay: 1, paidFromEra: 1 },
+  cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+};
 
 /**
  * A whole world played forward in memory, the way the worker plays it, to prove
  * that resolution is deterministic and stays inside the founder's numbers.
  *
- * The mortality handler here is a stand-in: the real rules for who dies arrive
- * with their own parts and register in the same place.
+ * The tally, births, neglect sickness and cataclysms are the real rules. Attrition
+ * is not built yet, so a stand-in takes a fixed share each year in its place.
  */
 
 interface World {
@@ -30,7 +46,15 @@ interface World {
 function newWorld(seed: number, queued: number): World {
   return {
     state: {
-      world: { id: 1, year: 1, era: 1, seed },
+      world: {
+        id: 1,
+        year: 1,
+        era: 1,
+        seed,
+        knowledge: 0,
+        stability: 100,
+        lastCataclysmYear: null,
+      },
       regions: [
         {
           id: 1,
@@ -51,20 +75,24 @@ function newWorld(seed: number, queued: number): World {
   };
 }
 
+/** The registry the deployed worker runs, plus a stand-in for the attrition rules still to come. */
 function registry(mortality: number) {
   const steps = createStepRegistry();
+  registerStep(steps, "tally", tally);
   registerStep(steps, "births", births);
+  registerStep(steps, "attrition", neglectSickness);
   registerStep(steps, "attrition", {
-    name: "sickness",
+    name: "standInAttrition",
     run: (state, { rng }) =>
       killCharacters(
         state,
         livingCharacters(state)
           .filter(() => rng.chance(mortality))
           .map((character) => character.id),
-        "sickness",
+        "famine",
       ),
   });
+  registerStep(steps, "cataclysmAndWindfall", cataclysm);
   return steps;
 }
 
@@ -191,21 +219,55 @@ describe("a world played forward", () => {
     expect(living.length + queued.length).toBe(300);
   });
 
-  it("pays each survivor one gold a year, and a new life starts with none", () => {
-    const world = play(13, 40, { mortality: 0 });
+  it("pays each survivor one gold a year once gold begins, and a new life starts with none", () => {
+    const world = play(13, 40, { mortality: 0, ruleset: PAYING });
     for (const character of world.state.characters) {
       // Born in year N, first paid in year N+1, last paid in year 40.
       expect(character.gold).toBe(40 - character.bornYear);
     }
-    const mortal = play(13, 80, { mortality: 0.08, queued: 60 });
+    const mortal = play(13, 80, { mortality: 0.08, queued: 60, ruleset: PAYING });
     const reborn = mortal.state.characters.filter((character) => character.bornYear > 1);
     expect(reborn.length).toBeGreaterThan(0);
     for (const character of reborn) expect(character.gold).toBe(80 - character.bornYear);
+
+    // With the design's own numbers nobody earns gold in the Stone Age.
+    const stoneAge = play(13, 40, { mortality: 0 });
+    expect(stoneAge.state.characters.every((character) => character.gold === 0)).toBe(true);
+  });
+
+  it("is struck by cataclysms about as often as the design says, never inside the lockout", () => {
+    // 3,000 years: about 0.8% a year, less the years locked out after each one.
+    let world = newWorld(99, 3000);
+    const struck: number[] = [];
+    for (let year = 1; year <= 3000; year++) {
+      const before = world.state.world.lastCataclysmYear;
+      world = advance(world, RULESET_DEFAULTS, 0);
+      if (world.state.world.lastCataclysmYear !== before) struck.push(year);
+    }
+    expect(struck.length).toBeGreaterThan(8);
+    expect(struck.length).toBeLessThan(36);
+    for (let index = 1; index < struck.length; index++) {
+      expect(struck[index]! - struck[index - 1]!).toBeGreaterThan(30);
+    }
+  });
+
+  it("keeps food, knowledge and stability within bounds for a whole run", () => {
+    let world = newWorld(21, 500);
+    for (let year = 1; year <= 400; year++) {
+      world = advance(world, RULESET_DEFAULTS, 0.02);
+      expect(world.state.world.stability).toBeGreaterThanOrEqual(0);
+      expect(world.state.world.stability).toBeLessThanOrEqual(100);
+      expect(world.state.world.knowledge).toBeGreaterThanOrEqual(0);
+      for (const region of world.state.regions)
+        expect(region.foodReserve).toBeGreaterThanOrEqual(0);
+    }
+    // Everyone here works, so food piles up.
+    expect(world.state.regions[0]!.foodReserve).toBeGreaterThan(0);
   });
 
   it("recovers slowly from near extinction: one birth a year below twenty living", () => {
     // A plague takes all but three in year 30.
-    let world = play(3, 29, { mortality: 0 });
+    let world = play(3, 29, { mortality: 0, ruleset: QUIET });
     const steps = registry(0);
     registerStep(steps, "cataclysmAndWindfall", {
       name: "plague",
@@ -218,7 +280,7 @@ describe("a world played forward", () => {
           "plague",
         ),
     });
-    const after = runYearSteps(world.state, steps, RULESET_DEFAULTS);
+    const after = runYearSteps(world.state, steps, QUIET);
     expect(livingCharacters(after)).toHaveLength(3);
 
     world = {
@@ -230,7 +292,7 @@ describe("a world played forward", () => {
         queue: Array.from({ length: 200 }, (_, index) => ({ lineageId: 5000 + index })),
       },
     };
-    for (let year = 0; year < 10; year++) world = advance(world, RULESET_DEFAULTS, 0);
+    for (let year = 0; year < 10; year++) world = advance(world, QUIET, 0);
     expect(world.history.slice(-10).map((year) => year.births)).toEqual(Array(10).fill(1));
     expect(world.history.at(-1)!.living).toBe(13);
   });
@@ -243,7 +305,7 @@ describe("a world played forward", () => {
       windfall: { dailyChance: 0.015 },
       attrition: { luckMin: 0.6, luckMax: 1.4, stackingCap: 0.75 },
       births: { yearlyRate: 0.05, childhoodYears: 3, minBirths: 1 },
-      gold: { survivorPay: 1 },
+      gold: { survivorPay: 1, paidFromEra: 2 },
     });
   });
 });

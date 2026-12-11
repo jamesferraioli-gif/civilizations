@@ -33,7 +33,11 @@ export function installEvents(app: FastifyInstance, deps: EventsDeps): void {
     stop = await deps.source.subscribe((event) => {
       const chunk =
         `event: year-resolved\n` +
-        `data: ${JSON.stringify({ year: event.year, next_year: event.nextYear })}\n\n`;
+        `data: ${JSON.stringify({
+          year: event.year,
+          next_year: event.nextYear,
+          ...(event.worldEnded ? { world_ended: true } : {}),
+        })}\n\n`;
       for (const send of clients) send(chunk);
     });
   });

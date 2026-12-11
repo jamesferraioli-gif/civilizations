@@ -29,10 +29,19 @@ Every test below runs in CI on every push. Run them all with `pnpm test`.
 | One life per lineage: nobody is both living and queued, and no lineage is lost | same                                    |
 | Step order, idempotence, rollback, the double-worker lock, catch-up            | `apps/worker/src/resolve-year.test.ts`  |
 
+## Added with the tally, survival, sickness, cataclysm and extinction parts
+
+| What                                                                              | Where                                                  |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Food produced, needed, short and stored; knowledge; stability                     | `packages/rules/src/tally.test.ts`                     |
+| A toll becomes personal chances that add up to it; rest halves, each miss doubles | `packages/rules/src/survival.test.ts`                  |
+| Sickness: 1% on the first miss, 64% on the seventh, never above 90%               | same                                                   |
+| Cataclysms: 0.8% a year, 70/25/5 tiers, toll ranges, 30-year lockout              | same                                                   |
+| The simulation and the database replay now run the real rules                     | `simulation.test.ts`, `apps/worker/src/replay.test.ts` |
+| A world that dies out ends and the next begins                                    | `apps/worker/src/world-rules.test.ts`                  |
+
 ## What it cannot cover yet
 
-The rules for who dies (survival, sickness, attrition, cataclysm) and for food are not
-built. Their numbers are checked in the ruleset, but nothing applies them, so no test can
-show the tick obeying them. The simulation uses a stand-in mortality rule, registered the
-way the real ones will be. When those parts are built, their handlers drop into the same
-simulation and replay tests.
+Attrition (famine, density, low stability, era transitions) is not built, so nothing in a
+test shows the tick obeying its numbers. The simulation uses a stand-in for it, registered
+the way the real rule will be.

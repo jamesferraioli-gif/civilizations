@@ -1,6 +1,6 @@
-import { publishRuleset } from "@civ/db";
+import { clearRulesetCache, publishRuleset } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
-import { RULESET_DEFAULTS, killCharacters, livingCharacters, registerStep } from "@civ/rules";
+import { RULESET_DEFAULTS } from "@civ/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildRegistry } from "./registry";
 import { resolveYear } from "./resolve-year";
@@ -23,27 +23,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("replaying a world", () => {
     await database.destroy();
   });
 
-  /** The deployed registry, plus a stand-in for the mortality rules still to come. */
-  function registry() {
-    const steps = buildRegistry();
-    registerStep(steps, "attrition", {
-      name: "sickness",
-      run: (state, { rng }) =>
-        killCharacters(
-          state,
-          livingCharacters(state)
-            // A missed turn doubles the risk, as the design says.
-            .filter((character) => rng.chance(Math.min(0.9, 0.06 * 2 ** character.missedTurns)))
-            .map((character) => character.id),
-          "sickness",
-        ),
-    });
-    return steps;
-  }
-
   /** Builds a world of 30 queued lineages and plays `years` years. Half the players never act. */
   async function play(seed: number, years: number) {
     await database.truncateAll();
+    clearRulesetCache();
     await publishRuleset(database.db, RULESET_DEFAULTS, { notes: "test" });
     const [world] = await database.sql`
       insert into worlds (number, seed, current_year, started_at)
@@ -66,7 +49,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("replaying a world", () => {
       from new_lineages
     `;
 
-    const steps = registry();
+    // Exactly what the deployed worker runs: tally, births, sickness, cataclysm, gold.
+    const steps = buildRegistry();
     for (let year = 1; year <= years; year++) {
       // Players with an even lineage id submit every year. The rest never do.
       await database.sql`

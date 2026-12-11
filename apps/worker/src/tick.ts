@@ -79,6 +79,9 @@ export async function tick(deps: TickDeps): Promise<number> {
       reason: decision.reason,
       status: result.status,
       ...(result.status === "failed" ? { error: result.error.split("\n")[0] } : {}),
+      ...(result.status === "resolved" && result.newWorldNumber !== null
+        ? { worldEnded: true, newWorld: result.newWorldNumber }
+        : {}),
       ...(result.status === "not_resolvable" ? { detail: result.reason } : {}),
     });
     if (result.status === "failed" || result.status === "not_resolvable") failed = true;

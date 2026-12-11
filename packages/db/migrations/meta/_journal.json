@@ -36,6 +36,13 @@
       "when": 1796863413947,
       "tag": "0004_births-and-home",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796989391984,
+      "tag": "0005_tally-cataclysm-extinction",
+      "breakpoints": true
     }
   ]
 }

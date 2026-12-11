@@ -32,6 +32,7 @@ export const RULESET_DEFAULTS = {
   cataclysm: {
     dailyChance: 0.008,
     lockoutDays: 30,
+    indiscriminateShare: 0.5, // placeholder
     tiers: {
       minor: { share: 0.7, tollMin: 0.05, tollMax: 0.1 },
       major: { share: 0.25, tollMin: 0.15, tollMax: 0.3 },
@@ -69,6 +70,13 @@ export const RULESET_DEFAULTS = {
 
   gold: {
     survivorPay: 1,
+    paidFromEra: 2,
+  },
+
+  stability: {
+    max: 100, // placeholder
+    recoveryPerYear: 5, // placeholder
+    shortfallPenalty: 40, // placeholder
   },
 
   lineage: {
