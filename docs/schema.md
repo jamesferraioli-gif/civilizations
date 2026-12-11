@@ -161,17 +161,20 @@ Public: `name` and the record. Private: `user_id`.
 
 One run of the game, from the Stone Age until its population reaches zero.
 
-| Column         | Type        | Notes                                                   |
-| -------------- | ----------- | ------------------------------------------------------- |
-| `id`           | bigint      | Primary key.                                            |
-| `number`       | integer     | Unique. World 1, world 2, and so on.                    |
-| `status`       | text        | `active` or `ended`.                                    |
-| `seed`         | bigint      | Root of every random roll, so any year can be replayed. |
-| `current_year` | integer     | Starts at 1.                                            |
-| `era`          | integer     | Starts at 1, the Stone Age.                             |
-| `started_at`   | timestamptz |                                                         |
-| `ended_at`     | timestamptz | Set exactly when `status` is `ended`.                   |
-| `final_record` | jsonb       | Written once when the world ends.                       |
+| Column                | Type             | Notes                                                                      |
+| --------------------- | ---------------- | -------------------------------------------------------------------------- |
+| `id`                  | bigint           | Primary key.                                                               |
+| `number`              | integer          | Unique. World 1, world 2, and so on.                                       |
+| `status`              | text             | `active` or `ended`.                                                       |
+| `seed`                | bigint           | Root of every random roll, so any year can be replayed.                    |
+| `current_year`        | integer          | Starts at 1.                                                               |
+| `era`                 | integer          | Starts at 1, the Stone Age.                                                |
+| `knowledge`           | integer          | Knowledge gathered so far, toward the next era.                            |
+| `stability`           | double precision | How well the civilization is holding together: 0 to the ruleset's maximum. |
+| `last_cataclysm_year` | integer          | The year the last cataclysm struck. Null if none has.                      |
+| `started_at`          | timestamptz      |                                                                            |
+| `ended_at`            | timestamptz      | Set exactly when `status` is `ended`.                                      |
+| `final_record`        | jsonb            | Written once when the world ends.                                          |
 
 Constraints: only one world can be `active` at a time, since there is one shared civilization.
 
@@ -181,15 +184,15 @@ Public: everything except `seed`, which stays private while the world is active.
 
 A place on the map. A world begins with one, the homeland.
 
-| Column         | Type    | Notes                                          |
-| -------------- | ------- | ---------------------------------------------- |
-| `id`           | bigint  | Primary key.                                   |
-| `world_id`     | bigint  |                                                |
-| `name`         | text    | Unique within its world.                       |
-| `terrain`      | text    | For example `river_valley`. Free text for now. |
-| `capacity`     | integer | How many characters the region can hold.       |
-| `discovered`   | boolean | Default false. The homeland starts discovered. |
-| `food_reserve` | integer | Default 0.                                     |
+| Column         | Type             | Notes                                                  |
+| -------------- | ---------------- | ------------------------------------------------------ |
+| `id`           | bigint           | Primary key.                                           |
+| `world_id`     | bigint           |                                                        |
+| `name`         | text             | Unique within its world.                               |
+| `terrain`      | text             | For example `river_valley`. Free text for now.         |
+| `capacity`     | integer          | How many characters the region can hold.               |
+| `discovered`   | boolean          | Default false. The homeland starts discovered.         |
+| `food_reserve` | double precision | Food in store after the year's eating. Never negative. |
 
 Public: every column.
 

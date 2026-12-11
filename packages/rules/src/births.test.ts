@@ -35,7 +35,15 @@ const people = (count: number): YearCharacter[] =>
   }));
 
 const state = (living: number, queued: number): YearState => ({
-  world: { id: 1, year: 5, era: 1, seed: 99 },
+  world: {
+    id: 1,
+    year: 5,
+    era: 1,
+    seed: 99,
+    knowledge: 0,
+    stability: 100,
+    lastCataclysmYear: null,
+  },
   regions: [
     {
       id: 1,

@@ -164,6 +164,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         resolving: false,
         population: { living: 40, cap: 1000 },
         queue: { length: 1 },
+        food: { reserve: 0 },
+        knowledge: 0,
+        stability: { value: 100, max: 100 },
+        previous_world: null,
         // Only discovered regions.
         regions: [
           {
@@ -182,6 +186,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           deaths: 3,
           population_end: 10,
           deaths_by_cause: { famine: 2, sickness: 1 },
+          food: null,
+          cataclysm: null,
         },
         history: [
           { year: YEAR - 2, population_end: 11, births: 1, deaths: 0 },
@@ -208,6 +214,46 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
       for (const leak of ["explore", "action", "Ash", "ash@example.com", "lineage", "gold"]) {
         expect(body).not.toContain(leak);
       }
+    });
+
+    it("shows food in store, knowledge, stability, last year's food and any cataclysm", async () => {
+      await database.sql`update worlds set knowledge = 7, stability = 42.5`;
+      await database.sql`update regions set food_reserve = 12.25 where discovered`;
+      await database.sql`update regions set food_reserve = 99 where not discovered`;
+      await database.sql`
+        update year_results set summary = summary || ${JSON.stringify({
+          tally: { food: { produced: 30, needed: 26, shortfall: 0, reserve: 12.25 } },
+          cataclysm: { type: "great_flood", name: "Great flood", tier: "major", toll: 0.2 },
+        })}::jsonb
+        where year = ${YEAR - 1}
+      `;
+      const body = (await get("/api/world/dashboard")).json();
+      expect(body.food).toEqual({ reserve: 12.25 });
+      expect(body.knowledge).toBe(7);
+      expect(body.stability).toEqual({ value: 42.5, max: 100 });
+      expect(body.last_year.food).toEqual({ produced: 30, needed: 26, shortfall: 0 });
+      expect(body.last_year.cataclysm).toEqual({
+        type: "great_flood",
+        name: "Great flood",
+        tier: "major",
+      });
+    });
+
+    it("remembers the world before this one", async () => {
+      await database.sql`
+        insert into worlds (number, seed, status, current_year, ended_at, final_record)
+        values (2, 5, 'ended', 61, now(), ${JSON.stringify({
+          yearsLasted: 61,
+          furthestEra: 1,
+          cause: "meteor_impact",
+        })}::jsonb)
+      `;
+      expect((await get("/api/world/dashboard")).json().previous_world).toEqual({
+        number: 2,
+        years_lasted: 61,
+        furthest_era: 1,
+        cause: "meteor_impact",
+      });
     });
 
     it("does not count the dead as living", async () => {
@@ -375,6 +421,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           deaths: 3,
           population_end: 10,
           deaths_by_cause: { famine: 2, sickness: 1 },
+          food: null,
+          cataclysm: null,
         },
         previous_year: YEAR - 2,
         next_year: null,
@@ -390,6 +438,19 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         submitted: false,
         missed_turn: true,
         gold_earned: 1,
+      });
+    });
+
+    it("shows no gold for a year spent resting", async () => {
+      const ash = await user("Ash");
+      const characterId = await alive(ash, 3);
+      await database.sql`
+        insert into actions (character_id, year, action_type) values (${characterId}, ${YEAR - 1}, 'rest')
+      `;
+      expect((await get("/api/me/review", ash)).json().you).toMatchObject({
+        outcome: "lived",
+        action: { action_type: "rest", label: "Rest" },
+        gold_earned: 0,
       });
     });
 

@@ -27,6 +27,8 @@ interface ActiveWorldRow {
   number: number;
   year: number;
   era: number;
+  knowledge: number;
+  stability: number;
   startedAt: Date;
 }
 
@@ -37,6 +39,8 @@ async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
       number: worlds.number,
       year: worlds.currentYear,
       era: worlds.era,
+      knowledge: worlds.knowledge,
+      stability: worlds.stability,
       startedAt: worlds.startedAt,
     })
     .from(worlds)
@@ -97,6 +101,10 @@ export interface YearTotals {
   deathsByCause: Record<string, number>;
   /** Gold paid to each survivor that year. */
   goldPerSurvivor: number;
+  /** Food for the year, or null for a year resolved before food was tallied. */
+  food: { produced: number; needed: number; shortfall: number } | null;
+  /** The cataclysm that struck that year, if one did. */
+  cataclysm: { type: string; name: string; tier: string } | null;
 }
 
 function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): YearTotals {
@@ -104,7 +112,11 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
     population?: { start?: number; births?: number; deaths?: number; end?: number };
     deathsByCause?: Record<string, number>;
     gold?: { perCharacter?: number };
+    tally?: { food?: { produced?: number; needed?: number; shortfall?: number } };
+    cataclysm?: { type?: string; name?: string; tier?: string };
   };
+  const food = summary.tally?.food;
+  const struck = summary.cataclysm;
   return {
     year: row.year,
     resolvedAt: row.resolvedAt,
@@ -114,11 +126,23 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
     populationEnd: summary.population?.end ?? 0,
     deathsByCause: summary.deathsByCause ?? {},
     goldPerSurvivor: summary.gold?.perCharacter ?? 0,
+    food: food
+      ? { produced: food.produced ?? 0, needed: food.needed ?? 0, shortfall: food.shortfall ?? 0 }
+      : null,
+    cataclysm: struck?.type
+      ? { type: struck.type, name: struck.name ?? struck.type, tier: struck.tier ?? "unknown" }
+      : null,
   };
 }
 
 export interface Dashboard {
   world: { id: number; number: number; year: number; era: number };
+  /** Food in store across every discovered region. */
+  foodReserve: number;
+  knowledge: number;
+  stability: { value: number; max: number };
+  /** The world before this one, if this is not the first. */
+  previousWorld: { number: number; yearsLasted: number; furthestEra: number; cause: string } | null;
   yearStartedAt: Date;
   tickRunning: boolean;
   population: { living: number; cap: number };
@@ -166,8 +190,37 @@ export async function loadDashboard(
     .orderBy(desc(yearResults.year))
     .limit(historyYears);
 
+  const [reserve] = await db
+    .select({ total: sql<number>`coalesce(sum(${regions.foodReserve}), 0)::float8` })
+    .from(regions)
+    .where(and(eq(regions.worldId, world.id), eq(regions.discovered, true)));
+
+  const [previous] = await db
+    .select({ number: worlds.number, finalRecord: worlds.finalRecord })
+    .from(worlds)
+    .where(and(eq(worlds.status, "ended"), lt(worlds.number, world.number)))
+    .orderBy(desc(worlds.number))
+    .limit(1);
+  const record = (previous?.finalRecord ?? null) as {
+    yearsLasted?: number;
+    furthestEra?: number;
+    cause?: string;
+  } | null;
+
   return {
     world: { id: world.id, number: world.number, year: world.year, era: world.era },
+    foodReserve: reserve?.total ?? 0,
+    knowledge: world.knowledge,
+    stability: { value: world.stability, max: ruleset.stability.max },
+    previousWorld:
+      previous && record
+        ? {
+            number: previous.number,
+            yearsLasted: record.yearsLasted ?? 0,
+            furthestEra: record.furthestEra ?? 1,
+            cause: record.cause ?? "unknown",
+          }
+        : null,
     yearStartedAt: recent[0]?.resolvedAt ?? world.startedAt,
     tickRunning: await isTickRunning(db, world),
     population: {
@@ -420,7 +473,9 @@ export async function loadYearReview(
       outcome: died ? "died" : "lived",
       action: action?.actionType ?? life.defaultAction,
       submitted: !!action,
-      goldEarned: died ? 0 : totals.goldPerSurvivor,
+      // Nothing for the dead, and nothing for a year spent resting.
+      goldEarned:
+        died || (action?.actionType ?? life.defaultAction) === "rest" ? 0 : totals.goldPerSurvivor,
       causeOfDeath: died ? (life.causeOfDeath ?? "unknown") : null,
       age: wanted - life.bornYear,
     },

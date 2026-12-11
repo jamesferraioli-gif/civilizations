@@ -1,7 +1,14 @@
 "use client";
 
 import { eraName } from "../../lib/turn";
-import { type Dashboard, deathsByCauseText, plural } from "../../lib/world";
+import {
+  type Dashboard,
+  cataclysmText,
+  causeLabel,
+  deathsByCauseText,
+  foodText,
+  plural,
+} from "../../lib/world";
 import { QueryProvider } from "../query-provider";
 import { DeadlineCountdown, useServerNow } from "../turn/deadline-countdown";
 import { type Loaded, useWorldQuery } from "./use-world";
@@ -72,7 +79,7 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         <p className="mt-1 text-stone-400">World {data.world.number}</p>
       </header>
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-4">
         <Stat label="Year" value={String(data.world.year)} />
         <Stat label="Era" value={eraName(data.world.era)} note={`Era ${data.world.era}`} />
         <Stat
@@ -85,7 +92,37 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
           value={data.queue.length.toLocaleString("en")}
           note="In one line, first in first out"
         />
+        <Stat
+          label="Food in store"
+          value={foodText(data.food.reserve)}
+          note={
+            last?.food
+              ? last.food.shortfall > 0
+                ? `Last year fell ${foodText(last.food.shortfall)} short`
+                : `Last year: ${foodText(last.food.produced)} gathered, ${foodText(last.food.needed)} needed`
+              : "What is left after everyone has eaten"
+          }
+        />
+        <Stat
+          label="Knowledge"
+          value={data.knowledge.toLocaleString("en")}
+          note="From discoveries"
+        />
+        <Stat
+          label="Stability"
+          value={`${Math.round(data.stability.value)}`}
+          note={`Out of ${data.stability.max}. Falls in hungry years`}
+        />
       </dl>
+
+      {data.previous_world && (
+        <p className="rounded-lg border border-stone-800 p-4 text-sm text-stone-300">
+          World {data.previous_world.number} ended after{" "}
+          {plural(data.previous_world.years_lasted, "year")}. What finished it:{" "}
+          {causeLabel(data.previous_world.cause).toLowerCase()}. Everyone began again here, in the
+          Stone Age.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <DeadlineCountdown
@@ -107,6 +144,11 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
               <p className="mt-1 text-lg font-semibold">
                 Year {last.year}: {plural(last.births, "birth")}, {plural(last.deaths, "death")}
               </p>
+              {last.cataclysm && (
+                <p className="mt-1 text-sm font-medium text-amber-200">
+                  {cataclysmText(last.cataclysm)}
+                </p>
+              )}
               <p className="mt-1 text-sm text-stone-400">
                 {last.deaths > 0
                   ? `Deaths: ${deathsByCauseText(last.deaths_by_cause)}. `

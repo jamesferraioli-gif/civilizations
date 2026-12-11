@@ -56,6 +56,7 @@ function run(options: {
           births: 0,
           living: 0,
           steps: [],
+          newWorldNumber: null,
         }
       );
     },

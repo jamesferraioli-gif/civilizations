@@ -1,4 +1,9 @@
-import { YEAR_RESOLVED_CHANNEL, listActiveWorlds, publishRuleset } from "@civ/db";
+import {
+  YEAR_RESOLVED_CHANNEL,
+  clearRulesetCache,
+  listActiveWorlds,
+  publishRuleset,
+} from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
 import {
   RULESET_DEFAULTS,
@@ -114,8 +119,14 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
 
   beforeEach(async () => {
     await database.truncateAll();
+    clearRulesetCache();
     clock = new Date("2026-12-10T00:00:05Z");
-    await publishRuleset(database.db, RULESET_DEFAULTS, { notes: "test" });
+    // Gold is paid from the first era here, so payment can be seen in a Stone Age world.
+    await publishRuleset(
+      database.db,
+      { ...RULESET_DEFAULTS, gold: { survivorPay: 1, paidFromEra: 1 } },
+      { notes: "test" },
+    );
     const [row] = await database.sql`
       insert into worlds (number, seed, current_year, started_at)
       values (1, 42, ${YEAR}, '2026-11-30T00:00:00Z') returning id

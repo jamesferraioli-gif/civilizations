@@ -74,9 +74,10 @@ A step with no handler does nothing. A later part adds its rules with one line i
 never edits the order. A handler is a pure function: it takes the year's state and returns a
 new one. Its random numbers are keyed by the world's seed, the year and the handler's name.
 
-The one rule this part owns is the gold payment: every character alive at the end of the
-year receives `gold.survivorPay` (1) from the ruleset. A character born this year is created
-for the next year and is not paid for this one.
+The one rule this part owns is the gold payment: an eligible character alive at the end of
+the year receives `gold.survivorPay` (1). Eligible means the era has reached
+`gold.paidFromEra` (2, so nobody is paid in the Stone Age) and the character did not rest.
+A character born this year is not paid for it.
 
 ## Catching up
 

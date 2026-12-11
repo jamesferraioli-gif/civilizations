@@ -29,8 +29,19 @@ const character = (id: number, overrides: Partial<YearCharacter> = {}): YearChar
   ...overrides,
 });
 
+/** The starting ruleset, but with gold paid from the first era, so payment can be seen. */
+const PAYING = { ...RULESET_DEFAULTS, gold: { survivorPay: 1, paidFromEra: 1 } };
+
 const state = (characters: YearCharacter[]): YearState => ({
-  world: { id: 1, year: 5, era: 1, seed: 1234 },
+  world: {
+    id: 1,
+    year: 5,
+    era: 1,
+    seed: 1234,
+    knowledge: 0,
+    stability: 100,
+    lastCataclysmYear: null,
+  },
   regions: [],
   characters,
   queue: [],
@@ -90,15 +101,28 @@ describe("year steps", () => {
 
   it("with no handlers registered, only pays gold to the living", () => {
     const before = state([character(1, { gold: 4 }), character(2, { alive: false, gold: 9 })]);
-    const after = runYearSteps(before, createStepRegistry(), RULESET_DEFAULTS);
+    const after = runYearSteps(before, createStepRegistry(), PAYING);
     expect(after.characters.map((entry) => entry.gold)).toEqual([5, 9]);
     expect(after.summary.gold).toEqual({ paidCharacters: 1, perCharacter: 1, total: 1 });
     // The input is not modified.
     expect(before.characters[0]!.gold).toBe(4);
   });
 
+  it("pays nobody in the Stone Age, and nobody who rested", () => {
+    const people = [character(1), character(2, { action: "rest" }), character(3, { alive: false })];
+    // The starting ruleset pays from the second era.
+    const stoneAge = runYearSteps(state(people), createStepRegistry(), RULESET_DEFAULTS);
+    expect(stoneAge.characters.map((entry) => entry.gold)).toEqual([0, 0, 0]);
+    expect(stoneAge.summary.gold).toEqual({ paidCharacters: 0, perCharacter: 0, total: 0 });
+
+    const later = { ...state(people), world: { ...state(people).world, era: 2 } };
+    const agricultural = runYearSteps(later, createStepRegistry(), RULESET_DEFAULTS);
+    expect(agricultural.characters.map((entry) => entry.gold)).toEqual([1, 0, 0]);
+    expect(agricultural.summary.gold).toEqual({ paidCharacters: 1, perCharacter: 1, total: 1 });
+  });
+
   it("takes the gold payment from the ruleset", () => {
-    const ruleset = { ...RULESET_DEFAULTS, gold: { survivorPay: 3 } };
+    const ruleset = { ...RULESET_DEFAULTS, gold: { survivorPay: 3, paidFromEra: 1 } };
     const after = runYearSteps(state([character(1)]), createStepRegistry(), ruleset);
     expect(after.characters[0]!.gold).toBe(3);
   });
@@ -122,7 +146,7 @@ describe("year steps", () => {
     const after = runYearSteps(
       state([character(1), character(2), character(3), character(4)]),
       registry,
-      RULESET_DEFAULTS,
+      PAYING,
     );
     expect(seenByCataclysm).toEqual([3, 4]);
     expect(after.characters.map((entry) => entry.causeOfDeath)).toEqual([

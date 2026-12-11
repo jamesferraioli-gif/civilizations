@@ -8,7 +8,28 @@ export interface YearTotals {
   deaths: number;
   population_end: number;
   deaths_by_cause: Record<string, number>;
+  /** Null for a year resolved before food was tallied. */
+  food: { produced: number; needed: number; shortfall: number } | null;
+  /** The cataclysm that struck that year, if one did. */
+  cataclysm: { type: string; name: string; tier: string } | null;
 }
+
+const TIER_WORDS: Record<string, string> = {
+  minor: "minor",
+  major: "major",
+  extinction: "extinction-level",
+};
+
+/** "A great flood struck (major)." */
+export function cataclysmText(cataclysm: { name: string; tier: string }): string {
+  const name = cataclysm.name.charAt(0).toLowerCase() + cataclysm.name.slice(1);
+  const article = /^[aeiou]/.test(name) ? "An" : "A";
+  return `${article} ${name} struck (${TIER_WORDS[cataclysm.tier] ?? cataclysm.tier}).`;
+}
+
+/** Food to one decimal place at most: 12, 12.5. */
+export const foodText = (amount: number) =>
+  amount.toLocaleString("en", { maximumFractionDigits: 1 });
 
 /** GET /api/world/dashboard. Public: totals only. */
 export interface Dashboard {
@@ -18,6 +39,15 @@ export interface Dashboard {
   resolving: boolean;
   population: { living: number; cap: number };
   queue: { length: number };
+  food: { reserve: number };
+  knowledge: number;
+  stability: { value: number; max: number };
+  previous_world: {
+    number: number;
+    years_lasted: number;
+    furthest_era: number;
+    cause: string;
+  } | null;
   regions: { id: number; name: string; terrain: string; capacity: number; population: number }[];
   last_year: YearTotals | null;
   history: { year: number; population_end: number; births: number; deaths: number }[];

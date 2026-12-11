@@ -71,8 +71,11 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "era",
     "final_record",
     "id",
+    "knowledge",
+    "last_cataclysm_year",
     "number",
     "seed",
+    "stability",
     "started_at",
     "status",
   ],
@@ -350,6 +353,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0005_tally-cataclysm-extinction");
     expect(await rollbackLatest(sql)).toBe("0004_births-and-home");
     expect(await rollbackLatest(sql)).toBe("0003_daily-resolution");
     expect(await rollbackLatest(sql)).toBe("0002_action-submission");

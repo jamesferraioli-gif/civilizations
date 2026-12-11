@@ -1,6 +1,6 @@
 import { type Rng, rngFor } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { type YearState, livingCharacters, withSummary } from "./state";
+import { type YearState, withSummary } from "./state";
 
 /**
  * The fixed order in which a year resolves. This array is the only place the
@@ -45,21 +45,28 @@ export interface YearStepHandler {
 /** The handlers for each step. A step with none does nothing. */
 export type YearStepRegistry = Record<YearStepName, YearStepHandler[]>;
 
-/** Pays every character still alive at the end of the year. */
+/**
+ * Pays the survivors. A character is paid when they are alive at the end of the
+ * year, the civilization has reached the era in which gold begins, and they did
+ * not spend the year resting.
+ */
 export const payGold: YearStepHandler = {
   name: "payGold",
   run(state, { ruleset }) {
-    const pay = ruleset.gold.survivorPay;
-    const paid = livingCharacters(state).length;
+    const { survivorPay, paidFromEra } = ruleset.gold;
+    const earning = state.world.era >= paidFromEra;
+    const eligible = (character: YearState["characters"][number]) =>
+      earning && character.alive && character.action !== "rest";
+    const paid = state.characters.filter(eligible).length;
     return withSummary(
       {
         ...state,
         characters: state.characters.map((character) =>
-          character.alive ? { ...character, gold: character.gold + pay } : character,
+          eligible(character) ? { ...character, gold: character.gold + survivorPay } : character,
         ),
       },
       "gold",
-      { paidCharacters: paid, perCharacter: pay, total: paid * pay },
+      { paidCharacters: paid, perCharacter: earning ? survivorPay : 0, total: paid * survivorPay },
     );
   },
 };

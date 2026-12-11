@@ -58,6 +58,8 @@ export type ResolveYearResult =
       births: number;
       living: number;
       steps: StepTiming[];
+      /** Set when the year killed everyone: the number of the world that began in its place. */
+      newWorldNumber: number | null;
     }
   /** The year had been resolved before this call. Nothing was changed. */
   | { status: "already_finished"; worldId: number; year: number }
@@ -132,19 +134,24 @@ export async function resolveYear(
         now: now(),
       });
 
-      const nextSituation = deps.revealSituation
-        ? await deps.revealSituation(tx, { worldId, year: nextYear, seed: standing.world.seed })
-        : null;
+      // A world that ended has no next year: the new world's first situation is
+      // drawn when its own first year resolves.
+      const nextSituation =
+        deps.revealSituation && !saved.newWorld
+          ? await deps.revealSituation(tx, { worldId, year: nextYear, seed: standing.world.seed })
+          : null;
       if (nextSituation !== null && nextSituation !== undefined) {
         await setYearSummaryEntry(tx, worldId, year, "nextSituation", nextSituation);
       }
 
       await markTickFinished(tx, { worldId, year, now: now(), steps });
       // Delivered by Postgres only if and when this transaction commits.
-      const event: YearResolvedEvent = { worldId, year, nextYear };
+      const event: YearResolvedEvent = saved.newWorld
+        ? { worldId, year, nextYear: 1, worldEnded: true }
+        : { worldId, year, nextYear };
       await announceYearResolved(tx, event);
 
-      return { saved, nextYear };
+      return { saved, nextYear: event.nextYear };
     });
 
     if (!outcome) return { status: "already_finished", ...base };
@@ -157,6 +164,7 @@ export async function resolveYear(
       births: outcome.saved.births,
       living: outcome.saved.livingAtEnd,
       steps,
+      newWorldNumber: outcome.saved.newWorld?.number ?? null,
     };
     log({ event: "year.resolved", ...result });
     return result;

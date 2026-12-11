@@ -59,6 +59,11 @@ export const rulesetSchema = z.strictObject({
       dailyChance: fraction,
       /** Days after a cataclysm during which no other can strike. */
       lockoutDays: wholePositive,
+      /**
+       * How far a cataclysm ignores personal risk: 0 weighs it exactly as
+       * attrition does, 1 gives everyone the same chance.
+       */
+      indiscriminateShare: fraction,
       tiers: z.strictObject({
         minor: cataclysmTier,
         major: cataclysmTier,
@@ -135,8 +140,19 @@ export const rulesetSchema = z.strictObject({
   }),
 
   gold: z.strictObject({
-    /** Gold paid to each character still alive when a year ends. */
+    /** Gold paid to each eligible character still alive when a year ends. */
     survivorPay: z.number().int().min(0),
+    /** The first era in which surviving a year pays gold. Nobody earns gold before it. */
+    paidFromEra: wholePositive,
+  }),
+
+  stability: z.strictObject({
+    /** The highest stability can be, and where a new world starts. */
+    max: z.number().positive(),
+    /** Points regained in a year with enough food. */
+    recoveryPerYear: z.number().min(0),
+    /** Points lost in a year when none of the food needed was there. A part shortfall loses a part. */
+    shortfallPenalty: z.number().min(0),
   }),
 
   lineage: z.strictObject({

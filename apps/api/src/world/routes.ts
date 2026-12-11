@@ -37,6 +37,8 @@ const totals = (year: YearTotals) => ({
   deaths: year.deaths,
   population_end: year.populationEnd,
   deaths_by_cause: year.deathsByCause,
+  food: year.food,
+  cataclysm: year.cataclysm,
 });
 
 /**
@@ -74,6 +76,17 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         resolving: dashboard.tickRunning || at.getTime() >= deadline.getTime(),
         population: dashboard.population,
         queue: { length: dashboard.queueLength },
+        food: { reserve: dashboard.foodReserve },
+        knowledge: dashboard.knowledge,
+        stability: dashboard.stability,
+        previous_world: dashboard.previousWorld
+          ? {
+              number: dashboard.previousWorld.number,
+              years_lasted: dashboard.previousWorld.yearsLasted,
+              furthest_era: dashboard.previousWorld.furthestEra,
+              cause: dashboard.previousWorld.cause,
+            }
+          : null,
         regions: dashboard.regions,
         last_year: last ? totals(last) : null,
         history: dashboard.history.map((year) => ({

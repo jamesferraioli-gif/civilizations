@@ -1,4 +1,4 @@
-import { publishRuleset } from "@civ/db";
+import { clearRulesetCache, publishRuleset } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
 import { RULESET_DEFAULTS, killCharacters, registerStep } from "@civ/rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -82,9 +82,20 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
 
   beforeEach(async () => {
     await database.truncateAll();
+    clearRulesetCache();
     clock = new Date("2026-12-10T00:00:05Z");
     year = YEAR;
-    await publishRuleset(database.db, RULESET_DEFAULTS, { notes: "test" });
+    // The deployed registry also rolls for sickness and cataclysms. Both are
+    // switched off here so each year's deaths are exactly the ones a test sets up.
+    await publishRuleset(
+      database.db,
+      {
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+        cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+      },
+      { notes: "test" },
+    );
     const [row] = await database.sql`
       insert into worlds (number, seed, current_year) values (1, 42, ${YEAR}) returning id
     `;
@@ -225,26 +236,27 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
   });
 
   it("lets a dead player be born again when their turn comes", async () => {
-    const [only] = await lineages("alive", 1);
-    await living([only!]);
+    const [first, second] = await lineages("alive", 2);
+    await living([first!, second!]);
     const registry = buildRegistry();
     registerStep(registry, "attrition", {
-      name: "sickness",
+      name: "accident",
       run: (state) =>
         state.world.year === YEAR
-          ? killCharacters(state, [state.characters[0]!.id], "sickness")
+          ? killCharacters(state, [state.characters[0]!.id], "accident")
           : state,
     });
 
     await resolve({ registry });
-    expect(await livingCount()).toBe(0);
-    expect(await queueIds()).toEqual([only]);
-
-    await resolve({ registry });
     expect(await livingCount()).toBe(1);
+    expect(await queueIds()).toEqual([first]);
+
+    // One living: one birth a year, and the dead player is first in line.
+    await resolve({ registry });
+    expect(await livingCount()).toBe(2);
     expect(await queueIds()).toEqual([]);
     const lives = await database.sql`
-      select born_year, died_year from characters where lineage_id = ${only!} order by id
+      select born_year, died_year from characters where lineage_id = ${first!} order by id
     `;
     expect(lives).toEqual([
       { born_year: 1, died_year: YEAR },
