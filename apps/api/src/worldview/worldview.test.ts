@@ -229,10 +229,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world view's public data", (
   });
 
   describe("GET /api/regions/:id/figures", () => {
-    it("returns exactly id, lineage name, skill and a fixed seed for each living lineage", async () => {
+    it("returns exactly id, lineage name, skill, a fixed seed and last year's action", async () => {
       const oak = await lineage("oak");
       await life(oak, 1);
       await life(await lineage("elm"), 2, { year: 6, cause: "famine" });
+      // Last year (resolved) oak built. This year (still open) oak has chosen to explore.
+      await database.sql`
+        insert into actions (character_id, year, action_type, dilemma_answer)
+        select id, ${YEAR - 1}, 'build', 'b' from characters where died_year is null
+      `;
       await database.sql`
         insert into actions (character_id, year, action_type, dilemma_answer)
         select id, ${YEAR}, 'explore', 'a' from characters where died_year is null
@@ -243,13 +248,45 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world view's public data", (
       expect(first.body.figures).toHaveLength(1);
       expect(Object.keys(first.body.figures[0]).sort()).toEqual([
         "id",
+        "last_action",
         "lineage_name",
         "seed",
         "skill_id",
       ]);
-      expect(first.body.figures[0]).toMatchObject({ id: oak, lineage_name: "oak" });
-      expect(first.text).not.toMatch(PRIVATE);
+      expect(first.body.figures[0]).toMatchObject({
+        id: oak,
+        lineage_name: "oak",
+        last_action: "build",
+      });
+      // Today's choice, the dilemma vote and gold never appear.
+      expect(first.text).not.toMatch(/explore|dilemma|gold|"a"|"b"|email|missed/i);
       expect((await get(`/api/regions/${homelandId}/figures`)).body).toEqual(first.body);
+    });
+
+    it("shows the default action for a missed turn, and nothing for someone too new to have had one", async () => {
+      await life(await lineage("idle"), 1);
+      await life(await lineage("newborn"), YEAR);
+      const { body } = await get(`/api/regions/${homelandId}/figures`);
+      const byName = Object.fromEntries(
+        body.figures.map((f: { lineage_name: string; last_action: string | null }) => [
+          f.lineage_name,
+          f.last_action,
+        ]),
+      );
+      expect(byName).toEqual({ idle: "work", newborn: null });
+    });
+
+    it("looking back at a year, shows what each person did in that year", async () => {
+      await life(await lineage("oak"), 1);
+      await database.sql`
+        insert into actions (character_id, year, action_type)
+        select id, 5, 'rest' from characters
+      `;
+      const { body } = await get(`/api/regions/${homelandId}/figures?year=5`);
+      expect(body.figures[0].last_action).toBe("rest");
+      expect(
+        (await get(`/api/regions/${homelandId}/figures?year=6`)).body.figures[0].last_action,
+      ).toBe("work");
     });
 
     it("matches the region's population, and can look back to a past year", async () => {

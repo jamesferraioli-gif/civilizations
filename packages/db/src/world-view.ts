@@ -242,8 +242,15 @@ export interface ViewFigure {
   name: string;
   /** Null until skills exist. */
   skillId: string | null;
-  /** Fixed for the character's whole life, so a figure never moves between visits. */
+  /** Fixed for the character's whole life: where the figure lives, and how it moves. */
   seed: number;
+  /**
+   * What the character did in the last year that has been resolved: the action
+   * chosen, or the default it fell back on when the turn was missed. Null for
+   * someone born too recently to have had a turn. Today's choice is never
+   * here: it stays secret until the year resolves.
+   */
+  lastAction: string | null;
 }
 
 /** The most figures one region returns. Beyond it the scene shows a crowd. */
@@ -259,17 +266,33 @@ export async function loadRegionFigures(
   regionId: number,
   year: number | null,
 ): Promise<ViewFigure[] | null> {
-  const region = await rows<{ discovered: boolean }>(
-    db,
-    sql`select discovered from regions where id = ${regionId}`,
-  );
-  if (!region[0]?.discovered) return null;
-  const found = await rows<{ lineage_id: string; name: string; character_id: string }>(
+  const region = await rows<{ discovered: boolean; current_year: number }>(
     db,
     sql`
-      select c.lineage_id, l.name, c.id as character_id
+      select r.discovered, w.current_year from regions as r
+      join worlds as w on w.id = r.world_id
+      where r.id = ${regionId}
+    `,
+  );
+  if (!region[0]?.discovered) return null;
+  // Live, the last resolved year is the one before the year now being lived.
+  // Looking back at year n, it is year n itself: the world as that year ended.
+  const actedIn = year ?? region[0].current_year - 1;
+  const found = await rows<{
+    lineage_id: string;
+    name: string;
+    character_id: string;
+    last_action: string | null;
+  }>(
+    db,
+    sql`
+      select c.lineage_id, l.name, c.id as character_id,
+        case when c.born_year <= ${actedIn}
+          then coalesce(a.action_type, c.default_action)
+        end as last_action
       from characters as c
       join lineages as l on l.id = c.lineage_id
+      left join actions as a on a.character_id = c.id and a.year = ${actedIn}
       where c.region_id = ${regionId}
         and ${
           year === null
@@ -285,6 +308,7 @@ export async function loadRegionFigures(
     name: row.name,
     skillId: null,
     seed: positionSeed(Number(row.character_id)),
+    lastAction: row.last_action,
   }));
 }
 

@@ -90,15 +90,15 @@ the shake, the meteor's flash and all particle movement.
 
 ## Zoom levels and figures
 
-| Done when                                                                           | Result                                                                                                                                                   |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scrolling in passes world, region, settlement, person, shown in an overlay          | Met. Seen in the browser; the level is always shown top right                                                                                            |
-| No figures at world and region level; a crowd with lights                           | Met. One exception by design: with a ranking filter on, the figures of the region in view are drawn at any distance so the highlighted ones can be found |
-| At person level, 40 living lineages show exactly 40 figures, matching the dashboard | Met up to the tier's limit (400 on Low, 2,500 on High). The API test checks the figure list equals the region's population                               |
-| Figures response has no action, dilemma_answer or gold                              | Met. Contract test; the response has exactly four fields                                                                                                 |
-| Two settled planets show two globes                                                 | **Not met.** Planets do not exist yet; no globe is built                                                                                                 |
-| A dead planet shows ruins and can still be zoomed and clicked                       | **Not met.** The ruin models are in the kit; nothing draws them yet                                                                                      |
-| A signed-out spectator can use all zoom levels                                      | Met                                                                                                                                                      |
+| Done when                                                                           | Result                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Scrolling in passes world, region, settlement, person, shown in an overlay          | Met. Seen in the browser; the level is always shown top right                                                                                                                                                                                                                                    |
+| No figures at world and region level; a crowd with lights                           | Met. One exception by design: with a ranking filter on, the figures of the region in view are drawn at any distance so the highlighted ones can be found                                                                                                                                         |
+| At person level, 40 living lineages show exactly 40 figures, matching the dashboard | Met up to the tier's limit (400 on Low, 2,500 on High). The API test checks the figure list equals the region's population                                                                                                                                                                       |
+| Figures response has no action, dilemma_answer or gold                              | **Changed on purpose** (11 December). It now holds `last_action`: what each person did in the last resolved year, so figures can act it out. Today's choice, dilemma answers and gold are still never in it; the contract test checks exactly that. `showLastActions` in the config turns it off |
+| Two settled planets show two globes                                                 | **Not met.** Planets do not exist yet; no globe is built                                                                                                                                                                                                                                         |
+| A dead planet shows ruins and can still be zoomed and clicked                       | **Not met.** The ruin models are in the kit; nothing draws them yet                                                                                                                                                                                                                              |
+| A signed-out spectator can use all zoom levels                                      | Met                                                                                                                                                                                                                                                                                              |
 
 ## Click card, burial ground, filters
 
@@ -147,3 +147,11 @@ per year. That is exact for population, cataclysms and monuments.
 - The effect preview is allowed on staging, so it can be looked at there.
 - "World" in the site header now opens `/world`; the old page is "Dashboard".
 - A person who chose 2D gets 2D next time they open `/world`.
+
+## Added later: people act out last year
+
+Not on any card; asked for on 11 December. Figures walk out to do what they did in the
+last resolved year (work, build, explore, migrate, rest, learn) and walk home again.
+See "What people do" in `docs/world-view.md`. Movement is worked out on the device from
+each person's seed and the clock; it adds no server calls. Tests: `motion.test.ts` (10)
+and three new API tests.

@@ -10,16 +10,16 @@ by Kay Lousberg plus pieces made in code to match; see
 
 ## What draws what
 
-| On screen                                                    | Comes from                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| One tile of terrain per discovered region, made of hexes     | `regions.terrain`                                                   |
-| Fog over a region                                            | `regions.discovered` is false                                       |
-| The settlement in a region                                   | The world's era chooses the kind; population ÷ cap chooses the size |
-| Lights over a settlement, from far away                      | The region's population                                             |
-| One figure per living lineage, up close, dressed for the era | Living characters in the region, and the world's era                |
-| A monument                                                   | A year in which more than a quarter of the living died              |
-| Flood, plague and the other effects                          | Rows of `cataclysms` whose effect covers the year shown             |
-| Stones in a burial ground                                    | Lineages whose last life ended in the region                        |
+| On screen                                                                          | Comes from                                                                                    |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| One tile of terrain per discovered region, made of hexes                           | `regions.terrain`                                                                             |
+| Fog over a region                                                                  | `regions.discovered` is false                                                                 |
+| The settlement in a region                                                         | The world's era chooses the kind; population ÷ cap chooses the size                           |
+| Lights over a settlement, from far away                                            | The region's population                                                                       |
+| One figure per living lineage, up close, dressed for the era, acting out last year | Living characters in the region, the world's era, and what each did in the last resolved year |
+| A monument                                                                         | A year in which more than a quarter of the living died                                        |
+| Flood, plague and the other effects                                                | Rows of `cataclysms` whose effect covers the year shown                                       |
+| Stones in a burial ground                                                          | Lineages whose last life ended in the region                                                  |
 
 Nothing is decoration. If it is drawn, a row in the database is the reason.
 
@@ -28,6 +28,34 @@ The rules that turn data into a picture are in two places, and nowhere else:
 - `packages/config/src/world-view.ts`: which settlement each era has, where small becomes
   medium becomes large, what counts as a die-off. Sent to the browser with the world.
 - `apps/web/components/worldview/mapping.ts`: applies them. Covered by tests.
+
+## What people do
+
+Up close, every figure acts out what that person did in the **last resolved year**:
+
+| Last year                            | What you see                                                               |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| Work                                 | Walks out to the fields beyond the houses and bends to dig                 |
+| Build                                | Goes to the region's building site (or the edge of the houses) and hammers |
+| Explore                              | Walks to the edge of the land, looks about, comes back                     |
+| Migrate                              | Heads off down the one road out of the region                              |
+| Rest                                 | Sits by the fire in the middle                                             |
+| Learn                                | Stands in a ring round the teacher's spot, nodding                         |
+| Missed turn                          | Does what the default action did (work, unless changed)                    |
+| Born too recently to have had a turn | Potters about near home                                                    |
+
+Each person walks out, spends most of the day at it, and walks home, then starts
+again. Everyone's day starts at a different moment, so a crowd is never in step.
+Movement comes only from each person's seed and the clock (`components/worldview/motion.ts`,
+covered by tests), so every viewer, a reload and a replay all see the same thing.
+People who ask their device for less motion see everyone standing still at home.
+
+**What this makes public.** The action chosen for the year now being lived stays secret
+until the year resolves. Once it has resolved, what each person did that year is
+public: it is in `GET /api/regions/:id/figures` as `last_action`, and the 2D view lists
+it. Dilemma votes and gold stay private. To make past actions private again, set
+`showLastActions` to `false` in `packages/config/src/world-view.ts`: the server then
+sends no actions and figures just potter about.
 
 ## Moving around
 
@@ -45,19 +73,19 @@ the first two and figures at the last two.
 
 ## Public endpoints
 
-All need no sign-in. None returns an action, a dilemma answer or gold; a test in
-`apps/api/src/worldview/worldview.test.ts` checks every response for those words.
+All need no sign-in. None returns the action chosen for the year now open, a dilemma
+answer or gold; tests in `apps/api/src/worldview/worldview.test.ts` check every response.
 
-| Endpoint                       | Returns                                                                                        |
-| ------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `GET /api/regions`             | The world now: regions, active cataclysms, monuments, mapping. `?world=<id>` for another world |
-| `GET /api/world/year/:n`       | The same shape, as year n ended                                                                |
-| `GET /api/worlds`              | Every world there has been                                                                     |
-| `GET /api/regions/:id/figures` | Lineage id, name, skill and a fixed position seed for each living lineage. `?year=` looks back |
-| `GET /api/regions/:id/burial`  | The region's dead                                                                              |
-| `GET /api/lineages/:id`        | A lineage's public card. `?world=&year=` shows it as of a past year                            |
-| `GET /api/rankings?kind=`      | Top ten living lineages: `oldest_living`, `longest_life`, `most_lives`, `most_discoveries`     |
-| `GET /api/search?q=`           | Lineages by name                                                                               |
+| Endpoint                       | Returns                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/regions`             | The world now: regions, active cataclysms, monuments, mapping. `?world=<id>` for another world                     |
+| `GET /api/world/year/:n`       | The same shape, as year n ended                                                                                    |
+| `GET /api/worlds`              | Every world there has been                                                                                         |
+| `GET /api/regions/:id/figures` | Lineage id, name, skill, a fixed seed and last resolved year's action for each living lineage. `?year=` looks back |
+| `GET /api/regions/:id/burial`  | The region's dead                                                                                                  |
+| `GET /api/lineages/:id`        | A lineage's public card. `?world=&year=` shows it as of a past year                                                |
+| `GET /api/rankings?kind=`      | Top ten living lineages: `oldest_living`, `longest_life`, `most_lives`, `most_discoveries`                         |
+| `GET /api/search?q=`           | Lineages by name                                                                                                   |
 
 A past year is rebuilt from the permanent record: characters are never deleted and
 every cataclysm has its own row. No snapshot table is needed yet.

@@ -53,6 +53,7 @@ export interface SceneMonument {
 export interface SceneMapping {
   settlementByEra: readonly string[];
   figureStyleByEra: readonly string[];
+  showLastActions: boolean;
   sizeAtShareOfCap: { medium: number; large: number };
   constructionStages: number;
   monumentToll: number;
@@ -88,6 +89,8 @@ export interface Figure {
   lineage_name: string;
   skill_id: string | null;
   seed: number;
+  /** What they did in the last resolved year: work, explore, build, rest, learn, migrate. */
+  last_action: string | null;
 }
 
 /** GET /api/lineages/:id. Public: no action, vote or gold is ever in it. */

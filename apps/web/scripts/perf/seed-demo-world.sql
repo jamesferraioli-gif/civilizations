@@ -30,6 +30,12 @@ insert into characters (lineage_id, world_id, region_id, born_year)
     1 + (id * 7) % 58
   from lineages where id <= :people;
 
+-- What each of the living did last year (59), so the world view has them at it.
+-- One in ten missed the turn and fell back on the default.
+insert into actions (character_id, year, action_type)
+  select id, 59, (array['work','work','work','build','build','rest','learn','explore','migrate'])[1 + (id % 9)]
+  from characters where id % 10 <> 0;
+
 -- The dead: forty waiting in the queue, forty not.
 insert into characters (lineage_id, world_id, region_id, born_year, died_year, cause_of_death)
   select id, 1, 1, 1 + id % 20, 25 + id % 30, case when id % 3 = 0 then 'plague' else 'famine' end

@@ -1,23 +1,31 @@
 "use client";
 
-import { type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type ThreeEvent, useFrame } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
   Color,
+  type Group,
   type InstancedMesh,
   type Mesh,
   Object3D,
+  Sphere,
+  Vector3,
 } from "three";
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { type Placed, ringSpot, seeded } from "../layout";
 import { figureStyle, settlementSize } from "../mapping";
+import { type Activity, type Grounds, activityOf, pose } from "../motion";
 import type { TierSettings } from "../quality";
 import { useView } from "../store";
 import { GROUND, LIFE_SCALE, useModel, useSprite } from "./assets";
-import { BURIAL_SIZE, BURIAL_SPOT } from "./land-layers";
+import { BURIAL_SIZE, BURIAL_SPOT, projectSpot } from "./land-layers";
+import { prefersReducedMotion } from "./shake";
+
+/** How far from a region's centre anyone wanders: to the edge of its tile. */
+const WANDER_REACH = 140;
 
 const SETTLEMENT_RADIUS = { s: 12, m: 20, l: 30 } as const;
 const FIGURE_VARIANTS = 6;
@@ -105,20 +113,48 @@ const SELECTED = new Color("#7fe0ff");
 const DIMMED = new Color("#4b4b4b");
 const scratch = new Object3D();
 
+interface Walker {
+  figure: Figure;
+  home: [number, number];
+  homeTurn: number;
+  activity: Activity;
+}
+
+/** Where a walker is right now, as an instance matrix. */
+function place(walker: Walker, grounds: Grounds, time: number, still: boolean, size: number) {
+  const p = pose(
+    walker.activity,
+    walker.figure.seed,
+    walker.home,
+    walker.homeTurn,
+    grounds,
+    time,
+    still,
+  );
+  scratch.position.set(p.x, p.y * LIFE_SCALE, p.z);
+  // Turn to face the way they go, then lean and rock in their own frame.
+  scratch.rotation.set(p.lean, p.turn, p.rock, "YXZ");
+  scratch.scale.set(size, size * p.squash, size);
+  scratch.updateMatrix();
+  return p;
+}
+
 function FigureGroup({
   style,
   variant,
-  figures,
-  outer,
+  walkers,
+  grounds,
   highlighted,
   selectedId,
+  still,
 }: {
   style: string;
   variant: number;
-  figures: Figure[];
-  outer: number;
+  walkers: Walker[];
+  grounds: Grounds;
   highlighted: ReadonlySet<number> | null;
   selectedId: number | null;
+  still: boolean;
 }) {
   const model = useModel(`figure_${style}_${variant + 1}`);
   const source = useMemo(() => {
@@ -129,20 +165,20 @@ function FigureGroup({
     return found as Mesh | null;
   }, [model]);
   const mesh = useRef<InstancedMesh>(null);
+  const sizes = useMemo(
+    () =>
+      walkers.map(
+        ({ figure }) =>
+          LIFE_SCALE * (highlighted?.has(figure.id) || figure.id === selectedId ? 1.6 : 1),
+      ),
+    [walkers, highlighted, selectedId],
+  );
 
-  // Matrices change only when who stands here changes: never per frame.
+  // Colours change only when the filter or the selection does.
   useLayoutEffect(() => {
     const target = mesh.current;
     if (!target) return;
-    figures.forEach((figure, index) => {
-      const [x, z, turn] = figureSpot(figure.seed, outer);
-      scratch.position.set(x, 0, z);
-      scratch.rotation.set(0, turn, 0);
-      scratch.scale.setScalar(
-        LIFE_SCALE * (highlighted?.has(figure.id) || figure.id === selectedId ? 1.6 : 1),
-      );
-      scratch.updateMatrix();
-      target.setMatrixAt(index, scratch.matrix);
+    walkers.forEach(({ figure }, index) => {
       const tone =
         figure.id === selectedId
           ? SELECTED
@@ -153,27 +189,45 @@ function FigureGroup({
             : TONES[(figure.seed >> 3) % TONES.length]!;
       target.setColorAt(index, tone);
     });
-    target.count = figures.length;
-    target.instanceMatrix.needsUpdate = true;
+    target.count = walkers.length;
     if (target.instanceColor) target.instanceColor.needsUpdate = true;
-    target.computeBoundingSphere();
-  }, [figures, outer, highlighted, selectedId]);
+    // People wander, so a click tests against the whole tile rather than a
+    // sphere that would have to be worked out again every frame.
+    target.boundingSphere = new Sphere(new Vector3(0, 0, 0), WANDER_REACH);
+  }, [walkers, highlighted, selectedId]);
 
-  if (!source || figures.length === 0) return null;
+  // Positions every frame: a few thousand small sums, no new objects.
+  const settled = useRef(false);
+  useLayoutEffect(() => {
+    settled.current = false;
+  }, [walkers, sizes, still, grounds]);
+  useFrame((state) => {
+    const target = mesh.current;
+    if (!target || (still && settled.current)) return;
+    const time = state.clock.elapsedTime;
+    walkers.forEach((walker, index) => {
+      place(walker, grounds, time, still, sizes[index]!);
+      target.setMatrixAt(index, scratch.matrix);
+    });
+    target.instanceMatrix.needsUpdate = true;
+    settled.current = true;
+  });
+
+  if (!source || walkers.length === 0) return null;
   return (
     <instancedMesh
       ref={mesh}
       // A new mesh when the number changes: an instanced mesh cannot grow.
-      key={figures.length}
-      args={[source.geometry, undefined, figures.length]}
+      key={walkers.length}
+      args={[source.geometry, undefined, walkers.length]}
       frustumCulled={false}
       castShadow
       onClick={(event: ThreeEvent<MouseEvent>) => {
         if (event.delta >= 6 || event.instanceId === undefined) return;
-        const figure = figures[event.instanceId];
-        if (!figure) return;
+        const walker = walkers[event.instanceId];
+        if (!walker) return;
         event.stopPropagation();
-        useView.getState().select({ kind: "lineage", id: figure.id });
+        useView.getState().select({ kind: "lineage", id: walker.figure.id });
       }}
     >
       <meshStandardMaterial vertexColors roughness={1} />
@@ -181,20 +235,41 @@ function FigureGroup({
   );
 }
 
-/** A tall marker over each figure a filter picks out, so they can be found from a distance. */
-function Beacons({ figures, outer }: { figures: Figure[]; outer: number }) {
+/** A tall marker over each figure a filter picks out, following them as they go. */
+function Beacons({
+  walkers,
+  grounds,
+  still,
+}: {
+  walkers: Walker[];
+  grounds: Grounds;
+  still: boolean;
+}) {
+  const group = useRef<Group>(null);
+  useFrame((state) => {
+    const children = group.current?.children ?? [];
+    walkers.forEach((walker, index) => {
+      const p = pose(
+        walker.activity,
+        walker.figure.seed,
+        walker.home,
+        walker.homeTurn,
+        grounds,
+        state.clock.elapsedTime,
+        still,
+      );
+      children[index]?.position.set(p.x, 16, p.z);
+    });
+  });
   return (
-    <>
-      {figures.map((figure) => {
-        const [x, z] = figureSpot(figure.seed, outer);
-        return (
-          <mesh key={figure.id} position={[x, 16, z]} raycast={() => undefined}>
-            <cylinderGeometry args={[0.25, 0.25, 26, 5]} />
-            <meshBasicMaterial color="#ffcf3f" transparent opacity={0.7} />
-          </mesh>
-        );
-      })}
-    </>
+    <group ref={group}>
+      {walkers.map((walker) => (
+        <mesh key={walker.figure.id} raycast={() => undefined}>
+          <cylinderGeometry args={[0.25, 0.25, 26, 5]} />
+          <meshBasicMaterial color="#ffcf3f" transparent opacity={0.7} />
+        </mesh>
+      ))}
+    </group>
   );
 }
 
@@ -217,13 +292,34 @@ export function FigureLayer({
   const filter = useView((state) => state.filter);
   const selection = useView((state) => state.selection);
   const outer = standingRadius(placed, scene);
-  const drawn = useMemo(() => figures.slice(0, settings.figures), [figures, settings.figures]);
+  const [still] = useState(prefersReducedMotion);
+  const projectSlot = scene.projects
+    .filter((project) => project.region_id === placed.region.id)
+    .sort((a, b) => a.id - b.id).length;
+  const grounds = useMemo<Grounds>(
+    () => ({ homeRadius: outer, buildSite: projectSlot > 0 ? projectSpot(0) : null }),
+    [outer, projectSlot],
+  );
+  const showActions = scene.mapping.showLastActions;
+  const walkers = useMemo(
+    () =>
+      figures.slice(0, settings.figures).map((figure): Walker => {
+        const [x, z, turn] = figureSpot(figure.seed, outer);
+        return {
+          figure,
+          home: [x, z],
+          homeTurn: turn,
+          activity: showActions ? activityOf(figure.last_action) : "idle",
+        };
+      }),
+    [figures, settings.figures, outer, showActions],
+  );
   const groups = useMemo(
     () =>
       Array.from({ length: FIGURE_VARIANTS }, (_, variant) =>
-        drawn.filter((figure) => figure.seed % FIGURE_VARIANTS === variant),
+        walkers.filter(({ figure }) => figure.seed % FIGURE_VARIANTS === variant),
       ),
-    [drawn],
+    [walkers],
   );
   const highlighted = useMemo(() => (filter ? new Set(filter.lineageIds) : null), [filter]);
   const selectedId = selection?.kind === "lineage" ? selection.id : null;
@@ -235,14 +331,19 @@ export function FigureLayer({
           key={`${style}-${variant}`}
           style={style}
           variant={variant}
-          figures={group}
-          outer={outer}
+          walkers={group}
+          grounds={grounds}
           highlighted={highlighted}
           selectedId={selectedId}
+          still={still}
         />
       ))}
       {highlighted && (
-        <Beacons figures={drawn.filter((figure) => highlighted.has(figure.id))} outer={outer} />
+        <Beacons
+          walkers={walkers.filter(({ figure }) => highlighted.has(figure.id))}
+          grounds={grounds}
+          still={still}
+        />
       )}
     </group>
   );
