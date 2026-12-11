@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
+import { subscribeToEvents } from "../../lib/events";
 
 /** A failed request, with the status and any `state` the API gave. */
 export class ApiError extends Error {
@@ -40,17 +41,18 @@ async function getJson<T extends { server_now: string }>(url: string): Promise<L
   return { data, clockOffsetMs: Date.parse(data.server_now) - receivedAt };
 }
 
-/** Calls `onResolved` whenever the server announces that a year has been resolved. */
+/**
+ * Calls `onResolved` whenever the server announces that a year has been resolved.
+ * Every caller on the page shares one connection.
+ */
 export function useYearResolved(onResolved: () => void) {
-  useEffect(() => {
-    if (typeof EventSource === "undefined") return;
-    const events = new EventSource("/api/events");
-    events.addEventListener("year-resolved", onResolved);
-    return () => {
-      events.removeEventListener("year-resolved", onResolved);
-      events.close();
-    };
-  }, [onResolved]);
+  useEffect(
+    () =>
+      subscribeToEvents((event) => {
+        if (event.type === "year-resolved") onResolved();
+      }),
+    [onResolved],
+  );
 }
 
 /**

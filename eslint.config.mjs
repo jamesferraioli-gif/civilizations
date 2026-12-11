@@ -102,6 +102,13 @@ export default tseslint.config(
   },
   { ...reactHooks.configs.flat.recommended, files: webFiles },
   {
+    // The 3D scene is drawn by three.js, which works by changing its objects in
+    // place once a frame: a material's colour, a mesh's position. That is how the
+    // render loop is meant to be used, and it is all this one rule objects to.
+    files: ["apps/web/components/worldview/scene/**/*.{ts,tsx}"],
+    rules: { "react-hooks/immutability": "off" },
+  },
+  {
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/no-unused-vars": [

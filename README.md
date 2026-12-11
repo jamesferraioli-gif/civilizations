@@ -208,3 +208,11 @@ See CONTRIBUTING.md for package responsibilities and the migration rules.
 - Staging and production share nothing: separate databases, Redis instances and credentials.
 - CI runs shell scripts through `bash`, so they work whether or not the executable flag was
   recorded when they were committed.
+
+## The world view
+
+`/world` shows the world in 3D and `/world/2d` as lists. How it works, what it reads and what
+it is still waiting on: [docs/world-view.md](docs/world-view.md). Its art kit is built by
+`pnpm --filter @civ/web assets`; see
+[apps/web/public/assets/world/ASSET-GUIDE.md](apps/web/public/assets/world/ASSET-GUIDE.md).
+Speed and how to measure it: [docs/performance.md](docs/performance.md).

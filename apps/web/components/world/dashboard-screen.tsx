@@ -22,7 +22,8 @@ export function DashboardScreen() {
   );
 }
 
-function DashboardLoader() {
+/** The dashboard for a page that already has a query cache, such as the world view. */
+export function DashboardLoader() {
   const query = useWorldQuery<Dashboard>("dashboard", "/api/world/dashboard");
 
   if (query.data) return <DashboardView loaded={query.data} />;

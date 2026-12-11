@@ -4,6 +4,7 @@ import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
 import { type TurnDeps, installTurn } from "./turn/routes";
 import { type WorldDeps, installWorld } from "./world/routes";
+import { installWorldView } from "./worldview/routes";
 
 export interface AppDeps {
   /** Git commit hash of the running build. */
@@ -46,7 +47,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       now: deps.auth.now,
     });
     if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });
-    if (deps.world) installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
+    if (deps.world) {
+      installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
+      installWorldView(app, { db: deps.auth.db, now: deps.auth.now });
+    }
   }
 
   if (deps.events) installEvents(app, deps.events);
