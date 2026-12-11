@@ -161,20 +161,22 @@ Public: `name` and the record. Private: `user_id`.
 
 One run of the game, from the Stone Age until its population reaches zero.
 
-| Column                | Type             | Notes                                                                      |
-| --------------------- | ---------------- | -------------------------------------------------------------------------- |
-| `id`                  | bigint           | Primary key.                                                               |
-| `number`              | integer          | Unique. World 1, world 2, and so on.                                       |
-| `status`              | text             | `active` or `ended`.                                                       |
-| `seed`                | bigint           | Root of every random roll, so any year can be replayed.                    |
-| `current_year`        | integer          | Starts at 1.                                                               |
-| `era`                 | integer          | Starts at 1, the Stone Age.                                                |
-| `knowledge`           | integer          | Knowledge gathered so far, toward the next era.                            |
-| `stability`           | double precision | How well the civilization is holding together: 0 to the ruleset's maximum. |
-| `last_cataclysm_year` | integer          | The year the last cataclysm struck. Null if none has.                      |
-| `started_at`          | timestamptz      |                                                                            |
-| `ended_at`            | timestamptz      | Set exactly when `status` is `ended`.                                      |
-| `final_record`        | jsonb            | Written once when the world ends.                                          |
+| Column                      | Type             | Notes                                                                            |
+| --------------------------- | ---------------- | -------------------------------------------------------------------------------- |
+| `id`                        | bigint           | Primary key.                                                                     |
+| `number`                    | integer          | Unique. World 1, world 2, and so on.                                             |
+| `status`                    | text             | `active` or `ended`.                                                             |
+| `seed`                      | bigint           | Root of every random roll, so any year can be replayed.                          |
+| `current_year`              | integer          | Starts at 1.                                                                     |
+| `era`                       | integer          | Starts at 1, the Stone Age.                                                      |
+| `knowledge`                 | integer          | Knowledge gathered so far, toward the next era.                                  |
+| `stability`                 | double precision | How well the civilization is holding together: 0 to the ruleset's maximum.       |
+| `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                            |
+| `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise. |
+| `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.        |
+| `started_at`                | timestamptz      |                                                                                  |
+| `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                            |
+| `final_record`              | jsonb            | Written once when the world ends.                                                |
 
 Constraints: only one world can be `active` at a time, since there is one shared civilization.
 
@@ -200,22 +202,23 @@ Public: every column.
 
 One life of a lineage in one world. A death is recorded on the row and the row is kept.
 
-| Column            | Type        | Notes                                                                                                                                  |
-| ----------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`              | bigint      | Primary key.                                                                                                                           |
-| `lineage_id`      | bigint      |                                                                                                                                        |
-| `world_id`        | bigint      |                                                                                                                                        |
-| `region_id`       | bigint      | Required. Must be a region of the same world.                                                                                          |
-| `born_year`       | integer     |                                                                                                                                        |
-| `died_year`       | integer     | Null while living. Never before `born_year`.                                                                                           |
-| `cause_of_death`  | text        | Set exactly when `died_year` is set.                                                                                                   |
-| `status`          | text        | Derived by the database: `living` or `dead`. Cannot be written.                                                                        |
-| `gold`            | integer     | Default 0, never negative.                                                                                                             |
-| `missed_turns`    | integer     | Consecutive missed turns. Default 0.                                                                                                   |
-| `default_action`  | text        | Played when nothing is submitted. Default `work`.                                                                                      |
-| `learn_from_year` | integer     | First year the character may learn: `born_year` plus the childhood length when they were born. Null on older rows, which use that sum. |
-| `briefing_seen`   | boolean     | True once the player has dismissed the first-life briefing.                                                                            |
-| `created_at`      | timestamptz |                                                                                                                                        |
+| Column             | Type        | Notes                                                                                                                                  |
+| ------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | bigint      | Primary key.                                                                                                                           |
+| `lineage_id`       | bigint      |                                                                                                                                        |
+| `world_id`         | bigint      |                                                                                                                                        |
+| `region_id`        | bigint      | Required. Must be a region of the same world.                                                                                          |
+| `born_year`        | integer     |                                                                                                                                        |
+| `died_year`        | integer     | Null while living. Never before `born_year`.                                                                                           |
+| `cause_of_death`   | text        | Set exactly when `died_year` is set.                                                                                                   |
+| `status`           | text        | Derived by the database: `living` or `dead`. Cannot be written.                                                                        |
+| `gold`             | integer     | Default 0, never negative.                                                                                                             |
+| `missed_turns`     | integer     | Consecutive missed turns. Default 0.                                                                                                   |
+| `default_action`   | text        | Played when nothing is submitted. Default `work`.                                                                                      |
+| `learn_from_year`  | integer     | First year the character may learn: `born_year` plus the childhood length when they were born. Null on older rows, which use that sum. |
+| `briefing_seen`    | boolean     | True once the player has dismissed the first-life briefing.                                                                            |
+| `last_action_year` | integer     | The last year in which the player themselves submitted an action. Null if never.                                                       |
+| `created_at`       | timestamptz |                                                                                                                                        |
 
 Constraints: a lineage has at most one living character at a time. A composite foreign key on
 `(region_id, world_id)` guarantees the region belongs to the character's world.
@@ -329,6 +332,22 @@ One row per emailed sign-in link. Also what the hourly request limit counts.
 | `created_at`   | timestamptz |                                               |
 | `expires_at`   | timestamptz | 15 minutes after creation.                    |
 | `used_at`      | timestamptz | Set when the link is used. A link works once. |
+
+### cataclysms
+
+One row per cataclysm that struck. Written when its year resolves, never before, and never
+shown ahead of time.
+
+| Column         | Type             | Notes                                                        |
+| -------------- | ---------------- | ------------------------------------------------------------ |
+| `id`           | bigint           | Primary key.                                                 |
+| `world_id`     | bigint           | Foreign key to `worlds`. Indexed with `year`.                |
+| `year`         | integer          | The year it struck.                                          |
+| `tier`         | text             | `minor`, `major` or `extinction`.                            |
+| `type`         | text             | For example `great_flood`. Also the cause of death recorded. |
+| `toll_pct`     | double precision | The share of the living it was expected to take, 0 to 1.     |
+| `region_ids`   | bigint[]         | The regions it struck.                                       |
+| `effect_years` | integer          | Years after it in which food output is reduced.              |
 
 ### tick_runs
 

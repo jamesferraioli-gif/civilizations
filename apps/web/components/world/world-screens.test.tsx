@@ -17,7 +17,8 @@ const dashboard = (overrides: Partial<Dashboard> = {}): Dashboard => ({
   resolving: false,
   population: { living: 1240, cap: 5000 },
   queue: { length: 87 },
-  food: { reserve: 310.5 },
+  food: { reserve: 3100.5 },
+  risks: { food_reserve_low: false },
   knowledge: 14,
   stability: { value: 72.4, max: 100 },
   previous_world: null,
@@ -30,7 +31,8 @@ const dashboard = (overrides: Partial<Dashboard> = {}): Dashboard => ({
     deaths: 30,
     population_end: 1240,
     deaths_by_cause: { sickness: 10, famine: 20 },
-    food: { produced: 2400, needed: 1250, shortfall: 0 },
+    food: { produced: 2400, consumed: 1250, shortfall: 0, reserve: 3100.5 },
+    food_reserve_low: false,
     cataclysm: null,
   },
   history: [
@@ -125,9 +127,11 @@ describe("dashboard", () => {
     serve({ "/api/world/dashboard": () => json(200, dashboard()) });
     render(<DashboardScreen />);
     await screen.findByRole("heading", { name: "Year 12 of the Stone Age" });
+    // Plenty in store: no warning.
+    expect(screen.queryByRole("alert")).toBeNull();
     const stat = (label: string) => screen.getByText(label).parentElement!.textContent;
-    expect(stat("Food in store")).toContain("310.5");
-    expect(stat("Food in store")).toContain("Last year: 2,400 gathered, 1,250 needed");
+    expect(stat("Food in store")).toContain("3,100.5");
+    expect(stat("Food in store")).toContain("Last year: 2,400 gathered, 1,250 eaten");
     expect(stat("Knowledge")).toContain("14");
     expect(stat("Stability")).toContain("72");
     expect(stat("Stability")).toContain("Out of 100");
@@ -135,17 +139,21 @@ describe("dashboard", () => {
 
   it("reports a hungry year, a cataclysm, and the world that came before", async () => {
     const hungry = dashboard({
+      food: { reserve: 0 },
+      risks: { food_reserve_low: true },
       previous_world: { number: 2, years_lasted: 61, furthest_era: 1, cause: "meteor_impact" },
     });
     hungry.last_year = {
       ...hungry.last_year!,
-      food: { produced: 900, needed: 1250, shortfall: 350 },
+      food: { produced: 900, consumed: 1250, shortfall: 350, reserve: 0 },
+      food_reserve_low: true,
       cataclysm: { type: "ice_age", name: "Ice age", tier: "extinction" },
     };
     serve({ "/api/world/dashboard": () => json(200, hungry) });
     render(<DashboardScreen />);
     expect(await screen.findByText("An ice age struck (extinction-level).")).toBeTruthy();
     expect(screen.getByText("Last year fell 350 short")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Food is running low.");
     expect(
       screen.getByText(/World 2 ended after 61 years\. What finished it: meteor impact\./),
     ).toBeTruthy();
@@ -412,7 +420,7 @@ describe("year in review", () => {
     const world = screen.getByRole("region", { name: "The world that year" });
     expect(world.textContent).toContain("1,250");
     expect(world.textContent).toContain("Deaths: 20 of famine, 10 of sickness.");
-    expect(world.textContent).toContain("Food: 2,400 gathered, 1,250 needed.");
+    expect(world.textContent).toContain("Food: 2,400 gathered, 1,250 eaten.");
     expect(screen.getByRole("link", { name: "← Year 10" }).getAttribute("href")).toBe(
       "/review?year=10",
     );

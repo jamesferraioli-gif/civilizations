@@ -8,8 +8,12 @@ import { applyToll } from "./survival";
  * Cataclysms: random disasters no player can cause or prevent.
  *
  * Every year there is a small hidden chance of one. After one strikes, none can
- * strike for a while. When one does, three more rolls set how bad it is, what it
- * is, and how many it is expected to take. It falls on whoever attrition left.
+ * strike for a while. When one does, further rolls set how bad it is, what it
+ * is, how many it is expected to take and how long output suffers. It falls on
+ * whoever attrition left.
+ *
+ * Stone Age events only. Skills that soften an event, and events of later eras,
+ * belong to the event catalogue.
  */
 
 export const CATACLYSM_TIERS = ["minor", "major", "extinction"] as const;
@@ -19,29 +23,31 @@ export interface CataclysmType {
   /** Also recorded as the cause of death. */
   id: string;
   name: string;
-  /** True for events that destroy stored food. */
-  damagesFood: boolean;
   /** Tiers this event can take. A meteor is never minor. */
   tiers: readonly CataclysmTier[];
 }
 
-/** The events possible in the Stone Age. Later eras add to these in their own part. */
+/** The events possible in the Stone Age. */
 export const STONE_AGE_CATACLYSMS: readonly CataclysmType[] = [
-  { id: "megadrought", name: "Megadrought", damagesFood: true, tiers: CATACLYSM_TIERS },
-  { id: "great_flood", name: "Great flood", damagesFood: true, tiers: CATACLYSM_TIERS },
-  { id: "earthquake", name: "Earthquake", damagesFood: false, tiers: CATACLYSM_TIERS },
-  { id: "volcanic_winter", name: "Volcanic winter", damagesFood: true, tiers: CATACLYSM_TIERS },
-  { id: "ice_age", name: "Ice age", damagesFood: true, tiers: CATACLYSM_TIERS },
-  { id: "meteor_impact", name: "Meteor impact", damagesFood: true, tiers: ["major", "extinction"] },
+  { id: "megadrought", name: "Megadrought", tiers: CATACLYSM_TIERS },
+  { id: "great_flood", name: "Great flood", tiers: CATACLYSM_TIERS },
+  { id: "earthquake", name: "Earthquake", tiers: CATACLYSM_TIERS },
+  { id: "volcanic_winter", name: "Volcanic winter", tiers: CATACLYSM_TIERS },
+  { id: "ice_age", name: "Ice age", tiers: CATACLYSM_TIERS },
+  { id: "meteor_impact", name: "Meteor impact", tiers: ["major", "extinction"] },
 ];
 
-/** True when a cataclysm may strike this year: none has struck within the lockout. */
+/**
+ * True when a cataclysm may strike this year. After one in year Y, the years up
+ * to Y + lockout - 1 are closed and year Y + lockout is open again. Counted in
+ * game years, never by the clock, so a late or repeated run changes nothing.
+ */
 export function cataclysmPossible(
   year: number,
   lastCataclysmYear: number | null,
   ruleset: Ruleset,
 ): boolean {
-  return lastCataclysmYear === null || year - lastCataclysmYear > ruleset.cataclysm.lockoutDays;
+  return lastCataclysmYear === null || year - lastCataclysmYear >= ruleset.cataclysm.lockoutDays;
 }
 
 /** Picks a tier by the ruleset's shares. Extinction-level takes what minor and major leave. */
@@ -53,76 +59,93 @@ export function rollTier(rng: Rng, ruleset: Ruleset): CataclysmTier {
   return "extinction";
 }
 
-/** The share of the living a cataclysm of this tier is expected to take. */
-export function rollToll(tier: CataclysmTier, rng: Rng, ruleset: Ruleset): number {
-  const { tollMin, tollMax } = ruleset.cataclysm.tiers[tier];
-  return tollMin + rng.next() * (tollMax - tollMin);
-}
-
-export interface CataclysmRoll {
+export interface CataclysmResult {
   tier: CataclysmTier;
   type: CataclysmType;
+  /** The share of the living it is expected to take. */
   toll: number;
+  /** How many years after this one output stays reduced. */
+  effectYears: number;
+  /** What output is multiplied by in those years. */
+  outputMultiplier: number;
 }
 
 /**
- * The yearly check. Returns the cataclysm that strikes, or null. The same number
- * of random numbers is drawn whether or not one fires, so the stream never
- * depends on the outcome.
+ * The yearly check. Returns the cataclysm that strikes, or null.
+ *
+ * Whether it fires, how bad it is and what it is are drawn from three separate
+ * streams, so a rare tier is no likelier to come with one event than another.
+ * Every stream is drawn every year, lockout or not, so a replay never depends
+ * on what happened before.
  */
 export function rollCataclysm(
   input: { year: number; lastCataclysmYear: number | null },
-  rng: Rng,
   ruleset: Ruleset,
+  stream: (key: string) => Rng,
   types: readonly CataclysmType[] = STONE_AGE_CATACLYSMS,
-): CataclysmRoll | null {
-  const fires = rng.chance(ruleset.cataclysm.dailyChance);
-  const tier = rollTier(rng, ruleset);
-  const toll = rollToll(tier, rng, ruleset);
+): CataclysmResult | null {
+  const fires = stream("fire").chance(ruleset.cataclysm.dailyChance);
+
+  const severity = stream("tier");
+  const tier = rollTier(severity, ruleset);
+  const { tollMin, tollMax, effectYearsMin, effectYearsMax, outputMultiplier } =
+    ruleset.cataclysm.tiers[tier];
+  const toll = tollMin + severity.next() * (tollMax - tollMin);
+  const effectYears = severity.int(effectYearsMin, effectYearsMax);
+
   const possible = types.filter((type) => type.tiers.includes(tier));
-  const pick = rng.next();
+  const pick = stream("type").next();
 
   if (!fires || possible.length === 0) return null;
   if (!cataclysmPossible(input.year, input.lastCataclysmYear, ruleset)) return null;
   const type = possible[Math.min(Math.floor(pick * possible.length), possible.length - 1)]!;
-  return { tier, type, toll };
+  return { tier, type, toll, effectYears, outputMultiplier };
 }
 
-/** Applies a cataclysm to the world: deaths among the living, and stored food if it damages food. */
+/**
+ * Applies a cataclysm: deaths among the living through the survival selection,
+ * and reduced output for the years that follow.
+ */
 export function strike(
   state: YearState,
-  roll: CataclysmRoll,
-  rng: Rng,
+  result: CataclysmResult,
   ruleset: Ruleset,
+  stream: (key: string | number) => Rng,
 ): YearState {
   const { state: after, record } = applyToll(state, {
-    toll: roll.toll,
-    cause: roll.type.id,
-    rng,
+    toll: result.toll,
+    cause: "cataclysm",
+    causeOfDeath: result.type.id,
     ruleset,
-    indiscriminateShare: ruleset.cataclysm.indiscriminateShare,
+    stream,
   });
-
-  const regions = roll.type.damagesFood
-    ? after.regions.map((region) => ({
-        ...region,
-        // Stored food is lost in the same proportion as the toll.
-        foodReserve: region.foodReserve * (1 - roll.toll),
-      }))
-    : after.regions;
+  const year = state.world.year;
 
   return withSummary(
     {
       ...after,
-      regions,
-      world: { ...after.world, lastCataclysmYear: state.world.year },
+      world: {
+        ...after.world,
+        lastCataclysmYear: year,
+        outputMultiplier: result.outputMultiplier,
+        outputPenaltyUntilYear: year + result.effectYears,
+      },
+      cataclysm: {
+        tier: result.tier,
+        type: result.type.id,
+        tollPct: result.toll,
+        // Every discovered region: with one homeland there is nowhere else to strike.
+        regionIds: state.regions.filter((region) => region.discovered).map((region) => region.id),
+        effectYears: result.effectYears,
+      },
     },
     "cataclysm",
     {
-      type: roll.type.id,
-      name: roll.type.name,
-      tier: roll.tier,
-      foodDamaged: roll.type.damagesFood,
+      type: result.type.id,
+      name: result.type.name,
+      tier: result.tier,
+      effectYears: result.effectYears,
+      outputMultiplier: result.outputMultiplier,
       ...record,
     },
   );
@@ -130,14 +153,14 @@ export function strike(
 
 export const cataclysm: YearStepHandler = {
   name: "cataclysm",
-  run(state, { ruleset, rng }) {
-    const roll = rollCataclysm(
+  run(state, { ruleset, stream }) {
+    const result = rollCataclysm(
       { year: state.world.year, lastCataclysmYear: state.world.lastCataclysmYear },
-      rng,
       ruleset,
+      stream,
     );
     // Nothing is recorded in a year without one: there is no risk indicator to publish.
-    if (!roll || livingCharacters(state).length === 0) return state;
-    return strike(state, roll, rng, ruleset);
+    if (!result || livingCharacters(state).length === 0) return state;
+    return strike(state, result, ruleset, stream);
   },
 };

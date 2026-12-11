@@ -2,467 +2,377 @@ import { describe, expect, it } from "vitest";
 import {
   RULESET_DEFAULTS,
   type Ruleset,
-  type YearCharacter,
-  type YearState,
+  type SurvivalInput,
   applyToll,
-  cataclysm,
-  cataclysmPossible,
-  deathChances,
+  computeSurvivalScores,
   livingCharacters,
-  neglectSickness,
   rngFor,
-  rollCataclysm,
-  rollTier,
-  sicknessChance,
-  strike,
-  survivalWeight,
+  selectDead,
+  survivalInputs,
 } from "./index";
+import { crowd, person, world } from "./test-support";
 
 const ruleset: Ruleset = RULESET_DEFAULTS;
 
-const person = (id: number, overrides: Partial<YearCharacter> = {}): YearCharacter => ({
+const input = (id: number, overrides: Partial<SurvivalInput> = {}): SurvivalInput => ({
   id,
-  lineageId: id,
-  regionId: 1,
-  bornYear: 1,
-  gold: 0,
-  missedTurns: 0,
   action: "work",
-  submitted: true,
-  dilemmaAnswer: null,
-  targetRegionId: null,
-  targetProjectId: null,
-  alive: true,
-  causeOfDeath: null,
+  missedTurns: 0,
+  regionId: 1,
+  skillId: null,
+  skillLevel: 0,
+  resilience: 0,
   ...overrides,
 });
+const many = (count: number, overrides: (index: number) => Partial<SurvivalInput> = () => ({})) =>
+  Array.from({ length: count }, (_, index) => input(index + 1, overrides(index)));
 
-const crowd = (count: number, overrides: (index: number) => Partial<YearCharacter> = () => ({})) =>
-  Array.from({ length: count }, (_, index) => person(index + 1, overrides(index)));
+const luck = (seed = 1) => rngFor(seed, 1, "luck");
+const score = (
+  characters: SurvivalInput[],
+  toll: number,
+  cause: "attrition" | "cataclysm" = "attrition",
+  options = {},
+  rules: Ruleset = ruleset,
+) => computeSurvivalScores(characters, toll, cause, rules, luck(), options);
+const chanceOf = (scores: ReturnType<typeof score>, id: number) =>
+  scores.scores.find((entry) => entry.id === id)!.chance;
+const total = (scores: ReturnType<typeof score>) =>
+  scores.scores.reduce((sum, entry) => sum + entry.chance, 0);
 
-const world = (characters: YearCharacter[], year = 50): YearState => ({
-  world: { id: 1, year, era: 1, seed: 777, knowledge: 0, stability: 100, lastCataclysmYear: null },
-  regions: [
-    {
-      id: 1,
-      name: "Homeland",
-      terrain: "river_valley",
-      capacity: 150,
-      discovered: true,
-      foodReserve: 80,
-    },
-  ],
-  characters,
-  queue: [],
-  births: [],
-  summary: {},
-});
-
-const sum = (chances: Map<number, number>) => [...chances.values()].reduce((a, b) => a + b, 0);
-
-describe("survival: a toll becomes personal chances", () => {
+describe("survival scores", () => {
   it("gives everyone the toll when nobody differs", () => {
-    const chances = deathChances(crowd(50), 0.2, ruleset);
-    for (const chance of chances.values()) expect(chance).toBeCloseTo(0.2, 12);
+    for (const entry of score(many(50), 0.2).scores) expect(entry.chance).toBeCloseTo(0.2, 12);
   });
 
-  it("adds up to the toll times the living, whatever the mix", () => {
-    const people = crowd(200, (index) => ({
+  it("adds up to the toll times the population, whatever the mix", () => {
+    const people = many(200, (index) => ({
       action: index % 5 === 0 ? "rest" : index % 7 === 0 ? "explore" : "work",
       missedTurns: index % 11 === 0 ? 3 : index % 4 === 0 ? 1 : 0,
     }));
     for (const toll of [0.05, 0.2, 0.4, 0.7]) {
-      expect(sum(deathChances(people, toll, ruleset))).toBeCloseTo(toll * 200, 8);
+      expect(total(score(people, toll))).toBeCloseTo(toll * 200, 8);
     }
   });
 
-  it("halves the chance of someone who rested, and doubles it for each missed turn", () => {
+  it("at toll 0.20: Rest is strictly lower than Work, Explore strictly higher, the rest equal", () => {
     const people = [
-      person(1),
-      person(2, { action: "rest" }),
-      person(3, { missedTurns: 1 }),
-      person(4, { missedTurns: 3 }),
-      person(5, { action: "explore" }),
-      ...crowd(95).map((entry) => ({ ...entry, id: entry.id + 100 })),
+      input(1, { action: "work" }),
+      input(2, { action: "rest" }),
+      input(3, { action: "explore" }),
+      input(4, { action: "build" }),
+      input(5, { action: "learn" }),
+      input(6, { action: "migrate" }),
+      ...many(94).map((entry) => ({ ...entry, id: entry.id + 100 })),
     ];
-    const chances = deathChances(people, 0.05, ruleset);
-    const base = chances.get(1)!;
-    expect(chances.get(2)! / base).toBeCloseTo(0.5, 10);
-    expect(chances.get(3)! / base).toBeCloseTo(2, 10);
-    expect(chances.get(4)! / base).toBeCloseTo(8, 10);
-    expect(chances.get(5)! / base).toBeCloseTo(1.1, 10);
+    const scores = score(people, 0.2);
+    const work = chanceOf(scores, 1);
+    expect(chanceOf(scores, 2)).toBeLessThan(work);
+    expect(chanceOf(scores, 3)).toBeGreaterThan(work);
+    for (const id of [4, 5, 6]) expect(chanceOf(scores, id)).toBe(work);
+    // By the ruleset's factors exactly.
+    expect(chanceOf(scores, 2) / work).toBeCloseTo(0.6, 10);
+    expect(chanceOf(scores, 3) / work).toBeCloseTo(1.15, 10);
   });
 
-  it("makes seven missed turns 128 times the normal risk, as the design says", () => {
-    expect(survivalWeight(person(1, { missedTurns: 7 }), ruleset)).toBe(128);
-    expect(survivalWeight(person(1), ruleset)).toBe(1);
-    expect(survivalWeight(person(1, { action: "rest" }), ruleset)).toBe(0.5);
+  it("makes a fully prepared character about half as likely to die as an unprepared worker", () => {
+    const people = [
+      input(1),
+      input(2, { action: "rest", resilience: 1, skillLevel: 1, skillId: "storage" }),
+      ...many(98).map((entry) => ({ ...entry, id: entry.id + 100 })),
+    ];
+    const scores = score(people, 0.1, "attrition", { protectiveSkills: ["storage"] });
+    const ratio = chanceOf(scores, 2) / chanceOf(scores, 1);
+    expect(ratio).toBeGreaterThan(0.45);
+    expect(ratio).toBeLessThan(0.55);
+    expect(ratio).toBeCloseTo(0.498, 10);
+    // The breakdown shows where the protection came from.
+    expect(scores.scores[1]!.protection).toEqual({
+      resilience: 0.07,
+      level: 0.05,
+      relevance: 0.05,
+      total: 0.17,
+    });
   });
 
-  it("never gives anyone more than a 90% chance, and shares what the cap takes among the rest", () => {
+  it("doubles the chance for each missed turn, up to 128 times for seven", () => {
     const people = [
-      person(1, { missedTurns: 12 }),
-      ...crowd(9).map((e) => ({ ...e, id: e.id + 1 })),
+      input(1),
+      input(2, { missedTurns: 1 }),
+      input(3, { missedTurns: 3 }),
+      input(4, { missedTurns: 7 }),
+      ...many(9996).map((entry) => ({ ...entry, id: entry.id + 100 })),
     ];
-    const chances = deathChances(people, 0.3, ruleset);
-    expect(chances.get(1)).toBe(0.9);
-    // The other nine share the remaining 2.1 expected deaths equally.
-    for (let id = 2; id <= 10; id++) expect(chances.get(id)!).toBeCloseTo(2.1 / 9, 10);
-    expect(sum(chances)).toBeCloseTo(3, 10);
+    const scores = score(people, 0.001);
+    const base = chanceOf(scores, 1);
+    expect(chanceOf(scores, 2) / base).toBeCloseTo(2, 8);
+    expect(chanceOf(scores, 3) / base).toBeCloseTo(8, 8);
+    expect(chanceOf(scores, 4) / base).toBeCloseTo(128, 8);
+    expect(scores.scores[3]!.missedTurnMultiplier).toBe(128);
+  });
+
+  it("caps a character at 128 times the risk at 0.90, whatever the toll", () => {
+    for (const toll of [0.01, 0.05, 0.2, 0.5, 0.9, 1]) {
+      const scores = score(
+        [input(1, { missedTurns: 7 }), ...many(20).map((e) => ({ ...e, id: e.id + 10 }))],
+        toll,
+      );
+      expect(chanceOf(scores, 1)).toBeLessThanOrEqual(0.9);
+    }
+  });
+
+  it("finds no chance above 0.90 in 1,000 random inputs", () => {
+    const random = rngFor(2026, 1, "inputs");
+    const actions = ["work", "rest", "explore", "build", "learn", "migrate"] as const;
+    for (let trial = 0; trial < 1000; trial++) {
+      const people = many(random.int(1, 40), () => ({
+        action: actions[random.int(0, 5)]!,
+        missedTurns: random.int(0, 12),
+        resilience: random.next(),
+        skillLevel: random.next(),
+      }));
+      const cause = random.chance(0.5) ? "cataclysm" : "attrition";
+      const scores = computeSurvivalScores(people, random.next(), cause, ruleset, luck(trial));
+      for (const entry of scores.scores) {
+        expect(entry.chance).toBeLessThanOrEqual(0.9);
+        expect(entry.chance).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it("shares what the cap takes among the rest, so the total stays at the toll", () => {
+    const people = [input(1, { missedTurns: 12 }), ...many(9).map((e) => ({ ...e, id: e.id + 1 }))];
+    const scores = score(people, 0.3);
+    expect(scores.scores[0]).toMatchObject({ chance: 0.9, capped: true });
+    for (let id = 2; id <= 10; id++) expect(chanceOf(scores, id)).toBeCloseTo(2.1 / 9, 10);
+    expect(total(scores)).toBeCloseTo(3, 10);
+
+    // Many neglected at once: still the toll, not fewer.
+    const neglected = many(100, (index) => ({ missedTurns: index < 30 ? 9 : 0 }));
+    expect(total(score(neglected, 0.5))).toBeCloseTo(50, 8);
+  });
+
+  it("scores a migrating character in the region they are moving to", () => {
+    const state = world([
+      person(1, { regionId: 1 }),
+      person(2, { regionId: 1, action: "migrate", targetRegionId: 2 }),
+      person(3, { regionId: 2 }),
+    ]);
+    const inputs = survivalInputs(state);
+    expect(inputs.map((entry) => entry.regionId)).toEqual([1, 2, 2]);
+
+    // Region 1 is crowded and twice as dangerous. Region 2 is not.
+    const scores = score(inputs, 0.2, "attrition", { regionFactors: new Map([[1, 2]]) });
+    expect(chanceOf(scores, 1)).toBeCloseTo(2 * chanceOf(scores, 3), 10);
+    // The migrant has left the crowded region: scored with the newcomers' home.
+    expect(chanceOf(scores, 2)).toBe(chanceOf(scores, 3));
+    expect(scores.scores[1]!.regionFactor).toBe(1);
+  });
+
+  it("counts different skills as relevant for different causes", () => {
+    const people = [
+      input(1, { skillId: "storage" }),
+      input(2, { skillId: "masonry" }),
+      ...many(50).map((entry) => ({ ...entry, id: entry.id + 10 })),
+    ];
+    const famine = score(people, 0.2, "attrition", { protectiveSkills: ["storage"] });
+    expect(famine.scores[0]!.protection.relevance).toBe(0.05);
+    expect(famine.scores[1]!.protection.relevance).toBe(0);
+    expect(chanceOf(famine, 1)).toBeLessThan(chanceOf(famine, 2));
+
+    const quake = score(people, 0.2, "cataclysm", { protectiveSkills: ["masonry", "engineering"] });
+    expect(quake.scores[0]!.protection.relevance).toBe(0);
+    expect(quake.scores[1]!.protection.relevance).toBe(0.05);
+    expect(chanceOf(quake, 2)).toBeLessThan(chanceOf(quake, 1));
+  });
+
+  it("weighs luck more in a cataclysm than in attrition", () => {
+    expect(ruleset.cataclysm.indiscriminateShare).toBeGreaterThan(
+      ruleset.survival.attritionLuckWeight,
+    );
+
+    const people = [input(1), input(2, { action: "rest" }), input(3, { missedTurns: 3 })];
+    const spread = (cause: "attrition" | "cataclysm", seed: number) => {
+      const scores = computeSurvivalScores(people, 0.1, cause, ruleset, luck(seed));
+      return { ratio: chanceOf(scores, 3) / chanceOf(scores, 2), luck: scores.luckShare };
+    };
+    let cataclysmLuck = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+      // Attrition with the starting numbers: personal risk in full, every time.
+      expect(spread("attrition", seed)).toEqual({ ratio: expect.closeTo(8 / 0.6, 8), luck: 0 });
+      const event = spread("cataclysm", seed);
+      expect(event.ratio).toBeLessThanOrEqual(8 / 0.6 + 1e-9);
+      expect(event.ratio).toBeGreaterThanOrEqual(1 - 1e-9);
+      cataclysmLuck += event.luck;
+    }
+    // A cataclysm is half indiscriminate on average, more in some, less in others.
+    expect(cataclysmLuck / 500).toBeGreaterThan(0.45);
+    expect(cataclysmLuck / 500).toBeLessThan(0.55);
   });
 
   it("leaves nobody certain to die and nobody certain to survive", () => {
-    const people = crowd(40, (index) => ({
+    const people = many(40, (index) => ({
       action: index % 2 ? "rest" : "work",
       missedTurns: index % 9,
     }));
     for (const toll of [0.01, 0.3, 0.7, 0.95, 1]) {
-      for (const chance of deathChances(people, toll, ruleset).values()) {
-        expect(chance).toBeGreaterThan(0);
-        expect(chance).toBeLessThanOrEqual(0.9);
+      for (const entry of score(people, toll).scores) {
+        expect(entry.chance).toBeGreaterThan(0);
+        expect(entry.chance).toBeLessThanOrEqual(0.9);
       }
     }
-    // No toll, no risk.
-    expect(sum(deathChances(people, 0, ruleset))).toBe(0);
-    expect(deathChances([], 0.5, ruleset).size).toBe(0);
+    expect(total(score(people, 0))).toBe(0);
+    expect(score([], 0.5).scores).toEqual([]);
   });
 
-  it("weighs personal risk less when a disaster is indiscriminate", () => {
-    const people = [person(1), person(2, { action: "rest" }), person(3, { missedTurns: 2 })];
-    const ratio = (share: number) => {
-      const chances = deathChances(people, 0.1, ruleset, { indiscriminateShare: share });
-      return chances.get(3)! / chances.get(2)!;
+  it("returns every factor and its weight for each character", () => {
+    const [entry] = score([input(7, { action: "rest", missedTurns: 2 }), input(8)], 0.1).scores;
+    expect(entry).toMatchObject({
+      id: 7,
+      actionFactor: 0.6,
+      missedTurnMultiplier: 4,
+      regionFactor: 1,
+      protection: { resilience: 0, level: 0, relevance: 0, total: 0 },
+      weight: 2.4,
+      weightAfterLuck: 2.4,
+      capped: false,
+    });
+    // 2.4 against 1, sharing 0.2 expected deaths.
+    expect(entry!.chance).toBeCloseTo((0.2 * 2.4) / 3.4, 12);
+  });
+});
+
+describe("selecting the dead", () => {
+  const dice = (seed: number) => (id: number) => rngFor(seed, 1, `die.${id}`);
+
+  it("returns identical dead and identical breakdowns for the same seed, world, year and inputs", () => {
+    const people = many(300, (index) => ({
+      missedTurns: index % 4,
+      action: index % 3 ? "work" : "rest",
+    }));
+    const run = () => {
+      const scores = computeSurvivalScores(people, 0.25, "cataclysm", ruleset, luck(9));
+      return { scores, dead: selectDead(scores, dice(9)) };
     };
-    expect(ratio(0)).toBeCloseTo(8, 10);
-    expect(ratio(0.5)).toBeLessThan(8);
-    expect(ratio(0.5)).toBeGreaterThan(1);
-    expect(ratio(1)).toBeCloseTo(1, 10);
-    // The total is the toll either way.
-    expect(sum(deathChances(people, 0.1, ruleset, { indiscriminateShare: 0.5 }))).toBeCloseTo(
-      0.3,
-      10,
-    );
+    const first = run();
+    expect(run()).toEqual(first);
+    expect(first.dead.length).toBeGreaterThan(40);
   });
 
-  it("lands near the toll without matching it, over many worlds", () => {
-    const counts: number[] = [];
-    for (let seed = 1; seed <= 400; seed++) {
-      const { record } = applyToll(world(crowd(200)), {
-        toll: 0.25,
-        cause: "famine",
-        rng: rngFor(seed, 1, "famine"),
-        ruleset,
-      });
-      counts.push(record.deaths);
+  it("over 10,000 runs at toll 0.10: nobody always dies, nobody always survives, and deaths average the toll", () => {
+    const people = many(40, (index) => ({
+      action: index % 4 === 0 ? "rest" : index % 5 === 0 ? "explore" : "work",
+      missedTurns: index % 8 === 0 ? 2 : 0,
+    }));
+    const scores = score(people, 0.1);
+    for (const entry of scores.scores) {
+      expect(entry.chance).toBeGreaterThan(0);
+      expect(entry.chance).toBeLessThan(0.9);
     }
-    const mean = counts.reduce((a, b) => a + b, 0) / counts.length;
-    expect(mean).toBeGreaterThan(48.5);
-    expect(mean).toBeLessThan(51.5);
+
+    const runs = 10_000;
+    const deaths = new Map<number, number>(people.map((entry) => [entry.id, 0]));
+    let totalDeaths = 0;
+    for (let seed = 1; seed <= runs; seed++) {
+      const dead = selectDead(scores, dice(seed));
+      totalDeaths += dead.length;
+      for (const id of dead) deaths.set(id, deaths.get(id)! + 1);
+    }
+    for (const count of deaths.values()) {
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThan(runs);
+    }
+    // 0.10 x 40 = 4 a run, within 3 percent.
+    const average = totalDeaths / runs;
+    expect(average).toBeGreaterThan(4 * 0.97);
+    expect(average).toBeLessThan(4 * 1.03);
+  });
+
+  it("lands near the toll without matching it", () => {
+    const scores = score(many(200), 0.25);
+    const counts = Array.from(
+      { length: 400 },
+      (_, seed) => selectDead(scores, dice(seed + 1)).length,
+    );
     expect(new Set(counts).size).toBeGreaterThan(10);
     expect(Math.min(...counts)).toBeGreaterThan(25);
     expect(Math.max(...counts)).toBeLessThan(75);
   });
 
-  it("kills the resting about half as often as the working", () => {
-    const people = crowd(400, (index) => ({ action: index % 2 ? "rest" : "work" }));
-    let rested = 0;
-    let worked = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-      const { state } = applyToll(world(people), {
-        toll: 0.2,
-        cause: "famine",
-        rng: rngFor(seed, 1, "famine"),
-        ruleset,
-      });
-      for (const entry of state.characters) {
-        if (entry.alive) continue;
-        if (entry.action === "rest") rested++;
-        else worked++;
-      }
-    }
-    expect(rested / worked).toBeGreaterThan(0.45);
-    expect(rested / worked).toBeLessThan(0.55);
+  it("gives each character their own die: removing someone changes nobody else's fate", () => {
+    const everyone = many(100);
+    const without = everyone.filter((entry) => entry.id !== 50);
+    // Equal chances for all, so only the dice differ.
+    const dead = (people: SurvivalInput[]) =>
+      selectDead(computeSurvivalScores(people, 0.3, "attrition", ruleset, luck()), dice(4));
+    expect(dead(without)).toEqual(dead(everyone).filter((id) => id !== 50));
   });
 
-  it("records the toll, the expected and actual deaths and the factors, and names nobody", () => {
-    const { state, record } = applyToll(world(crowd(100)), {
-      toll: 0.3,
-      cause: "famine",
-      rng: rngFor(5, 1, "famine"),
+  it("uses the same path for five people as for five thousand", () => {
+    const five = score(many(5), 0.3);
+    const fiveThousand = score(many(5000), 0.3);
+    expect(five.scores[0]!.chance).toBeCloseTo(0.3, 12);
+    expect(fiveThousand.scores[0]!.chance).toBeCloseTo(0.3, 12);
+    // No small-population rule: a toll of everyone, with no cap, takes all five.
+    const uncapped = { ...ruleset, risk: { ...ruleset.risk, probabilityCap: 1 } };
+    const all = computeSurvivalScores(many(5), 1, "cataclysm", uncapped, luck());
+    expect(selectDead(all, dice(1))).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("applying a toll to a world", () => {
+  const apply = (seed: number, people = crowd(200)) =>
+    applyToll(world(people), {
+      toll: 0.25,
+      cause: "attrition",
+      causeOfDeath: "famine",
       ruleset,
+      stream: (key) => rngFor(seed, 50, `famine.${key}`),
     });
+
+  it("marks the dead with the cause, and leaves the already dead as they were", () => {
+    const people = crowd(100);
+    people[0] = { ...people[0]!, alive: false, causeOfDeath: "sickness" };
+    const { state, record } = apply(3, people);
+    expect(state.characters[0]!.causeOfDeath).toBe("sickness");
+    const newlyDead = state.characters.filter((entry) => entry.causeOfDeath === "famine");
+    expect(newlyDead).toHaveLength(record.deaths);
+    expect(record.living).toBe(99);
+    expect(livingCharacters(state)).toHaveLength(99 - record.deaths);
+  });
+
+  it("publishes the toll, the deaths and how each factor weighed, and names nobody", () => {
+    const people = crowd(100, (index) => ({
+      action: index < 50 ? "rest" : "work",
+      missedTurns: index < 10 ? 1 : 0,
+    }));
+    const { record } = apply(5, people);
     expect(record).toMatchObject({
-      toll: 0.3,
+      cause: "attrition",
+      toll: 0.25,
       living: 100,
-      expectedDeaths: 30,
+      expectedDeaths: 25,
+      luckShare: 0,
+      cappedCount: 0,
       factors: {
-        rest: 0.5,
-        explore: 1.1,
+        rest: 0.6,
+        explore: 1.15,
         perMissedTurn: 2,
         chanceCap: 0.9,
-        indiscriminateShare: 0,
+        resilienceWeight: 0.07,
+        levelWeight: 0.05,
+        relevanceBonus: 0.05,
       },
     });
-    expect(record.deaths).toBe(100 - livingCharacters(state).length);
-    expect(
-      state.characters
-        .filter((entry) => !entry.alive)
-        .every((entry) => entry.causeOfDeath === "famine"),
-    ).toBe(true);
+    // Half rested: the average action factor is 0.8.
+    expect(record.averages.actionFactor).toBeCloseTo(0.8, 10);
+    expect(record.averages.missedTurnMultiplier).toBeCloseTo(1.1, 10);
+    expect(record.averages.chance).toBeCloseTo(0.25, 10);
     expect(JSON.stringify(record)).not.toMatch(/"id"|lineage/);
   });
 
-  it("is the same on a replay", () => {
-    const run = () =>
-      applyToll(world(crowd(150, (index) => ({ missedTurns: index % 3 }))), {
-        toll: 0.4,
-        cause: "plague",
-        rng: rngFor(9, 3, "plague"),
-        ruleset,
-      }).state;
-    expect(run()).toEqual(run());
-  });
-});
-
-describe("neglect sickness", () => {
-  it("follows the design's numbers: 1% on the first miss, doubling, never above 90%", () => {
-    expect(sicknessChance(0, ruleset)).toBe(0);
-    expect(sicknessChance(1, ruleset)).toBeCloseTo(0.01, 12);
-    expect(sicknessChance(2, ruleset)).toBeCloseTo(0.02, 12);
-    expect(sicknessChance(4, ruleset)).toBeCloseTo(0.08, 12);
-    // Seven missed turns in a row: a 64 percent chance of fatal sickness that year.
-    expect(sicknessChance(7, ruleset)).toBeCloseTo(0.64, 12);
-    expect(sicknessChance(8, ruleset)).toBe(0.9);
-    expect(sicknessChance(40, ruleset)).toBe(0.9);
-  });
-
-  it("takes its numbers from the ruleset", () => {
-    const harsher = {
-      ...ruleset,
-      risk: {
-        ...ruleset.risk,
-        sicknessBaseChance: 0.05,
-        missedTurnMultiplier: 3,
-        probabilityCap: 0.8,
-      },
-    };
-    expect(sicknessChance(1, harsher)).toBeCloseTo(0.05, 12);
-    expect(sicknessChance(3, harsher)).toBeCloseTo(0.45, 12);
-    expect(sicknessChance(4, harsher)).toBe(0.8);
-  });
-
-  it("never touches a character who has missed no turns", () => {
-    for (let seed = 1; seed <= 50; seed++) {
-      const after = neglectSickness.run(world(crowd(100)), { ruleset, rng: rngFor(seed, 1, "s") });
-      expect(livingCharacters(after)).toHaveLength(100);
-      expect(after.summary.sickness).toEqual({ atRisk: 0, deaths: 0 });
-    }
-  });
-
-  it("kills at about the stated rate, with the cause recorded as sickness", () => {
-    let deaths = 0;
-    const trials = 300;
-    for (let seed = 1; seed <= trials; seed++) {
-      const people = crowd(100, () => ({ missedTurns: 4, submitted: false }));
-      const after = neglectSickness.run(world(people), { ruleset, rng: rngFor(seed, 1, "s") });
-      const dead = after.characters.filter((entry) => !entry.alive);
-      expect(dead.every((entry) => entry.causeOfDeath === "sickness")).toBe(true);
-      deaths += dead.length;
-    }
-    // 8 percent of 100, on average.
-    expect(deaths / trials).toBeGreaterThan(7.4);
-    expect(deaths / trials).toBeLessThan(8.6);
-  });
-
-  it("never kills everyone for certain: even long neglect leaves a one-in-ten chance", () => {
-    let survivors = 0;
-    for (let seed = 1; seed <= 100; seed++) {
-      const people = crowd(50, () => ({ missedTurns: 30 }));
-      survivors += livingCharacters(
-        neglectSickness.run(world(people), { ruleset, rng: rngFor(seed, 1, "s") }),
-      ).length;
-    }
-    expect(survivors / 5000).toBeGreaterThan(0.07);
-    expect(survivors / 5000).toBeLessThan(0.13);
-  });
-
-  it("leaves the already dead alone", () => {
-    const people = [person(1, { alive: false, causeOfDeath: "famine", missedTurns: 9 })];
-    const after = neglectSickness.run(world(people), { ruleset, rng: rngFor(1, 1, "s") });
-    expect(after.characters[0]!.causeOfDeath).toBe("famine");
-    expect(after.summary.sickness).toEqual({ atRisk: 0, deaths: 0 });
-  });
-});
-
-describe("cataclysms", () => {
-  const YEARS = 200_000;
-
-  it("fires on about 0.8% of years when nothing blocks it", () => {
-    let fired = 0;
-    for (let year = 1; year <= YEARS; year++) {
-      if (
-        rollCataclysm({ year, lastCataclysmYear: null }, rngFor(11, year, "cataclysm"), ruleset)
-      ) {
-        fired++;
-      }
-    }
-    expect(fired / YEARS).toBeGreaterThan(0.0072);
-    expect(fired / YEARS).toBeLessThan(0.0088);
-  });
-
-  it("splits 70 / 25 / 5 between minor, major and extinction-level", () => {
-    const counts = { minor: 0, major: 0, extinction: 0 };
-    for (let index = 1; index <= YEARS; index++)
-      counts[rollTier(rngFor(3, index, "tier"), ruleset)]++;
-    expect(counts.minor / YEARS).toBeCloseTo(0.7, 2);
-    expect(counts.major / YEARS).toBeCloseTo(0.25, 2);
-    expect(counts.extinction / YEARS).toBeCloseTo(0.05, 2);
-  });
-
-  it("keeps each tier's toll inside its range", () => {
-    const ranges = { minor: [0.05, 0.1], major: [0.15, 0.3], extinction: [0.4, 0.7] } as const;
-    const seen = { minor: [1, 0], major: [1, 0], extinction: [1, 0] };
-    const certain = { ...ruleset, cataclysm: { ...ruleset.cataclysm, dailyChance: 1 } };
-    for (let year = 1; year <= 20_000; year++) {
-      const roll = rollCataclysm({ year, lastCataclysmYear: null }, rngFor(5, year, "c"), certain)!;
-      const [low, high] = ranges[roll.tier];
-      expect(roll.toll).toBeGreaterThanOrEqual(low);
-      expect(roll.toll).toBeLessThanOrEqual(high);
-      seen[roll.tier] = [
-        Math.min(seen[roll.tier][0]!, roll.toll),
-        Math.max(seen[roll.tier][1]!, roll.toll),
-      ];
-    }
-    // The whole range is used.
-    expect(seen.minor[0]).toBeLessThan(0.052);
-    expect(seen.minor[1]).toBeGreaterThan(0.098);
-    expect(seen.extinction[1]).toBeGreaterThan(0.68);
-  });
-
-  it("picks among the six Stone Age events, and never a minor meteor", () => {
-    const certain = { ...ruleset, cataclysm: { ...ruleset.cataclysm, dailyChance: 1 } };
-    const seen = new Map<string, Set<string>>();
-    for (let year = 1; year <= 20_000; year++) {
-      const roll = rollCataclysm({ year, lastCataclysmYear: null }, rngFor(8, year, "c"), certain)!;
-      if (!seen.has(roll.type.id)) seen.set(roll.type.id, new Set());
-      seen.get(roll.type.id)!.add(roll.tier);
-    }
-    expect([...seen.keys()].sort()).toEqual([
-      "earthquake",
-      "great_flood",
-      "ice_age",
-      "megadrought",
-      "meteor_impact",
-      "volcanic_winter",
-    ]);
-    expect([...seen.get("meteor_impact")!].sort()).toEqual(["extinction", "major"]);
-    expect([...seen.get("earthquake")!].sort()).toEqual(["extinction", "major", "minor"]);
-  });
-
-  it("cannot strike again for 30 years after one has", () => {
-    expect(cataclysmPossible(10, null, ruleset)).toBe(true);
-    expect(cataclysmPossible(11, 10, ruleset)).toBe(false);
-    expect(cataclysmPossible(40, 10, ruleset)).toBe(false);
-    expect(cataclysmPossible(41, 10, ruleset)).toBe(true);
-
-    const certain = { ...ruleset, cataclysm: { ...ruleset.cataclysm, dailyChance: 1 } };
-    let last: number | null = null;
-    const struck: number[] = [];
-    for (let year = 1; year <= 200; year++) {
-      if (rollCataclysm({ year, lastCataclysmYear: last }, rngFor(2, year, "c"), certain)) {
-        struck.push(year);
-        last = year;
-      }
-    }
-    expect(struck).toEqual([1, 32, 63, 94, 125, 156, 187]);
-  });
-
-  it("draws the same random numbers whether or not it fires", () => {
-    const after = (chance: number) => {
-      const rng = rngFor(4, 9, "c");
-      rollCataclysm({ year: 9, lastCataclysmYear: null }, rng, {
-        ...ruleset,
-        cataclysm: { ...ruleset.cataclysm, dailyChance: chance },
-      });
-      return rng.next();
-    };
-    expect(after(0)).toBe(after(1));
-  });
-
-  it("takes about its toll, at random, and records what happened", () => {
-    const flood = {
-      tier: "major" as const,
-      type: {
-        id: "great_flood",
-        name: "Great flood",
-        damagesFood: true,
-        tiers: ["major"] as const,
-      },
-      toll: 0.25,
-    };
-    const before = world(crowd(400));
-    const after = strike(before, flood, rngFor(6, 50, "cataclysm"), ruleset);
-
-    const dead = after.characters.filter((entry) => !entry.alive);
-    expect(dead.length).toBeGreaterThan(70);
-    expect(dead.length).toBeLessThan(130);
-    expect(dead.every((entry) => entry.causeOfDeath === "great_flood")).toBe(true);
-    // Stored food is lost with it, and the lockout starts.
-    expect(after.regions[0]!.foodReserve).toBeCloseTo(60, 10);
-    expect(after.world.lastCataclysmYear).toBe(50);
-    expect(after.summary.cataclysm).toMatchObject({
-      type: "great_flood",
-      name: "Great flood",
-      tier: "major",
-      toll: 0.25,
-      living: 400,
-      expectedDeaths: 100,
-      deaths: dead.length,
-      factors: { indiscriminateShare: 0.5 },
-    });
-  });
-
-  it("leaves stored food alone when the event does not damage food", () => {
-    const quake = {
-      tier: "minor" as const,
-      type: { id: "earthquake", name: "Earthquake", damagesFood: false, tiers: ["minor"] as const },
-      toll: 0.08,
-    };
-    expect(
-      strike(world(crowd(50)), quake, rngFor(1, 1, "c"), ruleset).regions[0]!.foodReserve,
-    ).toBe(80);
-  });
-
-  it("falls only on those attrition left, and is less choosy than attrition", () => {
-    const people = crowd(300, (index) => ({ action: index % 2 ? "rest" : "work" }));
-    people[0] = { ...people[0]!, alive: false, causeOfDeath: "famine" };
-    const major = {
-      tier: "major" as const,
-      type: { id: "earthquake", name: "Earthquake", damagesFood: false, tiers: ["major"] as const },
-      toll: 0.3,
-    };
-
-    let rested = 0;
-    let worked = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-      const after = strike(world(people), major, rngFor(seed, 1, "c"), ruleset);
-      expect(after.characters[0]!.causeOfDeath).toBe("famine");
-      for (const entry of after.characters.slice(1)) {
-        if (entry.alive) continue;
-        if (entry.action === "rest") rested++;
-        else worked++;
-      }
-    }
-    // Attrition would give 0.5. A cataclysm, half indiscriminate, gives about 0.71.
-    expect(rested / worked).toBeGreaterThan(0.64);
-    expect(rested / worked).toBeLessThan(0.78);
-  });
-
-  it("publishes nothing in a year without one", () => {
-    const quiet = { ...ruleset, cataclysm: { ...ruleset.cataclysm, dailyChance: 0 } };
-    const before = world(crowd(10));
-    const after = cataclysm.run(before, { ruleset: quiet, rng: rngFor(1, 1, "cataclysm") });
-    expect(after).toBe(before);
-    expect(after.summary).toEqual({});
+  it("is the same on a replay, and different with another seed", () => {
+    expect(apply(8)).toEqual(apply(8));
+    expect(apply(8).state).not.toEqual(apply(9).state);
   });
 });

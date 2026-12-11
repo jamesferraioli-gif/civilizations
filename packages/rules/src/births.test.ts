@@ -13,6 +13,7 @@ import {
   projectBirthYears,
   registerStep,
   runYearSteps,
+  stepContext,
 } from "./index";
 
 const ruleset: Ruleset = RULESET_DEFAULTS;
@@ -43,6 +44,8 @@ const state = (living: number, queued: number): YearState => ({
     knowledge: 0,
     stability: 100,
     lastCataclysmYear: null,
+    outputMultiplier: 1,
+    outputPenaltyUntilYear: null,
   },
   regions: [
     {
@@ -153,14 +156,16 @@ describe("births", () => {
   });
 
   it("puts newborns in the homeland, and has none without a discovered region", () => {
-    const after = births.run(state(100, 10), { ruleset, rng: undefined as never });
+    const after = births.run(state(100, 10), stepContext(state(100, 10).world, "births", ruleset));
     expect(after.births).toEqual(
       [1000, 1001, 1002, 1003, 1004].map((lineageId) => ({ lineageId, regionId: 1 })),
     );
     expect(after.summary.births).toEqual({ born: 5, waiting: 5, populationCap: 1000 });
 
     const lost = { ...state(100, 10), regions: [] };
-    expect(births.run(lost, { ruleset, rng: undefined as never }).births).toEqual([]);
+    expect(births.run(lost, stepContext(state(100, 10).world, "births", ruleset)).births).toEqual(
+      [],
+    );
   });
 
   describe("projected birth years", () => {

@@ -134,10 +134,21 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
         current_year: YEAR + 1,
       });
       expect((await summaryOf()).tally).toEqual({
-        food: { produced: 27, needed: 20, shortfall: 0, reserve: 11 },
+        food: {
+          produced: 27,
+          exploreCost: 0,
+          consumed: 20,
+          shortfall: 0,
+          spoiled: 0,
+          reserve: 11,
+          outputMultiplier: 1,
+        },
         knowledge: { discoveries: 0, gained: 0, total: 3 },
-        labour: 3,
+        // No project exists to take the labour.
+        labour: { total: 3, unspent: 3 },
         stability: { before: 60, after: 65 },
+        // 11 in store would not feed 20 people for a year.
+        indicators: { foodReserveLow: true },
       });
     });
 
@@ -149,7 +160,13 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
 
       // 5 x 0.25 = 1.25 produced, 10 needed, 1.5 in store: 7.25 short.
       const tally = (await summaryOf()).tally;
-      expect(tally.food).toEqual({ produced: 1.25, needed: 10, shortfall: 7.25, reserve: 0 });
+      expect(tally.food).toMatchObject({
+        produced: 1.25,
+        consumed: 10,
+        shortfall: 7.25,
+        reserve: 0,
+      });
+      expect(tally.indicators).toEqual({ foodReserveLow: true });
       // 60 - 40 x 7.25/10 = 31.
       expect((await worldRow()).stability).toBeCloseTo(31, 10);
     });
@@ -174,6 +191,55 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       await resolveYear(deps(), worldId, YEAR);
       const rows = await database.sql`select missed_turns from characters order by id`;
       expect(rows.map((row) => row.missed_turns)).toEqual([0, 0, 0, 3, 3, 3]);
+    });
+
+    it("leaves a player who submitted on 0 even if their count was somehow not cleared", async () => {
+      await setup(QUIET);
+      // An action row with a stale count: the resolver goes by the action.
+      await people(2, "rest", 5, "stale");
+      await resolveYear(deps(), worldId, YEAR);
+      const rows = await database.sql`select missed_turns from characters order by id`;
+      expect(rows.map((row) => row.missed_turns)).toEqual([0, 0]);
+    });
+
+    it("does not double-count a miss when a failed year is run again", async () => {
+      await setup(QUIET);
+      await people(2, null, 1, "missed");
+      let broken = true;
+      const registry = buildRegistry();
+      registerStep(registry, "goldAndPublish", {
+        name: "fails once",
+        run: (state) => {
+          if (broken) throw new Error("not yet");
+          return state;
+        },
+      });
+      expect((await resolveYear(deps({ registry }), worldId, YEAR)).status).toBe("failed");
+      const during = await database.sql`select missed_turns from characters order by id`;
+      expect(during.map((row) => row.missed_turns)).toEqual([1, 1]);
+
+      broken = false;
+      expect((await resolveYear(deps({ registry }), worldId, YEAR)).status).toBe("resolved");
+      const after = await database.sql`select missed_turns from characters order by id`;
+      expect(after.map((row) => row.missed_turns)).toEqual([2, 2]);
+    });
+
+    it("gives the same sickness deaths on a replay", async () => {
+      const dead: number[][] = [];
+      for (let run = 0; run < 2; run++) {
+        await setup({
+          ...RULESET_DEFAULTS,
+          cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+        });
+        await people(300, null, 4, "gone");
+        await resolveYear(deps(), worldId, YEAR);
+        const rows = await database.sql`
+          select lineage_id from characters where died_year = ${YEAR} order by lineage_id
+        `;
+        dead.push(rows.map((row) => Number(row.lineage_id)));
+      }
+      expect(dead[0]!.length).toBeGreaterThan(20);
+      expect(dead[1]).toEqual(dead[0]);
     });
 
     it("never makes a player who acts sick, and takes most of the long neglected", async () => {
@@ -216,7 +282,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 1 },
     };
 
-    it("strikes, takes about its toll, damages stored food, and is published afterwards", async () => {
+    it("strikes, takes about its toll, stores a record, and is published afterwards", async () => {
       await setup(CERTAIN, { reserve: 500 });
       await people(300, "work");
 
@@ -225,18 +291,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
 
       const summary = await summaryOf();
       const event = summary.cataclysm;
-      expect(["minor", "major", "extinction"]).toContain(event.tier);
-      expect([
-        "megadrought",
-        "great_flood",
-        "earthquake",
-        "volcanic_winter",
-        "ice_age",
-        "meteor_impact",
-      ]).toContain(event.type);
-      expect(event).toMatchObject({ living: 300, deaths: result.deaths });
+      expect(event).toMatchObject({ cause: "cataclysm", living: 300, deaths: result.deaths });
       expect(event.expectedDeaths).toBeCloseTo(event.toll * 300, 8);
-      // Near the toll, not exactly on it.
+      // Each person has their own die, so the count is near the toll, not exactly on it.
       expect(Math.abs(result.deaths - event.expectedDeaths)).toBeLessThan(40);
       expect(result.deaths).toBeGreaterThan(0);
 
@@ -245,26 +302,82 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       expect(dead).toHaveLength(result.deaths);
       expect(dead.every((row) => row.cause_of_death === event.type)).toBe(true);
       expect(summary.deathsByCause).toEqual({ [event.type]: result.deaths });
-      expect((await worldRow()).last_cataclysm_year).toBe(YEAR);
 
-      // 500 + 600 - 300 = 800 before it struck.
-      const [region] =
-        await database.sql`select food_reserve from regions where id = ${homelandId}`;
-      if (event.foodDamaged) expect(region!.food_reserve).toBeCloseTo(800 * (1 - event.toll), 6);
-      else expect(region!.food_reserve).toBe(800);
+      // The record in the cataclysms table.
+      const records = await database.sql`select * from cataclysms`;
+      expect(records).toHaveLength(1);
+      const record = records[0]!;
+      expect(["minor", "major", "extinction"]).toContain(record.tier);
+      expect([
+        "megadrought",
+        "great_flood",
+        "earthquake",
+        "volcanic_winter",
+        "ice_age",
+        "meteor_impact",
+      ]).toContain(record.type);
+      expect(record).toMatchObject({
+        year: YEAR,
+        tier: event.tier,
+        type: event.type,
+        toll_pct: event.toll,
+        effect_years: event.effectYears,
+      });
+      expect(Number(record.world_id)).toBe(worldId);
+      expect(record.region_ids.map(Number)).toEqual([homelandId]);
+      const ranges = { minor: [1, 1], major: [2, 4], extinction: [5, 8] } as const;
+      const [low, high] = ranges[record.tier as keyof typeof ranges];
+      expect(record.effect_years).toBeGreaterThanOrEqual(low);
+      expect(record.effect_years).toBeLessThanOrEqual(high);
+
+      // The lasting effect is stored on the world.
+      const world = await worldRow();
+      expect(world.last_cataclysm_year).toBe(YEAR);
+      expect(world.output_penalty_until_year).toBe(YEAR + record.effect_years);
+      expect(world.output_multiplier).toBeLessThan(1);
     });
 
-    it("cannot strike again for 30 years, even at certain odds", async () => {
+    it("reduces food output for the years of its effect, then lets it recover", async () => {
+      await setup(QUIET, { reserve: 0 });
+      await people(10, "work");
+      // A major cataclysm struck last year: output at 0.65 for this year and the next.
+      await database.sql`
+        update worlds set output_multiplier = 0.65, output_penalty_until_year = ${YEAR + 1},
+                          last_cataclysm_year = ${YEAR - 1}
+      `;
+      const produced: number[] = [];
+      for (let year = YEAR; year < YEAR + 3; year++) {
+        await database.sql`
+          insert into actions (character_id, year, action_type)
+          select id, ${year}, 'work' from characters where died_year is null
+          on conflict do nothing
+        `;
+        await resolveYear(deps(), worldId, year);
+        produced.push((await summaryOf(year)).tally.food.produced);
+      }
+      // 10 workers x 2 = 20 normally. 13 while the effect lasts.
+      expect(produced).toEqual([13, 13, 20]);
+    });
+
+    it("cannot strike in the 29 years after one, and can in the thirtieth", async () => {
       await setup(CERTAIN, { reserve: 100_000 });
-      await people(40, "work");
+      await people(60, "work");
       const struck: number[] = [];
-      for (let year = YEAR; year < YEAR + 33; year++) {
+      for (let year = YEAR; year < YEAR + 32; year++) {
+        await database.sql`
+          insert into actions (character_id, year, action_type)
+          select id, ${year}, 'work' from characters where died_year is null
+          on conflict do nothing
+        `;
         const result = await resolveYear(deps(), worldId, year);
         if (result.status !== "resolved") throw new Error(`year ${year}: ${result.status}`);
         if (result.newWorldNumber !== null) throw new Error("the test world died out");
         if ((await summaryOf(year)).cataclysm) struck.push(year);
       }
-      expect(struck).toEqual([YEAR, YEAR + 31]);
+      expect(struck).toEqual([YEAR, YEAR + 30]);
+      expect(
+        (await database.sql`select year from cataclysms order by year`).map((row) => row.year),
+      ).toEqual([YEAR, YEAR + 30]);
     });
 
     it("falls only on those who survived attrition", async () => {
@@ -298,6 +411,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       await resolveYear(deps(), worldId, YEAR);
       expect((await summaryOf()).cataclysm).toBeUndefined();
       expect((await worldRow()).last_cataclysm_year).toBeNull();
+      expect(await database.sql`select id from cataclysms`).toHaveLength(0);
     });
   });
 
@@ -350,10 +464,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       expect(ended).toMatchObject({ status: "ended", current_year: YEAR, number: 1 });
       expect(new Date(ended.ended_at).toISOString()).toBe(clock.toISOString());
       expect(ended.final_record).toEqual({
-        yearsLasted: YEAR,
-        furthestEra: 1,
+        years_lasted: YEAR,
+        furthest_era: 1,
         cause: "plague",
-        lastPopulation: 12,
+        last_population: 12,
         knowledge: 3,
       });
       const summary = await summaryOf();
@@ -394,14 +508,129 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       );
     });
 
+    it("carries every queue entry over once, in the same order, with foresight cleared", async () => {
+      await setup(QUIET);
+      await people(4, "work");
+      const waiting = await queued(40, "2026-12-01T00:00:00Z");
+      await database.sql`update queue_entries set foresight = 7, projected_birth_year = 99`;
+      const before = await database.sql`
+        select id, lineage_id, joined_at from queue_entries order by joined_at, id
+      `;
+
+      await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+
+      const [fresh] = await database.sql`select id from worlds where status = 'active'`;
+      const after = await database.sql`
+        select id, lineage_id, joined_at, world_id, foresight from queue_entries order by joined_at, id
+      `;
+      // The same rows, moved: same ids, same joining times, same order. Then the four dead.
+      expect(after.slice(0, 40).map((row) => [row.id, row.lineage_id, row.joined_at])).toEqual(
+        before.map((row) => [row.id, row.lineage_id, row.joined_at]),
+      );
+      expect(after.slice(0, 40).map((row) => Number(row.lineage_id))).toEqual(waiting);
+      expect(after).toHaveLength(44);
+      expect(new Set(after.map((row) => row.lineage_id)).size).toBe(44);
+      expect(after.every((row) => row.world_id === fresh!.id && row.foresight === 0)).toBe(true);
+      expect(
+        await database.sql`select id from queue_entries where world_id = ${worldId}`,
+      ).toHaveLength(0);
+    });
+
+    it("ends a world of five through the same toll as any other: no small-world exception", async () => {
+      // A toll of everyone, with the cap lifted so it can take all five.
+      const total: Ruleset = {
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0, probabilityCap: 1 },
+        cataclysm: {
+          ...RULESET_DEFAULTS.cataclysm,
+          dailyChance: 1,
+          tiers: {
+            minor: { ...RULESET_DEFAULTS.cataclysm.tiers.minor, tollMin: 1, tollMax: 1 },
+            major: { ...RULESET_DEFAULTS.cataclysm.tiers.major, tollMin: 1, tollMax: 1 },
+            extinction: { ...RULESET_DEFAULTS.cataclysm.tiers.extinction, tollMin: 1, tollMax: 1 },
+          },
+        },
+      };
+      await setup(total);
+      await people(5, "work");
+      // The deployed registry and nothing else: the ordinary cataclysm path.
+      const result = await resolveYear(deps(), worldId, YEAR);
+      expect(result).toMatchObject({ status: "resolved", deaths: 5, living: 0, newWorldNumber: 2 });
+
+      const ended = await worldRow();
+      expect(ended.status).toBe("ended");
+      // What finished it is named: the cataclysm's type.
+      const [record] = await database.sql`select type, toll_pct from cataclysms`;
+      expect(record!.toll_pct).toBe(1);
+      expect(ended.final_record).toMatchObject({ years_lasted: YEAR, cause: record!.type });
+    });
+
+    it("names sickness as the cause when neglect took the last of them", async () => {
+      await setup({
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 1, probabilityCap: 1 },
+        cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+      });
+      await people(3, null, 2);
+      const result = await resolveYear(deps(), worldId, YEAR);
+      expect(result).toMatchObject({ deaths: 3, newWorldNumber: 2 });
+      expect((await worldRow()).final_record).toMatchObject({ cause: "sickness" });
+    });
+
+    it("records the furthest era a world reached, even if it had fallen back since", async () => {
+      await setup(QUIET);
+      await people(2, "work");
+      // The world once reached the third era, and is back in the second.
+      await database.sql`update worlds set era = 2`;
+      await database.sql`
+        insert into year_results (world_id, year, summary)
+        values (${worldId}, ${YEAR - 1}, '{"era": 3}'::jsonb)
+      `;
+      await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+      expect((await worldRow()).final_record).toMatchObject({ furthest_era: 3 });
+      expect((await summaryOf()).era).toBe(2);
+    });
+
+    it("leaves the old world's results and characters readable and unchanged", async () => {
+      await setup(QUIET);
+      await people(6, "work");
+      await queued(25, "2026-12-01T00:00:00Z");
+      await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+      const old = async () => ({
+        results:
+          await database.sql`select * from year_results where world_id = ${worldId} order by id`,
+        characters:
+          await database.sql`select * from characters where world_id = ${worldId} order by id`,
+        world: await database.sql`select * from worlds where id = ${worldId}`,
+        ticks: await database.sql`select * from tick_runs where world_id = ${worldId} order by id`,
+      });
+      const atTheEnd = await old();
+      expect(atTheEnd.characters).toHaveLength(6);
+      expect(atTheEnd.results).toHaveLength(1);
+
+      // The new world plays three years.
+      const [active] = await listActiveWorlds(database.db);
+      for (let year = 1; year <= 3; year++) {
+        clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
+        expect((await resolveYear(deps(), active!.id, year)).status).toBe("resolved");
+      }
+      expect(await old()).toEqual(atTheEnd);
+    });
+
     it("changes nothing if the ended year is run again, and the new world then plays on", async () => {
       await setup(QUIET);
       await people(3, "work");
       await queued(30, "2026-12-01T00:00:00Z");
       await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
 
-      expect(await resolveYear(deps(), worldId, YEAR)).toMatchObject({ status: "not_resolvable" });
+      // The same tick again, twice: still exactly one new world.
+      for (let again = 0; again < 2; again++) {
+        expect(await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR)).toMatchObject({
+          status: "not_resolvable",
+        });
+      }
       expect(await database.sql`select id from worlds`).toHaveLength(2);
+      expect(await database.sql`select id from worlds where status = 'active'`).toHaveLength(1);
 
       const [active] = await listActiveWorlds(database.db);
       expect(active).toMatchObject({ number: 2, year: 1, yearStartedAt: clock });

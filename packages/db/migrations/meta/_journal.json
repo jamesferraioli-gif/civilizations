@@ -43,6 +43,13 @@
       "when": 1796989391984,
       "tag": "0005_tally-cataclysm-extinction",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796990612777,
+      "tag": "0006_neglect-and-cataclysms",
+      "breakpoints": true
     }
   ]
 }

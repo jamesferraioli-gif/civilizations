@@ -99,7 +99,7 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
             last?.food
               ? last.food.shortfall > 0
                 ? `Last year fell ${foodText(last.food.shortfall)} short`
-                : `Last year: ${foodText(last.food.produced)} gathered, ${foodText(last.food.needed)} needed`
+                : `Last year: ${foodText(last.food.produced)} gathered, ${foodText(last.food.consumed)} eaten`
               : "What is left after everyone has eaten"
           }
         />
@@ -114,6 +114,15 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
           note={`Out of ${data.stability.max}. Falls in hungry years`}
         />
       </dl>
+
+      {data.risks.food_reserve_low && data.population.living > 0 && (
+        <p role="alert" className="rounded-lg border border-amber-800 bg-amber-950/30 p-4 text-sm">
+          <strong className="text-amber-200">Food is running low.</strong>{" "}
+          <span className="text-stone-300">
+            There is less in store than everyone eats in a year. A bad year now means hunger.
+          </span>
+        </p>
+      )}
 
       {data.previous_world && (
         <p className="rounded-lg border border-stone-800 p-4 text-sm text-stone-300">

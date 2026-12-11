@@ -1,54 +1,89 @@
+import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
 import type { YearStepHandler } from "./pipeline";
-import { type YearRegion, type YearState, livingCharacters, withSummary } from "./state";
+import {
+  YEAR_ACTION_TYPES,
+  type YearActionType,
+  type YearState,
+  livingCharacters,
+  withSummary,
+} from "./state";
 
 /**
  * The tally: the first step of a year. It adds up what everyone did into food
  * produced and eaten, knowledge from discoveries, labour for shared projects,
- * and stability.
+ * and stability, and it raises the risk indicators the dashboard shows.
  *
- * It decides nothing about who lives. A shortfall is recorded here; what it
- * costs in lives is for the attrition rules.
+ * It decides nothing about who lives. A shortfall or a low reserve is recorded
+ * here; what it costs in lives is for the attrition rules, which read this.
  *
- * Stone Age numbers only, for now. Each region feeds itself.
+ * A character who submitted nothing is counted as doing their default action,
+ * Work. That is settled when the year is loaded, before this runs.
  */
+
+/**
+ * Food one character produces in a year, by what they did. Keyed by action so
+ * later eras and skills can extend it; every era uses the Stone Age numbers for now.
+ */
+export function foodProduced(action: YearActionType, era: number, ruleset: Ruleset): number {
+  const table: Record<number, Partial<Record<YearActionType, number>>> = {
+    1: { work: ruleset.stoneAge.workFood, rest: ruleset.stoneAge.restFood },
+  };
+  // Build, Learn, Migrate and Explore produce no food.
+  return (table[era] ?? table[1]!)[action] ?? 0;
+}
+
+// eslint-disable-next-line civ/no-numeric-literals -- The precision food is kept to, not a game number.
+const FOOD_PARTS = 1000;
+
+/**
+ * Food is kept to a thousandth of a unit. Rounding every amount to that grid
+ * stops tiny floating-point errors building up over hundreds of years.
+ */
+export function roundFood(amount: number): number {
+  return Math.round(amount * FOOD_PARTS) / FOOD_PARTS;
+}
 
 export interface RegionTally {
   regionId: number;
   people: number;
   produced: number;
-  /** Food eaten, and food spent on exploring. */
-  needed: number;
-  /** How much of what was needed could not be found, after the reserve. */
+  /** Food spent on exploring. */
+  exploreCost: number;
+  /** Food eaten: the people times what one person eats. */
+  consumed: number;
+  /** How much of what was needed could not be found, even from the reserve. */
   shortfall: number;
+  /** Food thrown away because the region cannot keep that much. */
+  spoiled: number;
   reserve: number;
 }
 
-/** One region's food for the year. */
-export function tallyRegion(
-  region: YearRegion,
-  actions: readonly string[],
-  ruleset: Ruleset,
-): RegionTally {
-  const { workFood, restFood, exploreFoodCost, foodPerPerson } = ruleset.stoneAge;
-  let produced = 0;
-  let exploring = 0;
-  for (const action of actions) {
-    if (action === "work") produced += workFood;
-    else if (action === "rest") produced += restFood;
-    else if (action === "explore") exploring += exploreFoodCost;
-    // Build, Learn and Migrate produce no food.
-  }
-  const needed = actions.length * foodPerPerson + exploring;
-  const balance = region.foodReserve + produced - needed;
-  return {
-    regionId: region.id,
-    people: actions.length,
-    produced,
-    needed,
-    shortfall: Math.max(-balance, 0),
-    reserve: Math.max(balance, 0),
+export interface TallyResult {
+  regions: RegionTally[];
+  food: {
+    produced: number;
+    exploreCost: number;
+    consumed: number;
+    shortfall: number;
+    spoiled: number;
+    reserve: number;
+    /** What output was multiplied by this year. Below 1 after a cataclysm. */
+    outputMultiplier: number;
   };
+  knowledge: { discoveries: number; gained: number; total: number };
+  /** One unit for each Build. With no project to take it, all of it is unspent. */
+  labour: { total: number; unspent: number };
+  stability: { before: number; after: number };
+  indicators: {
+    /** True when the food in store would not feed the living for one year. */
+    foodReserveLow: boolean;
+  };
+  /**
+   * How many took each action. For working out the totals above only: actions
+   * are blind, so this must never be published.
+   */
+  actionCounts: Record<YearActionType, number>;
 }
 
 /**
@@ -68,60 +103,113 @@ export function nextStability(
   return Math.min(Math.max(current + change, 0), max);
 }
 
+/**
+ * Totals one year. Pure: the same state, ruleset and seed always give the same
+ * result. Each explorer rolls for a discovery on their own stream.
+ */
+export function tallyYear(
+  state: YearState,
+  ruleset: Ruleset,
+  stream: (characterId: number) => Rng,
+): TallyResult {
+  const { exploreFoodCost, foodPerPerson, exploreDiscoveryChance, knowledgePerDiscovery } =
+    ruleset.stoneAge;
+  const living = livingCharacters(state);
+  const { era, year, outputMultiplier, outputPenaltyUntilYear } = state.world;
+  const multiplier =
+    outputPenaltyUntilYear !== null && year <= outputPenaltyUntilYear ? outputMultiplier : 1;
+
+  const actionCounts = Object.fromEntries(YEAR_ACTION_TYPES.map((action) => [action, 0])) as Record<
+    YearActionType,
+    number
+  >;
+  for (const character of living) actionCounts[character.action]++;
+
+  const regions = state.regions.map((region): RegionTally => {
+    const here = living.filter((character) => character.regionId === region.id);
+    let gathered = 0;
+    let explorers = 0;
+    for (const character of here) {
+      gathered += foodProduced(character.action, era, ruleset);
+      if (character.action === "explore") explorers++;
+    }
+    const produced = roundFood(gathered * multiplier);
+    const exploreCost = roundFood(explorers * exploreFoodCost);
+    const consumed = roundFood(here.length * foodPerPerson);
+    const balance = roundFood(region.foodReserve + produced - exploreCost - consumed);
+    const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears);
+    const kept = Math.min(Math.max(balance, 0), cap);
+    return {
+      regionId: region.id,
+      people: here.length,
+      produced,
+      exploreCost,
+      consumed,
+      shortfall: Math.max(-balance, 0),
+      spoiled: roundFood(Math.max(balance, 0) - kept),
+      reserve: kept,
+    };
+  });
+
+  const discoveries = living.filter(
+    (character) =>
+      character.action === "explore" && stream(character.id).chance(exploreDiscoveryChance),
+  ).length;
+  const gained = discoveries * knowledgePerDiscovery;
+
+  const sum = (pick: (region: RegionTally) => number) =>
+    roundFood(regions.reduce((total, region) => total + pick(region), 0));
+  const food = {
+    produced: sum((region) => region.produced),
+    exploreCost: sum((region) => region.exploreCost),
+    consumed: sum((region) => region.consumed),
+    shortfall: sum((region) => region.shortfall),
+    spoiled: sum((region) => region.spoiled),
+    reserve: sum((region) => region.reserve),
+    outputMultiplier: multiplier,
+  };
+
+  return {
+    regions,
+    food,
+    knowledge: { discoveries, gained, total: state.world.knowledge + gained },
+    // Shared projects do not exist yet, so nothing can take the labour.
+    labour: { total: actionCounts.build, unspent: actionCounts.build },
+    stability: {
+      before: state.world.stability,
+      after: nextStability(
+        state.world.stability,
+        { needed: food.consumed + food.exploreCost, shortfall: food.shortfall },
+        ruleset,
+      ),
+    },
+    indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },
+    actionCounts,
+  };
+}
+
 export const tally: YearStepHandler = {
   name: "tally",
-  run(state, { ruleset, rng }): YearState {
-    const living = livingCharacters(state);
-
-    const regions = state.regions.map((region) => {
-      const actions = living
-        .filter((character) => character.regionId === region.id)
-        .map((character) => character.action);
-      return { region, result: tallyRegion(region, actions, ruleset) };
-    });
-
-    // One roll for each explorer, in id order.
-    const discoveries = living.filter(
-      (character) =>
-        character.action === "explore" && rng.chance(ruleset.stoneAge.exploreDiscoveryChance),
-    ).length;
-    const knowledgeGained = discoveries * ruleset.stoneAge.knowledgePerDiscovery;
-
-    const labour = living.filter((character) => character.action === "build").length;
-
-    const food = regions.reduce(
-      (total, { result }) => ({
-        produced: total.produced + result.produced,
-        needed: total.needed + result.needed,
-        shortfall: total.shortfall + result.shortfall,
-        reserve: total.reserve + result.reserve,
-      }),
-      { produced: 0, needed: 0, shortfall: 0, reserve: 0 },
-    );
-    const stability = nextStability(state.world.stability, food, ruleset);
-
+  run(state, { ruleset, stream }): YearState {
+    const result = tallyYear(state, ruleset, (id) => stream(`explore.${id}`));
+    const reserves = new Map(result.regions.map((region) => [region.regionId, region.reserve]));
+    // Published: totals only. The per-action counts stay behind.
+    const { actionCounts: _private, regions: _regions, ...published } = result;
     return withSummary(
       {
         ...state,
         world: {
           ...state.world,
-          knowledge: state.world.knowledge + knowledgeGained,
-          stability,
+          knowledge: result.knowledge.total,
+          stability: result.stability.after,
         },
-        regions: regions.map(({ region, result }) => ({ ...region, foodReserve: result.reserve })),
+        regions: state.regions.map((region) => ({
+          ...region,
+          foodReserve: reserves.get(region.id) ?? region.foodReserve,
+        })),
       },
       "tally",
-      // Totals only. Never how many chose each action.
-      {
-        food,
-        knowledge: {
-          discoveries,
-          gained: knowledgeGained,
-          total: state.world.knowledge + knowledgeGained,
-        },
-        labour,
-        stability: { before: state.world.stability, after: stability },
-      },
+      published,
     );
   },
 };

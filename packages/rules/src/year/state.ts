@@ -53,6 +53,18 @@ export interface YearBirth {
   regionId: number;
 }
 
+/** A cataclysm, as it is recorded. */
+export interface YearCataclysm {
+  tier: "minor" | "major" | "extinction";
+  type: string;
+  /** The share of the living it was expected to take. */
+  tollPct: number;
+  /** The regions it struck. */
+  regionIds: number[];
+  /** How many years after it output stays reduced. */
+  effectYears: number;
+}
+
 export interface YearState {
   world: {
     id: number;
@@ -67,6 +79,10 @@ export interface YearState {
     stability: number;
     /** The year the last cataclysm struck, or null if none has. */
     lastCataclysmYear: number | null;
+    /** What food output is multiplied by while a cataclysm's effect lasts. 1 when none does. */
+    outputMultiplier: number;
+    /** The last year the output multiplier applies to, or null when none does. */
+    outputPenaltyUntilYear: number | null;
   };
   regions: readonly YearRegion[];
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */
@@ -75,6 +91,8 @@ export interface YearState {
   queue: readonly YearQueueEntry[];
   /** Births decided this year. The lineages named here leave the queue. */
   births: readonly YearBirth[];
+  /** The cataclysm that struck this year, if one did. Saved as its own record. */
+  cataclysm?: YearCataclysm | null;
   /**
    * What each step wants recorded in the year's public result, keyed by the
    * step's name. Actions are blind: never put an individual's choice here.

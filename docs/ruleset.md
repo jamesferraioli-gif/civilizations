@@ -41,29 +41,31 @@ no number and one was chosen only so the game can run; these need a decision or 
 
 ### risk
 
-| Parameter              | Default | Unit       | Source      | Meaning                                                         |
-| ---------------------- | ------- | ---------- | ----------- | --------------------------------------------------------------- |
-| `missedTurnMultiplier` | 2       | multiplier | Design      | Risk is multiplied by this for each consecutive missed turn.    |
-| `sicknessBaseChance`   | 0.01    | chance     | Design      | Chance of fatal sickness on the first missed turn.              |
-| `probabilityCap`       | 0.9     | chance     | Design      | No chance of death rises above this, so death is never certain. |
-| `restRiskModifier`     | 0.5     | modifier   | Placeholder | Multiplies the risk of a character who rested.                  |
-| `exploreRiskModifier`  | 1.1     | modifier   | Placeholder | Multiplies the risk of a character who explored.                |
+| Parameter              | Default | Unit       | Source | Meaning                                                         |
+| ---------------------- | ------- | ---------- | ------ | --------------------------------------------------------------- |
+| `missedTurnMultiplier` | 2       | multiplier | Design | Risk is multiplied by this for each consecutive missed turn.    |
+| `sicknessBaseChance`   | 0.01    | chance     | Design | Chance of fatal sickness on the first missed turn.              |
+| `probabilityCap`       | 0.9     | chance     | Design | No chance of death rises above this, so death is never certain. |
+| `restRiskModifier`     | 0.6     | multiplier | Plan   | Multiplies personal risk for a character who rested.            |
+| `exploreRiskModifier`  | 1.15    | multiplier | Plan   | Multiplies personal risk for a character who explored.          |
 
 ### cataclysm
 
-| Parameter                  | Default | Unit   | Source      | Meaning                                                                                                     |
-| -------------------------- | ------- | ------ | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `dailyChance`              | 0.008   | chance | Design      | Chance per day that a cataclysm strikes.                                                                    |
-| `lockoutDays`              | 30      | days   | Design      | Days after a cataclysm when no other can strike.                                                            |
-| `indiscriminateShare`      | 0.5     | share  | Placeholder | How far a cataclysm ignores personal risk: 0 weighs it as attrition does, 1 gives everyone the same chance. |
-| `tiers.minor.share`        | 0.7     | share  | Design      | Share of cataclysms that are minor.                                                                         |
-| `tiers.minor.tollMin`      | 0.05    | toll   | Design      |                                                                                                             |
-| `tiers.minor.tollMax`      | 0.1     | toll   | Design      |                                                                                                             |
-| `tiers.major.share`        | 0.25    | share  | Design      | Share of cataclysms that are major.                                                                         |
-| `tiers.major.tollMin`      | 0.15    | toll   | Design      |                                                                                                             |
-| `tiers.major.tollMax`      | 0.3     | toll   | Design      |                                                                                                             |
-| `tiers.extinction.tollMin` | 0.4     | toll   | Design      |                                                                                                             |
-| `tiers.extinction.tollMax` | 0.7     | toll   | Design      |                                                                                                             |
+| Parameter                                  | Default        | Unit       | Source                      | Meaning                                                                                               |
+| ------------------------------------------ | -------------- | ---------- | --------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `dailyChance`                              | 0.008          | chance     | Design                      | Chance per day that a cataclysm strikes.                                                              |
+| `lockoutDays`                              | 30             | years      | Design                      | After a cataclysm in year Y, none can strike in Y+1 to Y+29. Year Y+30 is open again.                 |
+| `indiscriminateShare`                      | 0.5            | share      | Placeholder                 | The weight of luck in who a cataclysm takes. Each one draws how indiscriminate it is, averaging this. |
+| `tiers.*.effectYearsMin`, `effectYearsMax` | 1–1, 2–4, 5–8  | years      | Design (8 is a placeholder) | Years after the cataclysm in which food output is reduced, for minor, major and extinction-level.     |
+| `tiers.*.outputMultiplier`                 | 0.8, 0.65, 0.5 | multiplier | Placeholder                 | What food output is multiplied by in those years.                                                     |
+| `tiers.minor.share`                        | 0.7            | share      | Design                      | Share of cataclysms that are minor.                                                                   |
+| `tiers.minor.tollMin`                      | 0.05           | toll       | Design                      |                                                                                                       |
+| `tiers.minor.tollMax`                      | 0.1            | toll       | Design                      |                                                                                                       |
+| `tiers.major.share`                        | 0.25           | share      | Design                      | Share of cataclysms that are major.                                                                   |
+| `tiers.major.tollMin`                      | 0.15           | toll       | Design                      |                                                                                                       |
+| `tiers.major.tollMax`                      | 0.3            | toll       | Design                      |                                                                                                       |
+| `tiers.extinction.tollMin`                 | 0.4            | toll       | Design                      |                                                                                                       |
+| `tiers.extinction.tollMax`                 | 0.7            | toll       | Design                      |                                                                                                       |
 
 Extinction-level events have no share of their own: they take whatever minor and major leave,
 which is 0.05 with the defaults. The two shares together cannot exceed 1.
@@ -121,6 +123,20 @@ a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, o
 A character is paid when alive at the end of the year, the era has reached `paidFromEra`,
 and they did not spend the year resting.
 
+### survival
+
+| Parameter             | Default | Unit  | Source      | Meaning                                                  |
+| --------------------- | ------- | ----- | ----------- | -------------------------------------------------------- |
+| `resilienceWeight`    | 0.07    | share | Placeholder | Protection from a character's resilience at its highest. |
+| `levelWeight`         | 0.05    | share | Placeholder | Protection from a skill at its highest level.            |
+| `relevanceBonus`      | 0.05    | share | Placeholder | Protection from a skill that is relevant to the cause.   |
+| `attritionLuckWeight` | 0       | share | Placeholder | The weight of luck in who attrition takes.               |
+
+With resting (0.6) these make a fully prepared character 0.498 times as likely to die as an
+unprepared worker, the design's "about half". The formula and a worked example are in
+`packages/rules/README-survival.md`. The rest and explore factors, the missed-turn base and
+the 0.90 cap are under `risk`, where they already were.
+
 ### stability
 
 | Parameter          | Default | Unit   | Source      | Meaning                                                                     |
@@ -140,14 +156,15 @@ words before real players arrive, by publishing a new version.
 
 ### stoneAge
 
-| Parameter                | Default | Unit      | Source      | Meaning                                            |
-| ------------------------ | ------- | --------- | ----------- | -------------------------------------------------- |
-| `workFood`               | 2       | food      | Placeholder | Food from one character's year of Work.            |
-| `restFood`               | 0.25    | food      | Placeholder | Food from one character's year of Rest.            |
-| `exploreFoodCost`        | 0.5     | food      | Placeholder | Extra food one year of Explore uses up.            |
-| `exploreDiscoveryChance` | 0.02    | chance    | Placeholder | Chance that one year of Explore makes a discovery. |
-| `foodPerPerson`          | 1       | food      | Placeholder | Food one character eats in a year.                 |
-| `knowledgePerDiscovery`  | 1       | knowledge | Placeholder | Knowledge gained from one discovery.               |
+| Parameter                | Default | Unit      | Source      | Meaning                                                                              |
+| ------------------------ | ------- | --------- | ----------- | ------------------------------------------------------------------------------------ |
+| `workFood`               | 2       | food      | Placeholder | Food from one character's year of Work.                                              |
+| `restFood`               | 0.25    | food      | Placeholder | Food from one character's year of Rest.                                              |
+| `exploreFoodCost`        | 0.5     | food      | Placeholder | Extra food one year of Explore uses up.                                              |
+| `exploreDiscoveryChance` | 0.02    | chance    | Placeholder | Chance that one year of Explore makes a discovery.                                   |
+| `foodPerPerson`          | 1       | food      | Placeholder | Food one character eats in a year.                                                   |
+| `knowledgePerDiscovery`  | 1       | knowledge | Placeholder | Knowledge gained from one discovery.                                                 |
+| `reserveCapYears`        | 5       | years     | Placeholder | Most food a region can keep, in years of what its people eat. More than this spoils. |
 
 ## Tune these first
 

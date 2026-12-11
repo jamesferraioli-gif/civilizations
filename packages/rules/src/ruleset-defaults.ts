@@ -25,8 +25,8 @@ export const RULESET_DEFAULTS = {
     missedTurnMultiplier: 2,
     sicknessBaseChance: 0.01,
     probabilityCap: 0.9,
-    restRiskModifier: 0.5, // placeholder
-    exploreRiskModifier: 1.1, // placeholder
+    restRiskModifier: 0.6,
+    exploreRiskModifier: 1.15,
   },
 
   cataclysm: {
@@ -34,10 +34,31 @@ export const RULESET_DEFAULTS = {
     lockoutDays: 30,
     indiscriminateShare: 0.5, // placeholder
     tiers: {
-      minor: { share: 0.7, tollMin: 0.05, tollMax: 0.1 },
-      major: { share: 0.25, tollMin: 0.15, tollMax: 0.3 },
+      // The output multipliers and the longest extinction-level effect are placeholders.
+      minor: {
+        share: 0.7,
+        tollMin: 0.05,
+        tollMax: 0.1,
+        effectYearsMin: 1,
+        effectYearsMax: 1,
+        outputMultiplier: 0.8,
+      },
+      major: {
+        share: 0.25,
+        tollMin: 0.15,
+        tollMax: 0.3,
+        effectYearsMin: 2,
+        effectYearsMax: 4,
+        outputMultiplier: 0.65,
+      },
       // Extinction-level takes the remaining 0.05 share.
-      extinction: { tollMin: 0.4, tollMax: 0.7 },
+      extinction: {
+        tollMin: 0.4,
+        tollMax: 0.7,
+        effectYearsMin: 5,
+        effectYearsMax: 8,
+        outputMultiplier: 0.5,
+      },
     },
   },
 
@@ -71,6 +92,15 @@ export const RULESET_DEFAULTS = {
   gold: {
     survivorPay: 1,
     paidFromEra: 2,
+  },
+
+  survival: {
+    // Together with resting these make a fully prepared character about half as
+    // likely to die as an unprepared one: 0.6 x (1 - 0.17) = 0.498.
+    resilienceWeight: 0.07,
+    levelWeight: 0.05,
+    relevanceBonus: 0.05,
+    attritionLuckWeight: 0,
   },
 
   stability: {
@@ -108,5 +138,6 @@ export const RULESET_DEFAULTS = {
     exploreDiscoveryChance: 0.02, // placeholder
     foodPerPerson: 1, // placeholder
     knowledgePerDiscovery: 1, // placeholder
+    reserveCapYears: 5, // placeholder
   },
 } as const satisfies Ruleset;

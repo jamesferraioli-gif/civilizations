@@ -20,19 +20,32 @@ const wholePositive = z.number().int().positive();
 const ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 
 /** A death toll range, as shares of the living population. */
+/** What every cataclysm tier has: how many it takes, and how long output suffers afterwards. */
+const tierEffects = {
+  tollMin: fraction,
+  tollMax: fraction,
+  /** Years after the cataclysm in which output is reduced: fewest and most. */
+  effectYearsMin: wholePositive,
+  effectYearsMax: wholePositive,
+  /** What food output is multiplied by in those years. 1 means no effect. */
+  outputMultiplier: fraction,
+};
+
+const tollInOrder = (tier: { tollMin: number; tollMax: number }) => tier.tollMin <= tier.tollMax;
+const tollMessage = { path: ["tollMax"], message: "must be at least tollMin" };
+const effectInOrder = (tier: { effectYearsMin: number; effectYearsMax: number }) =>
+  tier.effectYearsMin <= tier.effectYearsMax;
+const effectMessage = { path: ["effectYearsMax"], message: "must be at least effectYearsMin" };
+
 const tollRange = z
-  .strictObject({ tollMin: fraction, tollMax: fraction })
-  .refine((range) => range.tollMin <= range.tollMax, {
-    path: ["tollMax"],
-    message: "must be at least tollMin",
-  });
+  .strictObject(tierEffects)
+  .refine(tollInOrder, tollMessage)
+  .refine(effectInOrder, effectMessage);
 
 const cataclysmTier = z
-  .strictObject({ share: fraction, tollMin: fraction, tollMax: fraction })
-  .refine((tier) => tier.tollMin <= tier.tollMax, {
-    path: ["tollMax"],
-    message: "must be at least tollMin",
-  });
+  .strictObject({ share: fraction, ...tierEffects })
+  .refine(tollInOrder, tollMessage)
+  .refine(effectInOrder, effectMessage);
 
 export const rulesetSchema = z.strictObject({
   turn: z.strictObject({
@@ -57,11 +70,15 @@ export const rulesetSchema = z.strictObject({
     .strictObject({
       /** Chance per day that a cataclysm strikes. */
       dailyChance: fraction,
-      /** Days after a cataclysm during which no other can strike. */
+      /**
+       * Years after a cataclysm during which no other can strike. One in year Y
+       * rules out Y+1 to Y+29 when this is 30; year Y+30 is open again.
+       */
       lockoutDays: wholePositive,
       /**
-       * How far a cataclysm ignores personal risk: 0 weighs it exactly as
-       * attrition does, 1 gives everyone the same chance.
+       * The weight of luck in who a cataclysm takes. Each cataclysm draws how
+       * indiscriminate it is, from fully personal to fully even, averaging this
+       * share. 0 always weighs personal risk in full.
        */
       indiscriminateShare: fraction,
       tiers: z.strictObject({
@@ -146,6 +163,17 @@ export const rulesetSchema = z.strictObject({
     paidFromEra: wholePositive,
   }),
 
+  survival: z.strictObject({
+    /** Protection from a character's resilience at its highest. */
+    resilienceWeight: fraction,
+    /** Protection from a skill at its highest level. */
+    levelWeight: fraction,
+    /** Protection from holding a skill that is relevant to the cause. */
+    relevanceBonus: fraction,
+    /** The weight of luck in who attrition takes. See cataclysm.indiscriminateShare. */
+    attritionLuckWeight: fraction,
+  }),
+
   stability: z.strictObject({
     /** The highest stability can be, and where a new world starts. */
     max: z.number().positive(),
@@ -176,6 +204,8 @@ export const rulesetSchema = z.strictObject({
     foodPerPerson: positive,
     /** Knowledge gained from one discovery. */
     knowledgePerDiscovery: notNegative,
+    /** Most food a region can keep, in years of what its people eat. More than this spoils. */
+    reserveCapYears: positive,
   }),
 });
 

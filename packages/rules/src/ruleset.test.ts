@@ -49,9 +49,25 @@ describe("default ruleset", () => {
     const { attrition, cataclysm } = RULESET_DEFAULTS;
     expect([attrition.transitionTollMin, attrition.transitionTollMax]).toEqual([0.15, 0.4]);
     expect([attrition.otherTollMin, attrition.otherTollMax]).toEqual([0.05, 0.2]);
-    expect(cataclysm.tiers.minor).toEqual({ share: 0.7, tollMin: 0.05, tollMax: 0.1 });
-    expect(cataclysm.tiers.major).toEqual({ share: 0.25, tollMin: 0.15, tollMax: 0.3 });
-    expect(cataclysm.tiers.extinction).toEqual({ tollMin: 0.4, tollMax: 0.7 });
+    expect(cataclysm.tiers.minor).toMatchObject({
+      share: 0.7,
+      tollMin: 0.05,
+      tollMax: 0.1,
+      effectYearsMin: 1,
+      effectYearsMax: 1,
+    });
+    expect(cataclysm.tiers.major).toMatchObject({
+      share: 0.25,
+      tollMin: 0.15,
+      tollMax: 0.3,
+      effectYearsMin: 2,
+      effectYearsMax: 4,
+    });
+    expect(cataclysm.tiers.extinction).toMatchObject({
+      tollMin: 0.4,
+      tollMax: 0.7,
+      effectYearsMin: 5,
+    });
   });
 
   it("splits cataclysm tiers 70, 25 and 5 percent", () => {

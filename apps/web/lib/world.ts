@@ -9,7 +9,9 @@ export interface YearTotals {
   population_end: number;
   deaths_by_cause: Record<string, number>;
   /** Null for a year resolved before food was tallied. */
-  food: { produced: number; needed: number; shortfall: number } | null;
+  food: { produced: number; consumed: number; shortfall: number; reserve: number } | null;
+  /** True when that year's food in store would not have fed the living for a year. */
+  food_reserve_low: boolean;
   /** The cataclysm that struck that year, if one did. */
   cataclysm: { type: string; name: string; tier: string } | null;
 }
@@ -40,6 +42,8 @@ export interface Dashboard {
   population: { living: number; cap: number };
   queue: { length: number };
   food: { reserve: number };
+  /** Risk indicators the civilization can act on. */
+  risks: { food_reserve_low: boolean };
   knowledge: number;
   stability: { value: number; max: number };
   previous_world: {

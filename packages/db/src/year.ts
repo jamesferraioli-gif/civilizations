@@ -4,6 +4,8 @@ import {
   type YearRegion,
   type YearState,
   type YearStepName,
+  buildFinalRecord,
+  checkExtinction,
   populationCap,
   projectBirthYears,
   rngFor,
@@ -14,6 +16,7 @@ import { type ActiveRuleset, stampYearSummary } from "./ruleset";
 import {
   type ActionType,
   actions,
+  cataclysms,
   characters,
   lineages,
   queueEntries,
@@ -99,6 +102,8 @@ export interface OpenWorld {
   knowledge: number;
   stability: number;
   lastCataclysmYear: number | null;
+  outputMultiplier: number;
+  outputPenaltyUntilYear: number | null;
 }
 
 export type YearStanding =
@@ -132,6 +137,8 @@ export async function lockWorldForYear(
       knowledge: worlds.knowledge,
       stability: worlds.stability,
       lastCataclysmYear: worlds.lastCataclysmYear,
+      outputMultiplier: worlds.outputMultiplier,
+      outputPenaltyUntilYear: worlds.outputPenaltyUntilYear,
     })
     .from(worlds)
     .where(eq(worlds.id, worldId))
@@ -271,6 +278,8 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       knowledge: world.knowledge,
       stability: world.stability,
       lastCataclysmYear: world.lastCataclysmYear,
+      outputMultiplier: world.outputMultiplier,
+      outputPenaltyUntilYear: world.outputPenaltyUntilYear,
     },
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
@@ -281,7 +290,9 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         regionId: row.regionId,
         bornYear: row.bornYear,
         gold: row.gold,
-        missedTurns: submitted ? row.missedTurns : row.missedTurns + 1,
+        // Only a real submission clears the count. The default action played for
+        // a missed turn never does, or neglect would never build up.
+        missedTurns: submitted ? 0 : row.missedTurns + 1,
         action: row.actionType ?? row.defaultAction,
         submitted,
         dilemmaAnswer: row.dilemmaAnswer,
@@ -385,7 +396,7 @@ export async function saveYear(
 
   // Everyone who began the year is dead: the world is over. Those who would have
   // been born this year are not; they wait for the next world with everyone else.
-  const extinct = before.characters.length > 0 && deaths === before.characters.length;
+  const extinct = checkExtinction(after);
   const births: readonly YearBirth[] = extinct ? [] : after.births;
 
   // Births: the lineage leaves the queue and starts a new life with nothing.
@@ -422,19 +433,26 @@ export async function saveYear(
 
   const livingAtStart = before.characters.length;
   const livingAtEnd = livingAtStart - deaths + births.length;
-  const finalRecord = extinct
-    ? {
-        yearsLasted: year,
-        furthestEra: after.world.era,
-        // What took the last of them: the largest cause of death in the final year.
-        cause: Object.entries(causes).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "unknown",
-        lastPopulation: livingAtStart,
-        knowledge: after.world.knowledge,
-      }
-    : null;
+  // The furthest era is the highest any year reached, which a world that has
+  // fallen back may no longer be in. Each year's result records its era.
+  let finalRecord: ReturnType<typeof buildFinalRecord> | null = null;
+  if (extinct) {
+    const [reached] = await tx
+      .select({ era: sql<number | null>`max((${yearResults.summary}->>'era')::int)` })
+      .from(yearResults)
+      .where(eq(yearResults.worldId, worldId));
+    finalRecord = buildFinalRecord({
+      year,
+      furthestEra: Math.max(reached?.era ?? 0, before.world.era, after.world.era),
+      deathsByCause: causes,
+      lastPopulation: livingAtStart,
+      knowledge: Math.round(after.world.knowledge),
+    });
+  }
   const body: Record<string, unknown> = {
     ...after.summary,
     ...input.extraSummary,
+    era: after.world.era,
     population: { start: livingAtStart, deaths, births: births.length, end: livingAtEnd },
     deathsByCause: causes,
     ...(finalRecord ? { worldEnded: finalRecord } : {}),
@@ -448,7 +466,14 @@ export async function saveYear(
     knowledge: Math.round(after.world.knowledge),
     stability: after.world.stability,
     lastCataclysmYear: after.world.lastCataclysmYear,
+    outputMultiplier: after.world.outputMultiplier,
+    outputPenaltyUntilYear: after.world.outputPenaltyUntilYear,
   };
+
+  if (after.cataclysm) {
+    await tx.insert(cataclysms).values({ worldId, year, ...after.cataclysm });
+  }
+
   let newWorld: SavedYear["newWorld"] = null;
 
   if (finalRecord) {
@@ -492,9 +517,38 @@ export async function saveYear(
 const MAX_SEED = 2 ** 48 - 1;
 
 /**
- * Opens the world after one that has ended: the next number, the Stone Age,
- * year 1, an untouched homeland, and everyone from the old world's queue (which
- * by now includes all its dead) waiting in the same order.
+ * Creates a world: year 1, era 1, with one discovered homeland whose terrain and
+ * capacity come from the ruleset. It copies nothing from any other world.
+ */
+export async function createWorld(
+  tx: Transaction,
+  input: { number: number; seed: number; ruleset: ActiveRuleset; now: Date },
+): Promise<{ id: number; number: number }> {
+  const { world, stability } = input.ruleset.ruleset;
+  const [created] = await tx
+    .insert(worlds)
+    .values({
+      number: input.number,
+      seed: input.seed,
+      startedAt: input.now,
+      stability: stability.max,
+    })
+    .returning({ id: worlds.id, number: worlds.number });
+  await tx.insert(regions).values({
+    worldId: created!.id,
+    name: "Homeland",
+    terrain: world.homelandTerrain,
+    capacity: world.homelandCapacity,
+    discovered: true,
+  });
+  return created!;
+}
+
+/**
+ * Opens the world after one that has ended, and carries its whole queue over:
+ * the rows themselves are moved, so everyone keeps their joining time and their
+ * place, and nobody is lost or doubled. By now the queue includes the old
+ * world's dead.
  *
  * The new seed is worked out from the old world's seed and last year, so a
  * replay of the old world opens the same new one.
@@ -513,39 +567,27 @@ async function openNextWorld(
     .select({ number: worlds.number })
     .from(worlds)
     .where(eq(worlds.id, input.endedWorldId));
-  const seed = rngFor(input.endedSeed, input.endedYear, "newWorld").int(1, MAX_SEED);
 
-  const [world] = await tx
-    .insert(worlds)
-    .values({
-      number: (ended?.number ?? 0) + 1,
-      seed,
-      startedAt: input.now,
-      stability: input.ruleset.ruleset.stability.max,
-    })
-    .returning({ id: worlds.id, number: worlds.number });
-  await tx.insert(regions).values({
-    worldId: world!.id,
-    name: "Homeland",
-    terrain: input.ruleset.ruleset.world.homelandTerrain,
-    capacity: input.ruleset.ruleset.world.homelandCapacity,
-    discovered: true,
+  const world = await createWorld(tx, {
+    number: (ended?.number ?? 0) + 1,
+    seed: rngFor(input.endedSeed, input.endedYear, "newWorld").int(1, MAX_SEED),
+    ruleset: input.ruleset,
+    now: input.now,
   });
 
-  // One queue carries over whole, order and all.
   await tx
     .update(queueEntries)
-    .set({ worldId: world!.id, projectedBirthYear: null })
+    .set({ worldId: world.id, foresight: 0, projectedBirthYear: null })
     .where(eq(queueEntries.worldId, input.endedWorldId));
   await refreshProjectedBirthYears(tx, {
-    worldId: world!.id,
+    worldId: world.id,
     living: 0,
     era: 1,
     nextYear: 1,
     ruleset: input.ruleset,
   });
 
-  return world!;
+  return world;
 }
 
 /**

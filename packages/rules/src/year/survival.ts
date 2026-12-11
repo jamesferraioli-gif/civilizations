@@ -1,71 +1,172 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { type YearCharacter, type YearState, killCharacters, livingCharacters } from "./state";
+import { missedTurnMultiplier } from "./neglect";
+import {
+  type YearActionType,
+  type YearCharacter,
+  type YearState,
+  killCharacters,
+  livingCharacters,
+} from "./state";
 
 /**
  * Survival: turning a toll into who dies.
  *
- * A toll is the share of the living a disaster is expected to take. It becomes
- * one personal chance per character, weighted by what they did and how many
- * turns they have missed, and each character then gets their own roll. So the
- * number of deaths lands near the toll without matching it, nobody is certain to
- * die, and nobody is certain to survive.
- */
-
-/**
- * How exposed a character is, compared with one who worked and has missed no
- * turns (who weighs 1). Resting lowers it, exploring raises it a little, and
- * every missed turn in a row multiplies it.
- */
-export function survivalWeight(character: YearCharacter, ruleset: Ruleset): number {
-  const { restRiskModifier, exploreRiskModifier, missedTurnMultiplier } = ruleset.risk;
-  let weight = missedTurnMultiplier ** character.missedTurns;
-  if (character.action === "rest") weight *= restRiskModifier;
-  if (character.action === "explore") weight *= exploreRiskModifier;
-  return weight;
-}
-
-export interface DeathChanceOptions {
-  /**
-   * How far personal weights are ignored: 0 uses them fully, 1 gives everyone
-   * the same chance. Cataclysms set this above 0, because they are meant to
-   * feel indiscriminate.
-   */
-  indiscriminateShare?: number;
-}
-
-/**
- * One death chance per living character, by id.
+ * A toll is the share of the living a die-off is expected to take. It becomes
+ * one personal chance per character, and each character then gets their own
+ * roll. So the number of deaths lands near the toll without matching it, nobody
+ * is certain to die, and nobody is certain to survive.
  *
- * The chances add up to the toll times the number of living, so the expected
- * number of deaths is the toll. A character twice as exposed as another is twice
- * as likely to die, until the ruleset's cap: no chance ever goes above it, and
- * what the cap takes from the most exposed is shared among the rest.
+ * This decides who, never how many: the toll comes from whoever calls it.
  */
-export function deathChances(
-  living: readonly YearCharacter[],
+
+/** What causes a die-off. A cataclysm weighs luck more heavily than attrition does. */
+export type Cause = "attrition" | "cataclysm";
+
+/** What the scoring needs to know about one character. Nothing identifies the player. */
+export interface SurvivalInput {
+  id: number;
+  action: YearActionType;
+  /** Missed turns in a row, counting this year. */
+  missedTurns: number;
+  /** The region the character stands in when the year resolves. */
+  regionId: number;
+  /** The skill they hold, if any. */
+  skillId: string | null;
+  /** How far the skill is upgraded: 0 for none or the first level, 1 for the highest. */
+  skillLevel: number;
+  /** Resilience from their skill: 0 for none, 1 for the most any skill gives. */
+  resilience: number;
+}
+
+/**
+ * The scoring inputs for everyone still alive. A character who migrates this
+ * year is scored where they are going, not where they began. There are no
+ * skills yet, so everyone has none.
+ */
+export function survivalInputs(state: YearState): SurvivalInput[] {
+  return livingCharacters(state).map((character: YearCharacter) => ({
+    id: character.id,
+    action: character.action,
+    missedTurns: character.missedTurns,
+    regionId:
+      character.action === "migrate" && character.targetRegionId !== null
+        ? character.targetRegionId
+        : character.regionId,
+    skillId: null,
+    skillLevel: 0,
+    resilience: 0,
+  }));
+}
+
+export interface SurvivalOptions {
+  /** Skills that protect against this cause. Holding one counts as relevant. */
+  protectiveSkills?: readonly string[];
+  /** How much more dangerous each region is than normal, by region id. 1 where not given. */
+  regionFactors?: ReadonlyMap<number, number>;
+}
+
+/** How one character's chance was arrived at. Every factor that weighed is here. */
+export interface FactorBreakdown {
+  id: number;
+  /** 1 for Work, Build, Learn and Migrate. Lower for Rest, higher for Explore. */
+  actionFactor: number;
+  /** 2 for each missed turn in a row, multiplied together. */
+  missedTurnMultiplier: number;
+  /** The region's own danger. */
+  regionFactor: number;
+  /** The share of risk removed by resilience, skill level and a relevant skill. */
+  protection: { resilience: number; level: number; relevance: number; total: number };
+  /** All the factors multiplied together: exposure compared with an unprepared worker. */
+  weight: number;
+  /** The weight after this die-off's luck has evened it out. */
+  weightAfterLuck: number;
+  /** The final chance of death. Never above the cap. */
+  chance: number;
+  /** True when the cap, not the weight, set the chance. */
+  capped: boolean;
+}
+
+export interface SurvivalScores {
+  cause: Cause;
+  toll: number;
+  /**
+   * How indiscriminate this die-off was, drawn once for all of it: 0 weighs
+   * personal risk in full, 1 gives everyone the same chance.
+   */
+  luckShare: number;
+  /** One per character, in the order given. */
+  scores: FactorBreakdown[];
+}
+
+/**
+ * One death chance per character.
+ *
+ * Each character has a weight: their exposure compared with someone who worked,
+ * has missed no turns and has no protection. The chances are the weights scaled
+ * so that they add up to the toll times the number of characters, which makes
+ * the expected number of deaths the toll. No chance goes above the ruleset's
+ * cap; what the cap takes from the most exposed is shared among the rest.
+ */
+export function computeSurvivalScores(
+  characters: readonly SurvivalInput[],
   toll: number,
+  cause: Cause,
   ruleset: Ruleset,
-  options: DeathChanceOptions = {},
-): Map<number, number> {
-  const chances = new Map<number, number>();
-  if (living.length === 0) return chances;
+  /** Draws how indiscriminate this die-off is. One number is always drawn. */
+  rng: Rng,
+  options: SurvivalOptions = {},
+): SurvivalScores {
+  const { restRiskModifier, exploreRiskModifier, probabilityCap: cap } = ruleset.risk;
+  const { resilienceWeight, levelWeight, relevanceBonus, attritionLuckWeight } = ruleset.survival;
+  const luckWeight =
+    cause === "cataclysm" ? ruleset.cataclysm.indiscriminateShare : attritionLuckWeight;
+  // Drawn evenly between nothing and twice the weight, so it averages the weight.
+  const luckShare = Math.min((luckWeight + luckWeight) * rng.next(), 1);
 
-  const cap = ruleset.risk.probabilityCap;
-  const share = Math.min(Math.max(options.indiscriminateShare ?? 0, 0), 1);
-  const raw = living.map((character) => survivalWeight(character, ruleset));
-  const mean = raw.reduce((total, weight) => total + weight, 0) / living.length;
-  // Blend each weight toward the average by the indiscriminate share.
-  const weights = raw.map((weight) => mean * share + weight * (1 - share));
+  const share = (value: number) => Math.min(Math.max(value, 0), 1);
+  const partial = characters.map((character) => {
+    const actionFactor =
+      character.action === "rest"
+        ? restRiskModifier
+        : character.action === "explore"
+          ? exploreRiskModifier
+          : 1;
+    const relevant =
+      character.skillId !== null && (options.protectiveSkills ?? []).includes(character.skillId);
+    const protection = {
+      resilience: resilienceWeight * share(character.resilience),
+      level: levelWeight * share(character.skillLevel),
+      relevance: relevant ? relevanceBonus : 0,
+      total: 0,
+    };
+    protection.total = share(protection.resilience + protection.level + protection.relevance);
+    const missed = missedTurnMultiplier(character.missedTurns, ruleset);
+    const regionFactor = options.regionFactors?.get(character.regionId) ?? 1;
+    return {
+      id: character.id,
+      actionFactor,
+      missedTurnMultiplier: missed,
+      regionFactor,
+      protection,
+      weight: actionFactor * (1 - protection.total) * missed * regionFactor,
+    };
+  });
 
-  const target = Math.min(Math.max(toll, 0), 1) * living.length;
-  const capped = new Array<boolean>(living.length).fill(false);
+  const count = partial.length;
+  const mean = count > 0 ? partial.reduce((total, entry) => total + entry.weight, 0) / count : 0;
+  // Luck evens the weights out toward their average.
+  const weights = partial.map((entry) => mean * luckShare + entry.weight * (1 - luckShare));
+
+  const target = share(toll) * count;
+  const capped = new Array<boolean>(count).fill(false);
 
   // Scale the weights so the chances add up to the target. Anyone the scale
   // pushes over the cap is held at it, and the scale is worked out again for the
-  // rest. Each pass caps at least one more, so this ends.
+  // rest, so capping the most exposed never lowers the total. Each pass caps at
+  // least one more, so this ends.
   let scale = 0;
-  for (let pass = 0; pass <= living.length; pass++) {
+  for (let pass = 0; pass <= count; pass++) {
     let cappedCount = 0;
     let openWeight = 0;
     weights.forEach((weight, index) => {
@@ -84,61 +185,122 @@ export function deathChances(
     if (!changed) break;
   }
 
-  living.forEach((character, index) => {
-    chances.set(character.id, capped[index] ? cap : Math.min(weights[index]! * scale, cap));
-  });
-  return chances;
+  return {
+    cause,
+    toll,
+    luckShare,
+    scores: partial.map((entry, index) => ({
+      ...entry,
+      weightAfterLuck: weights[index]!,
+      chance: capped[index] ? cap : Math.min(weights[index]! * scale, cap),
+      capped: capped[index]!,
+    })),
+  };
 }
 
-/** What a selection did, for the published record. It names nobody. */
+/**
+ * Rolls for each character and returns the ids of the dead. Every character has
+ * their own die, from a stream keyed by their id, so adding or removing someone
+ * never changes anybody else's fate on a replay.
+ */
+export function selectDead(scores: SurvivalScores, stream: (characterId: number) => Rng): number[] {
+  return scores.scores
+    .filter((score) => stream(score.id).chance(score.chance))
+    .map((score) => score.id);
+}
+
+/** What a die-off did, for the published record. It names nobody. */
 export interface SelectionRecord {
-  /** The share of the living the disaster was expected to take. */
+  cause: Cause;
+  /** The share of the living the die-off was expected to take. */
   toll: number;
   living: number;
   /** The toll times the living: where the death count was expected to land. */
   expectedDeaths: number;
   deaths: number;
-  /** The factors that weighed on each person's chance. */
+  /** How indiscriminate this die-off turned out to be. */
+  luckShare: number;
+  /** What each factor is worth, from the ruleset. */
   factors: {
     rest: number;
     explore: number;
     perMissedTurn: number;
     chanceCap: number;
-    indiscriminateShare: number;
+    resilienceWeight: number;
+    levelWeight: number;
+    relevanceBonus: number;
   };
+  /** How the factors weighed across everyone, as averages. No individual appears. */
+  averages: {
+    actionFactor: number;
+    missedTurnMultiplier: number;
+    regionFactor: number;
+    protection: number;
+    chance: number;
+  };
+  /** How many had their chance held at the cap. */
+  cappedCount: number;
+}
+
+function average(values: number[]): number {
+  return values.length > 0 ? values.reduce((total, value) => total + value, 0) / values.length : 0;
 }
 
 /**
- * Applies a toll to the living: works out each character's chance, rolls for
- * each in id order, and marks the dead with the cause.
+ * Applies a toll to the living: scores everyone, rolls for each, and marks the
+ * dead with the cause of death. Returns the record to publish.
  */
 export function applyToll(
   state: YearState,
-  input: { toll: number; cause: string; rng: Rng; ruleset: Ruleset } & DeathChanceOptions,
-): { state: YearState; record: SelectionRecord } {
-  const living = livingCharacters(state);
-  const chances = deathChances(living, input.toll, input.ruleset, input);
-  // One roll each, always, in a fixed order, so the stream is the same on a replay.
-  const dead = living.filter((character) => input.rng.chance(chances.get(character.id) ?? 0));
+  input: {
+    toll: number;
+    cause: Cause;
+    /** Recorded on each of the dead, for example "great_flood". */
+    causeOfDeath: string;
+    ruleset: Ruleset;
+    /** Streams from the calling step. See StepContext. */
+    stream: (key: string | number) => Rng;
+  } & SurvivalOptions,
+): { state: YearState; record: SelectionRecord; scores: SurvivalScores } {
+  const inputs = survivalInputs(state);
+  const scores = computeSurvivalScores(
+    inputs,
+    input.toll,
+    input.cause,
+    input.ruleset,
+    input.stream("luck"),
+    input,
+  );
+  const dead = selectDead(scores, (id) => input.stream(`die.${id}`));
+  const { risk, survival } = input.ruleset;
 
   return {
-    state: killCharacters(
-      state,
-      dead.map((character) => character.id),
-      input.cause,
-    ),
+    state: killCharacters(state, dead, input.causeOfDeath),
+    scores,
     record: {
+      cause: input.cause,
       toll: input.toll,
-      living: living.length,
-      expectedDeaths: input.toll * living.length,
+      living: inputs.length,
+      expectedDeaths: input.toll * inputs.length,
       deaths: dead.length,
+      luckShare: scores.luckShare,
       factors: {
-        rest: input.ruleset.risk.restRiskModifier,
-        explore: input.ruleset.risk.exploreRiskModifier,
-        perMissedTurn: input.ruleset.risk.missedTurnMultiplier,
-        chanceCap: input.ruleset.risk.probabilityCap,
-        indiscriminateShare: input.indiscriminateShare ?? 0,
+        rest: risk.restRiskModifier,
+        explore: risk.exploreRiskModifier,
+        perMissedTurn: risk.missedTurnMultiplier,
+        chanceCap: risk.probabilityCap,
+        resilienceWeight: survival.resilienceWeight,
+        levelWeight: survival.levelWeight,
+        relevanceBonus: survival.relevanceBonus,
       },
+      averages: {
+        actionFactor: average(scores.scores.map((score) => score.actionFactor)),
+        missedTurnMultiplier: average(scores.scores.map((score) => score.missedTurnMultiplier)),
+        regionFactor: average(scores.scores.map((score) => score.regionFactor)),
+        protection: average(scores.scores.map((score) => score.protection.total)),
+        chance: average(scores.scores.map((score) => score.chance)),
+      },
+      cappedCount: scores.scores.filter((score) => score.capped).length,
     },
   };
 }

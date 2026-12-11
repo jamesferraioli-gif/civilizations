@@ -102,7 +102,9 @@ export interface YearTotals {
   /** Gold paid to each survivor that year. */
   goldPerSurvivor: number;
   /** Food for the year, or null for a year resolved before food was tallied. */
-  food: { produced: number; needed: number; shortfall: number } | null;
+  food: { produced: number; consumed: number; shortfall: number; reserve: number } | null;
+  /** True when that year's food in store would not have fed the living for a year. */
+  foodReserveLow: boolean;
   /** The cataclysm that struck that year, if one did. */
   cataclysm: { type: string; name: string; tier: string } | null;
 }
@@ -112,7 +114,10 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
     population?: { start?: number; births?: number; deaths?: number; end?: number };
     deathsByCause?: Record<string, number>;
     gold?: { perCharacter?: number };
-    tally?: { food?: { produced?: number; needed?: number; shortfall?: number } };
+    tally?: {
+      food?: { produced?: number; consumed?: number; shortfall?: number; reserve?: number };
+      indicators?: { foodReserveLow?: boolean };
+    };
     cataclysm?: { type?: string; name?: string; tier?: string };
   };
   const food = summary.tally?.food;
@@ -127,8 +132,14 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
     deathsByCause: summary.deathsByCause ?? {},
     goldPerSurvivor: summary.gold?.perCharacter ?? 0,
     food: food
-      ? { produced: food.produced ?? 0, needed: food.needed ?? 0, shortfall: food.shortfall ?? 0 }
+      ? {
+          produced: food.produced ?? 0,
+          consumed: food.consumed ?? 0,
+          shortfall: food.shortfall ?? 0,
+          reserve: food.reserve ?? 0,
+        }
       : null,
+    foodReserveLow: summary.tally?.indicators?.foodReserveLow ?? false,
     cataclysm: struck?.type
       ? { type: struck.type, name: struck.name ?? struck.type, tier: struck.tier ?? "unknown" }
       : null,
@@ -139,6 +150,11 @@ export interface Dashboard {
   world: { id: number; number: number; year: number; era: number };
   /** Food in store across every discovered region. */
   foodReserve: number;
+  /** Risk indicators, worked out from the present. Never anything about cataclysms. */
+  risks: {
+    /** True when the food in store would not feed the living for one year. */
+    foodReserveLow: boolean;
+  };
   knowledge: number;
   stability: { value: number; max: number };
   /** The world before this one, if this is not the first. */
@@ -202,31 +218,32 @@ export async function loadDashboard(
     .orderBy(desc(worlds.number))
     .limit(1);
   const record = (previous?.finalRecord ?? null) as {
-    yearsLasted?: number;
-    furthestEra?: number;
+    years_lasted?: number;
+    furthest_era?: number;
     cause?: string;
   } | null;
 
+  const living = await livingCount(db, world.id);
+  const foodReserve = reserve?.total ?? 0;
+
   return {
     world: { id: world.id, number: world.number, year: world.year, era: world.era },
-    foodReserve: reserve?.total ?? 0,
+    foodReserve,
+    risks: { foodReserveLow: foodReserve < living * ruleset.stoneAge.foodPerPerson },
     knowledge: world.knowledge,
     stability: { value: world.stability, max: ruleset.stability.max },
     previousWorld:
       previous && record
         ? {
             number: previous.number,
-            yearsLasted: record.yearsLasted ?? 0,
-            furthestEra: record.furthestEra ?? 1,
+            yearsLasted: record.years_lasted ?? 0,
+            furthestEra: record.furthest_era ?? 1,
             cause: record.cause ?? "unknown",
           }
         : null,
     yearStartedAt: recent[0]?.resolvedAt ?? world.startedAt,
     tickRunning: await isTickRunning(db, world),
-    population: {
-      living: await livingCount(db, world.id),
-      cap: populationCap(ruleset, world.era),
-    },
+    population: { living, cap: populationCap(ruleset, world.era) },
     queueLength: await queueLength(db, world.id),
     regions: regionRows,
     history: recent.map(totalsOf).reverse(),

@@ -304,6 +304,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
 
       await put(ash, { action_type: "rest" });
       expect(await missedTurns(ash.characterId)).toBe(0);
+      // And the year of the player's own last action is recorded.
+      const [acted] = await database.sql`
+        select last_action_year from characters where id = ${ash.characterId}
+      `;
+      expect(acted!.last_action_year).toBe(WORLD_YEAR);
+      const [idle] = await database.sql`
+        select last_action_year from characters where id = ${birch.characterId}
+      `;
+      expect(idle!.last_action_year).toBeNull();
       expect(await missedTurns(birch.characterId)).toBe(3);
       expect((await getTurn(ash)).json().character.missed_turns).toBe(0);
 
