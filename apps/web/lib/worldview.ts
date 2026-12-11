@@ -52,6 +52,7 @@ export interface SceneMonument {
 
 export interface SceneMapping {
   settlementByEra: readonly string[];
+  figureStyleByEra: readonly string[];
   sizeAtShareOfCap: { medium: number; large: number };
   constructionStages: number;
   monumentToll: number;

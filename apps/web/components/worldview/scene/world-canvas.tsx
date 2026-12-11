@@ -2,6 +2,7 @@
 
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
+import { BackSide, BufferAttribute, Color, NeutralToneMapping, SphereGeometry } from "three";
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { activeEffects } from "../effects/registry";
 import { discoveredBounds, layoutRegions } from "../layout";
@@ -19,7 +20,37 @@ import {
 } from "./land-layers";
 import { BurialMarkers, CrowdLayer, FigureLayer } from "./people-layers";
 
-const SKY = "#9fc4e0";
+/** Colours of the sky, from straight up to the horizon. The haze far off is the horizon's colour. */
+const SKY_TOP = "#4f9be0";
+const SKY_HORIZON = "#cfe7f5";
+const SEA = "#3f97cf";
+/** The sea's surface: level with the water in the coast and river tiles. */
+const SEA_LEVEL = -1.1;
+
+/** A dome of sky, shaded from deep blue overhead to pale at the horizon. */
+function Sky() {
+  const geometry = useMemo(() => {
+    const sphere = new SphereGeometry(8000, 24, 12);
+    const top = new Color(SKY_TOP);
+    const horizon = new Color(SKY_HORIZON);
+    const position = sphere.getAttribute("position");
+    const colors = new Float32Array(position.count * 3);
+    const color = new Color();
+    for (let i = 0; i < position.count; i += 1) {
+      const up = Math.max(0, position.getY(i) / 8000);
+      color.copy(horizon).lerp(top, Math.pow(up, 0.6));
+      color.toArray(colors, i * 3);
+    }
+    sphere.setAttribute("color", new BufferAttribute(colors, 3));
+    return sphere;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <mesh geometry={geometry} raycast={() => undefined} renderOrder={-1}>
+      <meshBasicMaterial vertexColors side={BackSide} fog={false} depthWrite={false} />
+    </mesh>
+  );
+}
 
 declare global {
   interface Window {
@@ -78,27 +109,39 @@ export function WorldCanvas({ scene, tier, figures, burial, onSlow, onReady }: W
   return (
     <Canvas
       dpr={[1, settings.pixelRatio]}
-      gl={{ antialias: settings.antialias, powerPreference: "high-performance" }}
+      shadows={settings.shadows > 0}
+      gl={{
+        antialias: settings.antialias,
+        powerPreference: "high-performance",
+        // Keeps the packs' bright cartoon colours true, where the default film look greys them.
+        toneMapping: NeutralToneMapping,
+      }}
       camera={{ fov: 42, near: 1, far: 9000, position: [160, 240, 300] }}
       onPointerMissed={() => useView.getState().select(null)}
       aria-label="The world in 3D"
       role="img"
     >
-      <color attach="background" args={[SKY]} />
-      <fog attach="fog" args={[SKY, 1400, 5200]} />
-      <SceneLights effects={effects} />
+      <color attach="background" args={[SKY_HORIZON]} />
+      <fog attach="fog" args={[SKY_HORIZON, 1500, 6000]} />
+      <Sky />
+      <SceneLights effects={effects} shadows={settings.shadows} />
       <CameraRig placed={placed} bounds={bounds} />
       <FrameMeter onSlow={onSlow} />
 
       {/* The sea the land stands in. */}
-      <mesh position={[0, -4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => undefined}>
+      <mesh
+        position={[0, SEA_LEVEL, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={() => undefined}
+        receiveShadow
+      >
         <planeGeometry args={[20000, 20000]} />
-        <meshStandardMaterial color="#35678f" roughness={0.6} />
+        <meshStandardMaterial color={SEA} roughness={0.35} metalness={0.05} />
       </mesh>
 
       <Suspense fallback={null}>
-        <TerrainLayer placed={placed} />
-        <FogLayer placed={placed} settings={settings} />
+        <TerrainLayer placed={placed} nature={settings.nature} />
+        <FogLayer placed={placed} />
         <SettlementLayer placed={placed} scene={scene} dimmed={dimmed} />
         <ProjectLayer placed={placed} scene={scene} />
         <MonumentLayer placed={placed} scene={scene} />

@@ -25,7 +25,7 @@ const SPACING: Record<string, number> = {
   terrain: 215,
   fog: 215,
   settlement: 75,
-  project: 24,
+  project: 20,
   monument: 20,
   figure: 1.6,
   ruins: 20,
@@ -90,9 +90,13 @@ export function AssetGallery() {
       ? ["s", "m", "l"].map((size) =>
           models.filter((asset) => asset.id.endsWith(`_${size}`)).map((asset) => ({ asset })),
         )
-      : category === "project" || category === "ruins"
-        ? models.map((asset) => (asset.nodes ?? []).map((node) => ({ asset, node })))
-        : [models.map((asset) => ({ asset }))];
+      : category === "figure"
+        ? [...new Set(models.map((asset) => asset.id.split("_")[1]))].map((style) =>
+            models.filter((asset) => asset.id.split("_")[1] === style).map((asset) => ({ asset })),
+          )
+        : category === "project" || category === "ruins"
+          ? models.map((asset) => (asset.nodes ?? []).map((node) => ({ asset, node })))
+          : [models.map((asset) => ({ asset }))];
   const row = rows[Math.min(group, rows.length - 1)] ?? [];
   const spacing = SPACING[category] ?? 30;
   const width = Math.max(1, row.length) * spacing;
@@ -126,7 +130,9 @@ export function AssetGallery() {
                 <option key={index} value={index}>
                   {category === "settlement"
                     ? ["Small", "Medium", "Large"][index]
-                    : models[index]?.id}
+                    : category === "figure"
+                      ? rows[index]?.[0]?.asset.id.split("_")[1]
+                      : models[index]?.id}
                 </option>
               ))}
             </select>
@@ -150,7 +156,7 @@ export function AssetGallery() {
         <div className="h-[60vh] overflow-hidden rounded-lg border border-stone-800">
           <Canvas
             key={`${category}-${group}-${silhouette}`}
-            camera={{ fov: 30, near: 0.1, far: 20000, position: [0, width * 0.42, width * 1.05] }}
+            camera={{ fov: 30, near: 0.1, far: 20000, position: [0, width * 0.36, width * 0.85] }}
             onCreated={({ camera }) => camera.lookAt(0, spacing * 0.08, 0)}
           >
             <color attach="background" args={[silhouette ? "#f3f1ea" : "#9fc4e0"]} />

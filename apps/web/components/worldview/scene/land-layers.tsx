@@ -4,9 +4,8 @@ import { type ThreeEvent, useFrame } from "@react-three/fiber";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Color, type Group, type Mesh, type MeshStandardMaterial, type Object3D } from "three";
 import type { SceneMonument, SceneProject, WorldScene } from "../../../lib/worldview";
-import { type Placed, TILE } from "../layout";
+import type { Placed } from "../layout";
 import { projectNode, settlementAsset, terrainAsset } from "../mapping";
-import type { TierSettings } from "../quality";
 import { useView } from "../store";
 import { GROUND, LIFE_SCALE, useModelCopy } from "./assets";
 import { shakeOffset } from "./shake";
@@ -75,9 +74,19 @@ function useSwap(id: string | null): { id: string; leaving: boolean }[] {
 // ---------------------------------------------------------------------------
 // Terrain
 // ---------------------------------------------------------------------------
-function Tile({ placed }: { placed: Placed }) {
+const GROUND_SHADOWS = { cast: false, receive: true };
+
+function Tile({ placed, nature }: { placed: Placed; nature: boolean }) {
   const { region, x, z } = placed;
-  const model = useModelCopy(terrainAsset(region.terrain));
+  const model = useModelCopy(terrainAsset(region.terrain), GROUND_SHADOWS);
+  useEffect(() => {
+    const trees = model.getObjectByName("nature");
+    if (!trees) return;
+    trees.visible = nature;
+    trees.traverse((child) => {
+      child.castShadow = true;
+    });
+  }, [model, nature]);
   const group = useRef<Group>(null);
   useFrame(() => {
     if (group.current) group.current.position.x = x + shakeOffset(region.id);
@@ -99,14 +108,17 @@ function Tile({ placed }: { placed: Placed }) {
   );
 }
 
-/** One tile of terrain per discovered region. A newly discovered one grows in. */
-export function TerrainLayer({ placed }: { placed: readonly Placed[] }) {
+/**
+ * One tile of terrain per discovered region. A newly discovered one grows in.
+ * `nature` draws the trees, rocks and hills; the lowest detail leaves them out.
+ */
+export function TerrainLayer({ placed, nature }: { placed: readonly Placed[]; nature: boolean }) {
   return (
     <>
       {placed
         .filter((p) => p.region.discovered)
         .map((p) => (
-          <Tile key={p.region.id} placed={p} />
+          <Tile key={p.region.id} placed={p} nature={nature} />
         ))}
     </>
   );
@@ -116,9 +128,10 @@ export function TerrainLayer({ placed }: { placed: readonly Placed[] }) {
 // Fog
 // ---------------------------------------------------------------------------
 const FOG_LIFT_SECONDS = 1.6;
+const NO_SHADOWS = { cast: false, receive: false };
 
-function Fog({ placed, banks }: { placed: Placed; banks: boolean }) {
-  const model = useModelCopy("fog_bank");
+function Fog({ placed }: { placed: Placed }) {
+  const model = useModelCopy("fog_bank", NO_SHADOWS);
   const group = useRef<Group>(null);
   const cover = useRef(placed.region.discovered ? 0 : 1);
   const [gone, setGone] = useState(placed.region.discovered);
@@ -130,8 +143,7 @@ function Fog({ placed, banks }: { placed: Placed; banks: boolean }) {
       if (!mesh.isMesh) return;
       const material = (mesh.material as MeshStandardMaterial).clone();
       material.transparent = true;
-      material.depthWrite = false;
-      material.opacity = 0.92;
+      material.opacity = 1;
       mesh.material = material;
       // Fog is never something to click: there is nothing under it to tell.
       mesh.raycast = () => undefined;
@@ -147,7 +159,11 @@ function Fog({ placed, banks }: { placed: Placed; banks: boolean }) {
         target === 0
           ? Math.max(0, cover.current - delta / FOG_LIFT_SECONDS)
           : Math.min(1, cover.current + delta / FOG_LIFT_SECONDS);
-      for (const material of materials) material.opacity = 0.92 * cover.current;
+      for (const material of materials) {
+        material.opacity = cover.current;
+        // Solid clouds sort themselves; thinning ones must not hide what is behind.
+        material.depthWrite = cover.current > 0.99;
+      }
       if (cover.current === 0) setGone(true);
     }
     if (group.current) {
@@ -160,14 +176,7 @@ function Fog({ placed, banks }: { placed: Placed; banks: boolean }) {
   if (gone && placed.region.discovered) return null;
   return (
     <group ref={group} position={[placed.x, 0, placed.z]}>
-      {banks ? (
-        <primitive object={model} />
-      ) : (
-        <mesh position={[0, 6, 0]} raycast={() => undefined}>
-          <boxGeometry args={[TILE, 12, TILE]} />
-          <meshStandardMaterial color="#dfe3e6" transparent opacity={0.9} depthWrite={false} />
-        </mesh>
-      )}
+      <primitive object={model} />
     </group>
   );
 }
@@ -176,13 +185,7 @@ function Fog({ placed, banks }: { placed: Placed; banks: boolean }) {
  * Fog over every region not yet discovered. When a region is discovered, its
  * fog lifts and thins over a second and a half as the land grows in beneath.
  */
-export function FogLayer({
-  placed,
-  settings,
-}: {
-  placed: readonly Placed[];
-  settings: TierSettings;
-}) {
+export function FogLayer({ placed }: { placed: readonly Placed[] }) {
   // Fog is kept for a region that was hidden when first seen, so it can lift.
   const [everHidden, setEverHidden] = useState<ReadonlySet<number>>(new Set());
   const hidden = placed.filter((p) => !p.region.discovered).map((p) => p.region.id);
@@ -194,7 +197,7 @@ export function FogLayer({
       {placed
         .filter((p) => !p.region.discovered || everHidden.has(p.region.id))
         .map((p) => (
-          <Fog key={p.region.id} placed={p} banks={settings.fogBanks} />
+          <Fog key={p.region.id} placed={p} />
         ))}
     </>
   );

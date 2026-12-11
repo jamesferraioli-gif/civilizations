@@ -17,8 +17,21 @@ export const SETTLEMENT_BY_ERA = [
 ] as const;
 export type SettlementType = (typeof SETTLEMENT_BY_ERA)[number];
 
+/** How people dress in each era. An era past the end of the list uses the last. */
+export const FIGURE_STYLE_BY_ERA = [
+  "stone",
+  "ancient",
+  "medieval",
+  "medieval",
+  "industrial",
+  "modern",
+  "space",
+  "space",
+] as const;
+
 export const WORLD_VIEW = {
   settlementByEra: SETTLEMENT_BY_ERA,
+  figureStyleByEra: FIGURE_STYLE_BY_ERA,
   /**
    * A settlement's size comes from how full its region is: population divided
    * by the region's cap. Below `medium` it is small; from `large` up it is large.
