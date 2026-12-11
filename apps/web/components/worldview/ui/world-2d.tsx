@@ -4,6 +4,7 @@ import { useState } from "react";
 import { label } from "../../../lib/worldview";
 import { plural } from "../../../lib/world";
 import { activeEffects } from "../effects/registry";
+import { ACTIVITY_TEXT, activityOf } from "../motion";
 import { settlementAsset, settlementText } from "../mapping";
 import { useView } from "../store";
 import { useFigures, useScene } from "../use-scene";
@@ -183,6 +184,12 @@ export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
                     >
                       {figure.lineage_name}
                     </button>
+                    {scene.mapping.showLastActions && (
+                      <span className="text-stone-500">
+                        {" "}
+                        · {ACTIVITY_TEXT[activityOf(figure.last_action)].toLowerCase()}
+                      </span>
+                    )}
                   </li>
                 ))}
                 {names.length > NAMES_SHOWN && (

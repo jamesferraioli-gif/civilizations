@@ -134,7 +134,9 @@ function cardBody(card: LineageCard) {
  *   GET /api/rankings?kind=           the top living lineages of one kind
  *   GET /api/search?q=                find a lineage by name
  *
- * The game is blind: no response here holds an action, a dilemma answer or gold.
+ * Today's choices stay secret: no response here holds the action chosen for the
+ * year now being lived, a dilemma answer or gold. What someone did in a year
+ * that has already been resolved is public, so figures can act it out.
  */
 export function installWorldView(app: FastifyInstance, deps: WorldViewDeps): void {
   const { db } = deps;
@@ -193,6 +195,8 @@ export function installWorldView(app: FastifyInstance, deps: WorldViewDeps): voi
         lineage_name: figure.name,
         skill_id: figure.skillId,
         seed: figure.seed,
+        // What they did last year, so the world can show them doing it. Never today's choice.
+        last_action: WORLD_VIEW.showLastActions ? figure.lastAction : null,
       })),
     };
   });

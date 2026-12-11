@@ -41,6 +41,11 @@ export const WORLD_VIEW = {
   constructionStages: 4,
   /** A year in which more than this share of the living die leaves a monument. */
   monumentToll: 0.25,
+  /**
+   * Whether figures act out what they did in the last resolved year. Turn off to
+   * make every past action private again: figures then just wander.
+   */
+  showLastActions: true,
   /** The era from which people understand a solar storm. Before it, it is lights in the sky. */
   solarStormUnderstoodFromEra: 5,
 } as const;
