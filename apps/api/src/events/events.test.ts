@@ -91,6 +91,34 @@ describe("GET /api/events", () => {
     expect(stopped).toBe(true);
   });
 
+  it("also sends world-ended when the resolved year was a world's last", async () => {
+    let emit!: (event: YearResolvedEvent) => void;
+    const base = await start(() =>
+      buildApp({
+        commit: "test",
+        checkDatabase: async () => true,
+        rulesetVersion: async () => 1,
+        events: {
+          source: {
+            subscribe: async (onYearResolved) => {
+              emit = onYearResolved;
+              return async () => {};
+            },
+          },
+        },
+      }),
+    );
+    const response = await fetch(`${base}/api/events`);
+    const reading = readEvents(response, 2);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    emit({ worldId: 1, year: 61, nextYear: 1, worldEnded: true });
+
+    expect(await reading).toEqual([
+      { event: "year-resolved", data: { year: 61, next_year: 1, world_ended: true } },
+      { event: "world-ended", data: { last_year: 61 } },
+    ]);
+  });
+
   it("is open to signed-out visitors, and is not there when no source is configured", async () => {
     const base = await start(() =>
       buildApp({ commit: "test", checkDatabase: async () => true, rulesetVersion: async () => 1 }),

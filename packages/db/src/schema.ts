@@ -114,6 +114,10 @@ export const worlds = pgTable(
     stability: doublePrecision("stability").notNull().default(100),
     // The year the last cataclysm struck. None can strike for a while after it.
     lastCataclysmYear: integer("last_cataclysm_year"),
+    // The lasting effect of the last cataclysm: what food output is multiplied by,
+    // up to and including the year below. Null when no effect is running.
+    outputMultiplier: doublePrecision("output_multiplier").notNull().default(1),
+    outputPenaltyUntilYear: integer("output_penalty_until_year"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.
@@ -192,9 +196,13 @@ export const characters = pgTable(
     learnFromYear: integer("learn_from_year"),
     // True once the player has dismissed the briefing shown before a first action.
     briefingSeen: boolean("briefing_seen").notNull().default(false),
+    // The last year in which the player themselves submitted an action. Null if never.
+    lastActionYear: integer("last_action_year"),
     createdAt: createdAt(),
   },
   (t) => [
+    // For finding the neglected.
+    index("characters_world_id_missed_turns_idx").on(t.worldId, t.missedTurns),
     // A character lives in exactly one region, and that region is in the character's world.
     foreignKey({
       name: "characters_region_in_world_fkey",
@@ -370,6 +378,35 @@ export const magicLinkTokens = pgTable(
   ],
 );
 
+export const CATACLYSM_TIERS = ["minor", "major", "extinction"] as const;
+export type CataclysmTier = (typeof CATACLYSM_TIERS)[number];
+
+/** One row per cataclysm that struck. Written when its year resolves, never before. */
+export const cataclysms = pgTable(
+  "cataclysms",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    tier: text("tier").$type<CataclysmTier>().notNull(),
+    type: text("type").notNull(),
+    // The share of the living it was expected to take, from 0 to 1.
+    tollPct: doublePrecision("toll_pct").notNull(),
+    // The regions it struck.
+    regionIds: bigint("region_ids", { mode: "number" }).array().notNull(),
+    // How many years after it output stays reduced.
+    effectYears: integer("effect_years").notNull(),
+  },
+  (t) => [
+    index("cataclysms_world_id_year_idx").on(t.worldId, t.year),
+    check("cataclysms_tier_valid", sql`${t.tier} in (${inList(CATACLYSM_TIERS)})`),
+    check("cataclysms_toll_pct_valid", sql`${t.tollPct} >= 0 and ${t.tollPct} <= 1`),
+    check("cataclysms_effect_years_positive", sql`${t.effectYears} >= 1`),
+  ],
+);
+
 export const TICK_RUN_STATUSES = ["running", "finished", "failed"] as const;
 export type TickRunStatus = (typeof TICK_RUN_STATUSES)[number];
 
@@ -425,6 +462,7 @@ export type RulesetVersion = typeof rulesetVersions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
 export type TickRun = typeof tickRuns.$inferSelect;
+export type Cataclysm = typeof cataclysms.$inferSelect;
 
 export type NewUser = typeof users.$inferInsert;
 export type NewLineage = typeof lineages.$inferInsert;

@@ -2,55 +2,25 @@ import { describe, expect, it } from "vitest";
 import {
   RULESET_DEFAULTS,
   type Ruleset,
-  type YearActionType,
-  type YearCharacter,
+  type TallyResult,
   type YearState,
   nextStability,
   rngFor,
+  roundFood,
+  stepContext,
   tally,
-  tallyRegion,
+  tallyYear,
 } from "./index";
+import { crowd, doing, world } from "./test-support";
 
 const ruleset: Ruleset = RULESET_DEFAULTS;
 
-const region = (id: number, foodReserve = 0) => ({
-  id,
-  name: `Region ${id}`,
-  terrain: "river_valley",
-  capacity: 150,
-  discovered: true,
-  foodReserve,
-});
+const run = (state: YearState, rules: Ruleset = ruleset): TallyResult =>
+  tallyYear(state, rules, (id) => rngFor(state.world.seed, state.world.year, `explore.${id}`));
 
-let nextId = 1;
-const people = (count: number, action: YearActionType, regionId = 1): YearCharacter[] =>
-  Array.from({ length: count }, () => ({
-    id: nextId++,
-    lineageId: nextId,
-    regionId,
-    bornYear: 1,
-    gold: 0,
-    missedTurns: 0,
-    action,
-    submitted: true,
-    dilemmaAnswer: null,
-    targetRegionId: null,
-    targetProjectId: null,
-    alive: true,
-    causeOfDeath: null,
-  }));
-
-const world = (characters: YearCharacter[], reserves: number[] = [0]): YearState => ({
-  world: { id: 1, year: 8, era: 1, seed: 31, knowledge: 4, stability: 60, lastCataclysmYear: null },
-  regions: reserves.map((reserve, index) => region(index + 1, reserve)),
-  characters,
-  queue: [],
-  births: [],
-  summary: {},
-});
-
-const run = (state: YearState, rules: Ruleset = ruleset) =>
-  tally.run(state, { ruleset: rules, rng: rngFor(state.world.seed, state.world.year, "tally") });
+/** A world with stability 60 and knowledge 4, so changes to both can be seen. */
+const at = (characters: ReturnType<typeof crowd>, reserves: number[] = [0]) =>
+  world(characters, { year: 8, knowledge: 4, stability: 60 }, reserves);
 
 describe("the year's tally", () => {
   it("starts from the Stone Age numbers in the ruleset", () => {
@@ -58,115 +28,241 @@ describe("the year's tally", () => {
       workFood: 2,
       restFood: 0.25,
       exploreFoodCost: 0.5,
+      exploreDiscoveryChance: 0.02,
       foodPerPerson: 1,
+      knowledgePerDiscovery: 1,
+      reserveCapYears: 5,
+    });
+    expect(ruleset.stoneAge.restFood).toBeLessThan(ruleset.stoneAge.workFood);
+  });
+
+  describe("worked examples", () => {
+    it("everyone works: 10 people gather 20, eat 10, and 10 goes into store", () => {
+      const result = run(at(doing(10, "work"), [3]));
+      expect(result.food).toEqual({
+        produced: 20,
+        exploreCost: 0,
+        consumed: 10,
+        shortfall: 0,
+        spoiled: 0,
+        reserve: 13,
+        outputMultiplier: 1,
+      });
+      expect(result.actionCounts).toEqual({
+        work: 10,
+        explore: 0,
+        build: 0,
+        rest: 0,
+        learn: 0,
+        migrate: 0,
+      });
+    });
+
+    it("mostly rest: 2 work and 8 rest gather 6 and fall 4 short", () => {
+      const result = run(at([...doing(2, "work"), ...doing(8, "rest", 10)]));
+      // 2 x 2 + 8 x 0.25 = 6 gathered. 10 eaten.
+      expect(result.food).toMatchObject({ produced: 6, consumed: 10, shortfall: 4, reserve: 0 });
+    });
+
+    it("heavy explore: 6 explorers cost 3 food and gather none", () => {
+      const result = run(at([...doing(4, "work"), ...doing(6, "explore", 10)], [10]));
+      // 8 gathered, 3 spent exploring, 10 eaten: 10 + 8 - 3 - 10 = 5.
+      expect(result.food).toMatchObject({ produced: 8, exploreCost: 3, consumed: 10, reserve: 5 });
+    });
+
+    it("Learn and Migrate add nothing", () => {
+      const result = run(at([...doing(5, "learn"), ...doing(5, "migrate", 10)], [30]));
+      expect(result.food).toMatchObject({ produced: 0, consumed: 10, reserve: 20 });
+    });
+
+    it("an empty world tallies to nothing", () => {
+      const result = run(at([], [7]));
+      expect(result.food).toMatchObject({ produced: 0, consumed: 0, shortfall: 0 });
+      expect(result.labour).toEqual({ total: 0, unspent: 0 });
+      expect(result.knowledge).toEqual({ discoveries: 0, gained: 0, total: 4 });
+      expect(result.indicators.foodReserveLow).toBe(false);
     });
   });
 
-  it("totals food produced and needed for a region", () => {
-    // 10 work, 4 rest, 2 explore, 3 build, 1 learn.
-    const actions = [
-      ...Array(10).fill("work"),
-      ...Array(4).fill("rest"),
-      ...Array(2).fill("explore"),
-      ...Array(3).fill("build"),
-      "learn",
+  it("counts a character who submitted nothing as Work", () => {
+    // A missed turn arrives here as the default action with submitted false.
+    const missed = crowd(4, () => ({ action: "work", submitted: false, missedTurns: 2 }));
+    const result = run(at(missed));
+    expect(result.food.produced).toBe(8);
+    expect(result.actionCounts.work).toBe(4);
+  });
+
+  it("adds one labour unit per Build and no food, unspent while there is no project", () => {
+    const result = run(at([...doing(7, "build"), ...doing(20, "work", 10)]));
+    expect(result.labour).toEqual({ total: 7, unspent: 7 });
+    expect(result.food.produced).toBe(40);
+  });
+
+  it("never lets the reserve go below zero", () => {
+    const covered = run(at(doing(10, "build"), [25]));
+    expect(covered.food).toMatchObject({ reserve: 15, shortfall: 0 });
+    const short = run(at(doing(10, "build"), [4]));
+    expect(short.food).toMatchObject({ reserve: 0, shortfall: 6 });
+  });
+
+  it("never lets the reserve pass the cap: five years of what the region eats", () => {
+    // 10 people eat 10 a year, so at most 50 can be kept.
+    const result = run(at(doing(10, "work"), [45]));
+    expect(result.food).toMatchObject({ produced: 20, consumed: 10, reserve: 50, spoiled: 5 });
+    const tighter = { ...ruleset, stoneAge: { ...ruleset.stoneAge, reserveCapYears: 2 } };
+    expect(run(at(doing(10, "work"), [45]), tighter).food).toMatchObject({
+      reserve: 20,
+      spoiled: 35,
+    });
+  });
+
+  it("flags a low reserve when it would not feed the living for a year", () => {
+    const cases: [number, boolean][] = [
+      [0, true], // 10 gathered and eaten by 10 Rest and Work... see below
+      [9.75, true],
+      [10, false], // exactly one year: not low
+      [25, false],
     ];
-    expect(tallyRegion(region(1, 5), actions, ruleset)).toEqual({
-      regionId: 1,
-      people: 20,
-      produced: 21, // 10 x 2 + 4 x 0.25
-      needed: 21, // 20 people x 1, plus 2 x 0.5 for exploring
-      shortfall: 0,
-      reserve: 5,
-    });
-  });
-
-  it("adds a surplus to the reserve", () => {
-    const after = run(world(people(10, "work"), [3]));
-    // 20 produced, 10 eaten.
-    expect(after.regions[0]!.foodReserve).toBe(13);
-    expect(after.summary.tally).toMatchObject({
-      food: { produced: 20, needed: 10, shortfall: 0, reserve: 13 },
-    });
-  });
-
-  it("draws down the reserve, then records a shortfall, and the reserve never goes below zero", () => {
-    // 10 people, nobody produces food.
-    const covered = run(world(people(10, "build"), [25]));
-    expect(covered.regions[0]!.foodReserve).toBe(15);
-    expect(covered.summary.tally).toMatchObject({ food: { shortfall: 0 } });
-
-    const short = run(world(people(10, "build"), [4]));
-    expect(short.regions[0]!.foodReserve).toBe(0);
-    expect(short.summary.tally).toMatchObject({ food: { produced: 0, needed: 10, shortfall: 6 } });
+    for (const [target, low] of cases) {
+      // 10 people who all Learn: nothing gathered, 10 eaten. Start with target + 10.
+      const result = run(at(doing(10, "learn"), [target + 10]));
+      expect(result.food.reserve).toBe(target);
+      expect(result.indicators.foodReserveLow, `reserve ${target}`).toBe(low);
+    }
   });
 
   it("feeds each region from its own food only", () => {
-    const state = world([...people(10, "work", 1), ...people(10, "learn", 2)], [0, 2]);
-    const after = run(state);
-    // Region 1 has plenty. Region 2 starves beside it.
-    expect(after.regions.map((entry) => entry.foodReserve)).toEqual([10, 0]);
-    expect(after.summary.tally).toMatchObject({
-      food: { produced: 20, needed: 20, shortfall: 8, reserve: 10 },
-    });
+    const state = at([...doing(10, "work", 1, 1), ...doing(10, "learn", 20, 2)], [0, 2]);
+    const result = run(state);
+    expect(result.regions.map((entry) => entry.reserve)).toEqual([10, 0]);
+    expect(result.regions.map((entry) => entry.shortfall)).toEqual([0, 8]);
+    expect(result.food).toMatchObject({ produced: 20, consumed: 20, shortfall: 8, reserve: 10 });
   });
 
   it("does not count the dead", () => {
-    const dead = people(5, "work").map((entry) => ({ ...entry, alive: false }));
-    const after = run(world([...people(4, "work"), ...dead]));
-    expect(after.summary.tally).toMatchObject({ food: { produced: 8, needed: 4 } });
-  });
-
-  it("counts labour from Build", () => {
-    const after = run(world([...people(7, "build"), ...people(20, "work")]));
-    expect(after.summary.tally).toMatchObject({ labour: 7 });
-  });
-
-  it("turns Explore discoveries into knowledge, at about the ruleset's chance", () => {
-    let discoveries = 0;
-    const trials = 400;
-    for (let seed = 1; seed <= trials; seed++) {
-      const state = { ...world(people(100, "explore"), [1000]) };
-      const after = tally.run(
-        { ...state, world: { ...state.world, seed } },
-        { ruleset, rng: rngFor(seed, 8, "tally") },
-      );
-      const summary = after.summary.tally as {
-        knowledge: { discoveries: number; gained: number; total: number };
-      };
-      discoveries += summary.knowledge.discoveries;
-      expect(summary.knowledge.gained).toBe(summary.knowledge.discoveries);
-      expect(after.world.knowledge).toBe(4 + summary.knowledge.discoveries);
-      expect(summary.knowledge.total).toBe(after.world.knowledge);
-    }
-    // 2 percent of 100 explorers.
-    expect(discoveries / trials).toBeGreaterThan(1.75);
-    expect(discoveries / trials).toBeLessThan(2.25);
-  });
-
-  it("gives no knowledge without explorers", () => {
-    const after = run(world(people(50, "work")));
-    expect(after.world.knowledge).toBe(4);
-    expect(after.summary.tally).toMatchObject({
-      knowledge: { discoveries: 0, gained: 0, total: 4 },
+    const dead = doing(5, "work", 50).map((entry) => ({ ...entry, alive: false }));
+    expect(run(at([...doing(4, "work"), ...dead])).food).toMatchObject({
+      produced: 8,
+      consumed: 4,
     });
   });
 
-  it("raises stability in a fed year and lowers it in a hungry one, within its bounds", () => {
-    expect(nextStability(60, { needed: 10, shortfall: 0 }, ruleset)).toBe(65);
-    expect(nextStability(98, { needed: 10, shortfall: 0 }, ruleset)).toBe(100);
-    // Half the food missing: half the penalty of 40.
-    expect(nextStability(60, { needed: 10, shortfall: 5 }, ruleset)).toBe(40);
-    expect(nextStability(60, { needed: 10, shortfall: 10 }, ruleset)).toBe(20);
-    expect(nextStability(10, { needed: 10, shortfall: 10 }, ruleset)).toBe(0);
-    // An empty world does not starve.
-    expect(nextStability(60, { needed: 0, shortfall: 0 }, ruleset)).toBe(65);
+  describe("explore", () => {
+    it("rolls one discovery per explorer, the same every time for the same seed", () => {
+      const state = at(doing(300, "explore"), [1000]);
+      const first = run(state);
+      expect(run(state)).toEqual(first);
+      expect(first.knowledge.gained).toBe(first.knowledge.discoveries);
+      expect(first.knowledge.total).toBe(4 + first.knowledge.discoveries);
 
-    const fed = run(world(people(10, "work")));
-    expect(fed.world.stability).toBe(65);
-    expect(fed.summary.tally).toMatchObject({ stability: { before: 60, after: 65 } });
-    const hungry = run(world(people(10, "learn")));
-    expect(hungry.world.stability).toBe(20);
+      const other = run({ ...state, world: { ...state.world, seed: 778 } });
+      const third = run({ ...state, world: { ...state.world, seed: 779 } });
+      expect(
+        new Set([first, other, third].map((r) => r.knowledge.discoveries)).size,
+      ).toBeGreaterThan(1);
+    });
+
+    it("finds discoveries at about the ruleset's chance", () => {
+      let discoveries = 0;
+      const trials = 400;
+      for (let seed = 1; seed <= trials; seed++) {
+        const state = at(doing(100, "explore"), [1000]);
+        discoveries += run({ ...state, world: { ...state.world, seed } }).knowledge.discoveries;
+      }
+      // 2 percent of 100 explorers.
+      expect(discoveries / trials).toBeGreaterThan(1.75);
+      expect(discoveries / trials).toBeLessThan(2.25);
+    });
+
+    it("gives each explorer their own roll: adding someone changes nobody else's", () => {
+      const certain = {
+        ...ruleset,
+        stoneAge: { ...ruleset.stoneAge, exploreDiscoveryChance: 0.5 },
+      };
+      const found = (state: YearState) =>
+        state.characters
+          .filter((entry) => entry.action === "explore")
+          .map((entry) =>
+            rngFor(state.world.seed, state.world.year, `explore.${entry.id}`).chance(0.5),
+          );
+      const small = at(doing(20, "explore"), [1000]);
+      const large = at([...doing(20, "explore"), ...doing(5, "explore", 500)], [1000]);
+      expect(found(large).slice(0, 20)).toEqual(found(small));
+      expect(run(large, certain).knowledge.discoveries).toBeGreaterThanOrEqual(
+        run(small, certain).knowledge.discoveries,
+      );
+    });
+
+    it("gives no knowledge without explorers, and takes the amount from the ruleset", () => {
+      expect(run(at(doing(50, "work"))).knowledge).toEqual({ discoveries: 0, gained: 0, total: 4 });
+      const sure = {
+        ...ruleset,
+        stoneAge: { ...ruleset.stoneAge, exploreDiscoveryChance: 1, knowledgePerDiscovery: 3 },
+      };
+      expect(run(at(doing(5, "explore"), [100]), sure).knowledge).toEqual({
+        discoveries: 5,
+        gained: 15,
+        total: 19,
+      });
+    });
+  });
+
+  describe("stability", () => {
+    it("rises in a surplus year and falls in a deficit year, between 0 and 100", () => {
+      expect(run(at(doing(10, "work"))).stability).toEqual({ before: 60, after: 65 });
+      expect(run(at(doing(10, "learn"))).stability).toEqual({ before: 60, after: 20 });
+
+      expect(nextStability(98, { needed: 10, shortfall: 0 }, ruleset)).toBe(100);
+      // Half the food missing: half the penalty of 40.
+      expect(nextStability(60, { needed: 10, shortfall: 5 }, ruleset)).toBe(40);
+      expect(nextStability(10, { needed: 10, shortfall: 10 }, ruleset)).toBe(0);
+      expect(nextStability(60, { needed: 0, shortfall: 0 }, ruleset)).toBe(65);
+    });
+
+    it("stays within bounds over many hungry and many fed years", () => {
+      let value = 50;
+      for (let year = 0; year < 50; year++) {
+        value = nextStability(value, { needed: 10, shortfall: 10 }, ruleset);
+        expect(value).toBeGreaterThanOrEqual(0);
+      }
+      for (let year = 0; year < 50; year++) {
+        value = nextStability(value, { needed: 10, shortfall: 0 }, ruleset);
+        expect(value).toBeLessThanOrEqual(100);
+      }
+      expect(value).toBe(100);
+    });
+  });
+
+  it("gathers less while a cataclysm's effect lasts, and normally once it has passed", () => {
+    const hurt = { outputMultiplier: 0.5, outputPenaltyUntilYear: 9 };
+    expect(run(world(doing(10, "work"), { year: 9, ...hurt })).food).toMatchObject({
+      produced: 10,
+      outputMultiplier: 0.5,
+    });
+    expect(run(world(doing(10, "work"), { year: 10, ...hurt })).food).toMatchObject({
+      produced: 20,
+      outputMultiplier: 1,
+    });
+  });
+
+  it("keeps food to a fixed precision, so rounding errors cannot build up", () => {
+    // 0.65 x 20 is 13.000000000000002 in floating point.
+    const hurt = { outputMultiplier: 0.65, outputPenaltyUntilYear: 60 };
+    expect(run(world(doing(10, "work"), hurt)).food.produced).toBe(13);
+    expect(roundFood(0.1 + 0.2)).toBe(0.3);
+    expect(roundFood(12.3456)).toBe(12.346);
+
+    // Three hundred years of awkward fractions end on the grid.
+    const awkward: Ruleset = {
+      ...ruleset,
+      stoneAge: { ...ruleset.stoneAge, workFood: 1.1, restFood: 0.3, reserveCapYears: 1000 },
+    };
+    let state = world([...doing(7, "work"), ...doing(3, "rest", 20)], hurt);
+    for (let year = 0; year < 300; year++) {
+      const result = run(state, awkward);
+      state = { ...state, regions: [{ ...state.regions[0]!, foodReserve: result.food.reserve }] };
+    }
+    expect(roundFood(state.regions[0]!.foodReserve)).toBe(state.regions[0]!.foodReserve);
   });
 
   it("takes every number from the ruleset", () => {
@@ -174,28 +270,46 @@ describe("the year's tally", () => {
       ...ruleset,
       stoneAge: { ...ruleset.stoneAge, workFood: 5, foodPerPerson: 2 },
     };
-    const after = run(world(people(10, "work")), richer);
-    expect(after.summary.tally).toMatchObject({ food: { produced: 50, needed: 20, reserve: 30 } });
+    expect(run(at(doing(10, "work")), richer).food).toMatchObject({
+      produced: 50,
+      consumed: 20,
+      reserve: 30,
+    });
   });
 
-  it("publishes totals only, never how many chose each action", () => {
-    const after = run(world([...people(3, "work"), ...people(2, "rest"), ...people(1, "explore")]));
-    expect(Object.keys(after.summary.tally as object).sort()).toEqual([
-      "food",
-      "knowledge",
-      "labour",
-      "stability",
-    ]);
-    expect(JSON.stringify(after.summary)).not.toMatch(/work|rest|explore|lineage/);
-  });
+  describe("as a step of the year", () => {
+    const step = (state: YearState) => tally.run(state, stepContext(state.world, "tally", ruleset));
 
-  it("kills nobody and changes no character", () => {
-    const state = world(people(10, "learn"));
-    expect(run(state).characters).toEqual(state.characters);
-  });
+    it("moves food, knowledge and stability into the world", () => {
+      const after = step(at([...doing(9, "work"), ...doing(1, "learn", 30)], [1]));
+      expect(after.regions[0]!.foodReserve).toBe(9);
+      expect(after.world).toMatchObject({ knowledge: 4, stability: 65 });
+    });
 
-  it("is the same on a replay", () => {
-    const state = world([...people(60, "explore"), ...people(40, "work")], [12]);
-    expect(run(state)).toEqual(run(state));
+    it("publishes totals only, never how many chose each action or who", () => {
+      const after = step(
+        at([...doing(3, "work"), ...doing(2, "rest", 10), ...doing(1, "explore", 20)]),
+      );
+      expect(Object.keys(after.summary.tally as object).sort()).toEqual([
+        "food",
+        "indicators",
+        "knowledge",
+        "labour",
+        "stability",
+      ]);
+      expect(JSON.stringify(after.summary)).not.toMatch(
+        /actionCounts|"work"|"rest"|"explore"|lineage/,
+      );
+    });
+
+    it("kills nobody and changes no character", () => {
+      const state = at(doing(10, "learn"));
+      expect(step(state).characters).toEqual(state.characters);
+    });
+
+    it("is the same on a replay", () => {
+      const state = at([...doing(60, "explore"), ...doing(40, "work", 100)], [12]);
+      expect(step(state)).toEqual(step(state));
+    });
   });
 });

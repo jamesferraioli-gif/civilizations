@@ -38,7 +38,11 @@ export function installEvents(app: FastifyInstance, deps: EventsDeps): void {
           next_year: event.nextYear,
           ...(event.worldEnded ? { world_ended: true } : {}),
         })}\n\n`;
-      for (const send of clients) send(chunk);
+      // A world that ended also sends its own event, for clients that mark the moment.
+      const ended = event.worldEnded
+        ? `event: world-ended\ndata: ${JSON.stringify({ last_year: event.year })}\n\n`
+        : "";
+      for (const send of clients) send(chunk + ended);
     });
   });
 

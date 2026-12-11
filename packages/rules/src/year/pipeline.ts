@@ -33,6 +33,25 @@ export interface StepContext {
    * and a year that is run again rolls exactly the same numbers.
    */
   rng: Rng;
+  /**
+   * A separate stream of random numbers for one purpose within this handler,
+   * such as one character's own die. Because each is keyed by its own name,
+   * adding or removing a character never changes anybody else's roll.
+   */
+  stream: (key: string | number) => Rng;
+}
+
+/** The context a handler runs with, for one world and year. */
+export function stepContext(
+  world: { seed: number; year: number },
+  handlerName: string,
+  ruleset: Ruleset,
+): StepContext {
+  return {
+    ruleset,
+    rng: rngFor(world.seed, world.year, handlerName),
+    stream: (key) => rngFor(world.seed, world.year, `${handlerName}.${key}`),
+  };
 }
 
 /** One piece of a step's work, supplied by the part that owns its rules. */
@@ -112,10 +131,7 @@ export function runYearStep(
 ): YearState {
   let current = state;
   for (const handler of registry[step]) {
-    current = handler.run(current, {
-      ruleset,
-      rng: rngFor(state.world.seed, state.world.year, handler.name),
-    });
+    current = handler.run(current, stepContext(state.world, handler.name, ruleset));
   }
   return current;
 }

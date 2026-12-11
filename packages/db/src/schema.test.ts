@@ -21,6 +21,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "updated_at",
     "year",
   ],
+  cataclysms: ["effect_years", "id", "region_ids", "tier", "toll_pct", "type", "world_id", "year"],
   characters: [
     "born_year",
     "briefing_seen",
@@ -30,6 +31,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "died_year",
     "gold",
     "id",
+    "last_action_year",
     "learn_from_year",
     "lineage_id",
     "missed_turns",
@@ -74,6 +76,8 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "knowledge",
     "last_cataclysm_year",
     "number",
+    "output_multiplier",
+    "output_penalty_until_year",
     "seed",
     "stability",
     "started_at",
@@ -353,6 +357,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0006_neglect-and-cataclysms");
+    expect(Object.keys(await publicColumns())).not.toContain("cataclysms");
     expect(await rollbackLatest(sql)).toBe("0005_tally-cataclysm-extinction");
     expect(await rollbackLatest(sql)).toBe("0004_births-and-home");
     expect(await rollbackLatest(sql)).toBe("0003_daily-resolution");

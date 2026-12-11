@@ -41,6 +41,8 @@ const state = (characters: YearCharacter[]): YearState => ({
     knowledge: 0,
     stability: 100,
     lastCataclysmYear: null,
+    outputMultiplier: 1,
+    outputPenaltyUntilYear: null,
   },
   regions: [],
   characters,

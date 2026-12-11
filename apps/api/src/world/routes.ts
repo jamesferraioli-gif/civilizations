@@ -38,6 +38,7 @@ const totals = (year: YearTotals) => ({
   population_end: year.populationEnd,
   deaths_by_cause: year.deathsByCause,
   food: year.food,
+  food_reserve_low: year.foodReserveLow,
   cataclysm: year.cataclysm,
 });
 
@@ -77,6 +78,9 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         population: dashboard.population,
         queue: { length: dashboard.queueLength },
         food: { reserve: dashboard.foodReserve },
+        // Risk indicators the civilization can act on. A cataclysm has none: nothing
+        // here, or anywhere in this response, says when one may strike.
+        risks: { food_reserve_low: dashboard.risks.foodReserveLow },
         knowledge: dashboard.knowledge,
         stability: dashboard.stability,
         previous_world: dashboard.previousWorld

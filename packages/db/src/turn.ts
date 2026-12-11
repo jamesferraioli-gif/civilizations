@@ -215,7 +215,7 @@ export async function submitAction<Refusal>(
       // not when the year resolves.
       const cleared = await tx
         .update(characters)
-        .set({ missedTurns: 0 })
+        .set({ missedTurns: 0, lastActionYear: turn.world.year })
         .where(and(eq(characters.id, turn.character.id), isNull(characters.diedYear)))
         .returning({ id: characters.id });
       if (cleared.length === 0) {

@@ -117,7 +117,7 @@ export function ReviewView({ review }: { review: YearReview }) {
         </p>
         {year.food && (
           <p className="mt-1 text-sm text-stone-400">
-            Food: {foodText(year.food.produced)} gathered, {foodText(year.food.needed)} needed
+            Food: {foodText(year.food.produced)} gathered, {foodText(year.food.consumed)} eaten
             {year.food.shortfall > 0 ? `, ${foodText(year.food.shortfall)} short.` : "."}
           </p>
         )}

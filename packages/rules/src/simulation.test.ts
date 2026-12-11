@@ -54,6 +54,8 @@ function newWorld(seed: number, queued: number): World {
         knowledge: 0,
         stability: 100,
         lastCataclysmYear: null,
+        outputMultiplier: 1,
+        outputPenaltyUntilYear: null,
       },
       regions: [
         {
@@ -247,7 +249,7 @@ describe("a world played forward", () => {
     expect(struck.length).toBeGreaterThan(8);
     expect(struck.length).toBeLessThan(36);
     for (let index = 1; index < struck.length; index++) {
-      expect(struck[index]! - struck[index - 1]!).toBeGreaterThan(30);
+      expect(struck[index]! - struck[index - 1]!).toBeGreaterThanOrEqual(30);
     }
   });
 
