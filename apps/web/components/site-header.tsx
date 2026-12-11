@@ -6,10 +6,14 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
   const links: [string, string][] = signedIn
     ? [
         ["/home", "Your turn"],
-        ["/dashboard", "World"],
+        ["/world", "World"],
+        ["/dashboard", "Dashboard"],
         ["/review", "Last year"],
       ]
-    : [["/dashboard", "World"]];
+    : [
+        ["/world", "World"],
+        ["/dashboard", "Dashboard"],
+      ];
 
   return (
     <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

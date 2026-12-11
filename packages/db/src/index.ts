@@ -11,3 +11,4 @@ export * from "./schema";
 export * from "./turn";
 export * from "./world";
 export * from "./year";
+export * from "./world-view";

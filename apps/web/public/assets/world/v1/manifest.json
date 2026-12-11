@@ -1,0 +1,723 @@
+{
+  "version": "v1",
+  "unit": "metre",
+  "total_bytes": 1929007,
+  "assets": [
+    {
+      "id": "terrain_river_valley",
+      "category": "terrain",
+      "file": "terrain_river_valley.glb",
+      "nodes": [
+        "ground"
+      ],
+      "triangles": 656,
+      "largest_node_triangles": 656,
+      "bytes": 55940,
+      "size_m": 200
+    },
+    {
+      "id": "terrain_coast",
+      "category": "terrain",
+      "file": "terrain_coast.glb",
+      "nodes": [
+        "ground"
+      ],
+      "triangles": 656,
+      "largest_node_triangles": 656,
+      "bytes": 55932,
+      "size_m": 200
+    },
+    {
+      "id": "terrain_mountain",
+      "category": "terrain",
+      "file": "terrain_mountain.glb",
+      "nodes": [
+        "ground"
+      ],
+      "triangles": 656,
+      "largest_node_triangles": 656,
+      "bytes": 55932,
+      "size_m": 200
+    },
+    {
+      "id": "terrain_steppe",
+      "category": "terrain",
+      "file": "terrain_steppe.glb",
+      "nodes": [
+        "ground"
+      ],
+      "triangles": 656,
+      "largest_node_triangles": 656,
+      "bytes": 55932,
+      "size_m": 200
+    },
+    {
+      "id": "fog_bank",
+      "category": "fog",
+      "file": "fog_bank.glb",
+      "nodes": [
+        "fog"
+      ],
+      "triangles": 1018,
+      "largest_node_triangles": 1018,
+      "bytes": 86372,
+      "size_m": 200
+    },
+    {
+      "id": "settlement_campfire_s",
+      "category": "settlement",
+      "file": "settlement_campfire_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 77,
+      "largest_node_triangles": 77,
+      "bytes": 7344,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_campfire_m",
+      "category": "settlement",
+      "file": "settlement_campfire_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 89,
+      "largest_node_triangles": 89,
+      "bytes": 8356,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_campfire_l",
+      "category": "settlement",
+      "file": "settlement_campfire_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 105,
+      "largest_node_triangles": 105,
+      "bytes": 9696,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_village_s",
+      "category": "settlement",
+      "file": "settlement_village_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 68,
+      "largest_node_triangles": 68,
+      "bytes": 6588,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_village_m",
+      "category": "settlement",
+      "file": "settlement_village_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 152,
+      "largest_node_triangles": 152,
+      "bytes": 13648,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_village_l",
+      "category": "settlement",
+      "file": "settlement_village_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 268,
+      "largest_node_triangles": 268,
+      "bytes": 23392,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_walled_town_s",
+      "category": "settlement",
+      "file": "settlement_walled_town_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 202,
+      "largest_node_triangles": 202,
+      "bytes": 17852,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_walled_town_m",
+      "category": "settlement",
+      "file": "settlement_walled_town_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 330,
+      "largest_node_triangles": 330,
+      "bytes": 28604,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_walled_town_l",
+      "category": "settlement",
+      "file": "settlement_walled_town_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 490,
+      "largest_node_triangles": 490,
+      "bytes": 42048,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_city_s",
+      "category": "settlement",
+      "file": "settlement_city_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 252,
+      "largest_node_triangles": 252,
+      "bytes": 22048,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_city_m",
+      "category": "settlement",
+      "file": "settlement_city_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 412,
+      "largest_node_triangles": 412,
+      "bytes": 35492,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_city_l",
+      "category": "settlement",
+      "file": "settlement_city_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 604,
+      "largest_node_triangles": 604,
+      "bytes": 51620,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_factory_town_s",
+      "category": "settlement",
+      "file": "settlement_factory_town_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 140,
+      "largest_node_triangles": 140,
+      "bytes": 12660,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_factory_town_m",
+      "category": "settlement",
+      "file": "settlement_factory_town_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 296,
+      "largest_node_triangles": 296,
+      "bytes": 25768,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_factory_town_l",
+      "category": "settlement",
+      "file": "settlement_factory_town_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 468,
+      "largest_node_triangles": 468,
+      "bytes": 40216,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_skyline_s",
+      "category": "settlement",
+      "file": "settlement_skyline_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 140,
+      "largest_node_triangles": 140,
+      "bytes": 12640,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_skyline_m",
+      "category": "settlement",
+      "file": "settlement_skyline_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 320,
+      "largest_node_triangles": 320,
+      "bytes": 27760,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_skyline_l",
+      "category": "settlement",
+      "file": "settlement_skyline_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 560,
+      "largest_node_triangles": 560,
+      "bytes": 47924,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_launch_site_s",
+      "category": "settlement",
+      "file": "settlement_launch_site_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 144,
+      "largest_node_triangles": 144,
+      "bytes": 12996,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_launch_site_m",
+      "category": "settlement",
+      "file": "settlement_launch_site_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 192,
+      "largest_node_triangles": 192,
+      "bytes": 17028,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_launch_site_l",
+      "category": "settlement",
+      "file": "settlement_launch_site_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 256,
+      "largest_node_triangles": 256,
+      "bytes": 22404,
+      "radius_m": 30
+    },
+    {
+      "id": "settlement_colony_s",
+      "category": "settlement",
+      "file": "settlement_colony_s.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 376,
+      "largest_node_triangles": 376,
+      "bytes": 32464,
+      "radius_m": 12
+    },
+    {
+      "id": "settlement_colony_m",
+      "category": "settlement",
+      "file": "settlement_colony_m.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 744,
+      "largest_node_triangles": 744,
+      "bytes": 63336,
+      "radius_m": 20
+    },
+    {
+      "id": "settlement_colony_l",
+      "category": "settlement",
+      "file": "settlement_colony_l.glb",
+      "nodes": [
+        "settlement"
+      ],
+      "triangles": 1194,
+      "largest_node_triangles": 1194,
+      "bytes": 101152,
+      "radius_m": 30
+    },
+    {
+      "id": "project_granary",
+      "category": "project",
+      "file": "project_granary.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 997,
+      "largest_node_triangles": 240,
+      "bytes": 87468,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_walls",
+      "category": "project",
+      "file": "project_walls.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 762,
+      "largest_node_triangles": 190,
+      "bytes": 67728,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_aqueduct",
+      "category": "project",
+      "file": "project_aqueduct.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 976,
+      "largest_node_triangles": 240,
+      "bytes": 85608,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_library",
+      "category": "project",
+      "file": "project_library.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 1082,
+      "largest_node_triangles": 248,
+      "bytes": 94568,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_hospital",
+      "category": "project",
+      "file": "project_hospital.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 793,
+      "largest_node_triangles": 200,
+      "bytes": 70280,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_university",
+      "category": "project",
+      "file": "project_university.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 877,
+      "largest_node_triangles": 202,
+      "bytes": 77336,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_sewers",
+      "category": "project",
+      "file": "project_sewers.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 804,
+      "largest_node_triangles": 192,
+      "bytes": 71192,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_seed_vault",
+      "category": "project",
+      "file": "project_seed_vault.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 767,
+      "largest_node_triangles": 194,
+      "bytes": 68028,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_planetary_defence",
+      "category": "project",
+      "file": "project_planetary_defence.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 1019,
+      "largest_node_triangles": 234,
+      "bytes": 89360,
+      "footprint_m": 16
+    },
+    {
+      "id": "project_ark",
+      "category": "project",
+      "file": "project_ark.glb",
+      "nodes": [
+        "stage_1",
+        "stage_2",
+        "stage_3",
+        "stage_4",
+        "finished",
+        "ruin"
+      ],
+      "triangles": 1219,
+      "largest_node_triangles": 322,
+      "bytes": 106192,
+      "footprint_m": 16
+    },
+    {
+      "id": "monument",
+      "category": "monument",
+      "file": "monument.glb",
+      "nodes": [
+        "monument"
+      ],
+      "triangles": 46,
+      "largest_node_triangles": 46,
+      "bytes": 4668
+    },
+    {
+      "id": "figure_1",
+      "category": "figure",
+      "file": "figure_1.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 76,
+      "largest_node_triangles": 76,
+      "bytes": 7264
+    },
+    {
+      "id": "figure_2",
+      "category": "figure",
+      "file": "figure_2.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 94,
+      "largest_node_triangles": 94,
+      "bytes": 8772
+    },
+    {
+      "id": "figure_3",
+      "category": "figure",
+      "file": "figure_3.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 86,
+      "largest_node_triangles": 86,
+      "bytes": 8104
+    },
+    {
+      "id": "figure_4",
+      "category": "figure",
+      "file": "figure_4.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 86,
+      "largest_node_triangles": 86,
+      "bytes": 8104
+    },
+    {
+      "id": "figure_5",
+      "category": "figure",
+      "file": "figure_5.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 81,
+      "largest_node_triangles": 81,
+      "bytes": 7680
+    },
+    {
+      "id": "figure_6",
+      "category": "figure",
+      "file": "figure_6.glb",
+      "nodes": [
+        "figure"
+      ],
+      "triangles": 86,
+      "largest_node_triangles": 86,
+      "bytes": 8104
+    },
+    {
+      "id": "ruins_dead_planet",
+      "category": "ruins",
+      "file": "ruins_dead_planet.glb",
+      "nodes": [
+        "column_broken",
+        "column_tall",
+        "tower_shell",
+        "dome_collapsed",
+        "wall_fragment",
+        "rubble"
+      ],
+      "triangles": 334,
+      "largest_node_triangles": 120,
+      "bytes": 31796
+    },
+    {
+      "id": "effect_megadrought",
+      "category": "effect",
+      "file": "effect_megadrought.png",
+      "pixels": 64,
+      "bytes": 2156
+    },
+    {
+      "id": "effect_great_flood",
+      "category": "effect",
+      "file": "effect_great_flood.png",
+      "pixels": 64,
+      "bytes": 1879
+    },
+    {
+      "id": "effect_earthquake",
+      "category": "effect",
+      "file": "effect_earthquake.png",
+      "pixels": 64,
+      "bytes": 2046
+    },
+    {
+      "id": "effect_volcanic_winter",
+      "category": "effect",
+      "file": "effect_volcanic_winter.png",
+      "pixels": 64,
+      "bytes": 1991
+    },
+    {
+      "id": "effect_ice_age",
+      "category": "effect",
+      "file": "effect_ice_age.png",
+      "pixels": 64,
+      "bytes": 854
+    },
+    {
+      "id": "effect_meteor_impact",
+      "category": "effect",
+      "file": "effect_meteor_impact.png",
+      "pixels": 64,
+      "bytes": 1979
+    },
+    {
+      "id": "effect_plague",
+      "category": "effect",
+      "file": "effect_plague.png",
+      "pixels": 64,
+      "bytes": 2539
+    },
+    {
+      "id": "effect_solar_storm",
+      "category": "effect",
+      "file": "effect_solar_storm.png",
+      "pixels": 64,
+      "bytes": 7830
+    },
+    {
+      "id": "effect_bumper_harvest",
+      "category": "effect",
+      "file": "effect_bumper_harvest.png",
+      "pixels": 64,
+      "bytes": 886
+    },
+    {
+      "id": "effect_mild_decade",
+      "category": "effect",
+      "file": "effect_mild_decade.png",
+      "pixels": 64,
+      "bytes": 6034
+    },
+    {
+      "id": "effect_great_discovery",
+      "category": "effect",
+      "file": "effect_great_discovery.png",
+      "pixels": 64,
+      "bytes": 840
+    },
+    {
+      "id": "effect_baby_boom",
+      "category": "effect",
+      "file": "effect_baby_boom.png",
+      "pixels": 64,
+      "bytes": 495
+    },
+    {
+      "id": "effect_rich_find",
+      "category": "effect",
+      "file": "effect_rich_find.png",
+      "pixels": 64,
+      "bytes": 665
+    },
+    {
+      "id": "effect_golden_age",
+      "category": "effect",
+      "file": "effect_golden_age.png",
+      "pixels": 64,
+      "bytes": 1661
+    },
+    {
+      "id": "glow",
+      "category": "light",
+      "file": "glow.png",
+      "pixels": 64,
+      "bytes": 1756
+    }
+  ]
+}
