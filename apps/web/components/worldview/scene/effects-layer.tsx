@@ -10,6 +10,7 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   NormalBlending,
+  type DirectionalLight,
   type PointLight,
   type Sprite,
 } from "three";
@@ -17,6 +18,7 @@ import type { ActiveEffect, Motion } from "../effects/registry";
 import { type Placed, TILE, ringSpot, seeded } from "../layout";
 import type { TierSettings } from "../quality";
 import { GROUND, useSprite } from "./assets";
+import { cameraFocus } from "./camera-rig";
 import { firstPlay, prefersReducedMotion, shakeRegion } from "./shake";
 
 const AREA = TILE * 0.42;
@@ -119,9 +121,9 @@ function Flood({ rise, valley }: { rise: boolean; valley: boolean }) {
     <mesh ref={mesh} rotation={[-Math.PI / 2, 0, 0]} raycast={() => undefined}>
       <planeGeometry args={[size, size]} />
       <meshStandardMaterial
-        color="#2f6fa8"
+        color="#4aa3d8"
         transparent
-        opacity={0.82}
+        opacity={0.78}
         roughness={0.3}
         depthWrite={false}
       />
@@ -313,19 +315,58 @@ export function EffectsLayer({
 }
 
 /**
- * The light over the whole map. A golden age warms it; a volcanic winter dims
- * the sun. Done with the scene's lights only, so it can never tint the panels.
+ * The light over the whole map: a sun that casts soft shadows around wherever
+ * the camera is looking, and light from the sky. A golden age warms both; a
+ * volcanic winter dims the sun. Done with the scene's lights only, so it can
+ * never tint the panels.
  */
-export function SceneLights({ effects }: { effects: readonly ActiveEffect[] }) {
+export function SceneLights({
+  effects,
+  shadows,
+}: {
+  effects: readonly ActiveEffect[];
+  shadows: number;
+}) {
   const warm = effects.some((effect) => effect.entry.warmLight);
   const sun = effects.reduce((least, effect) => Math.min(least, effect.entry.sun ?? 1), 1);
+  const light = useRef<DirectionalLight>(null);
+
+  useFrame(() => {
+    const target = light.current;
+    if (!target) return;
+    const { x, z, distance } = cameraFocus;
+    target.position.set(x + 140, 260, z + 90);
+    target.target.position.set(x, 0, z);
+    target.target.updateMatrixWorld();
+    // The shadow covers what is on screen, and no more: sharper close in.
+    const reach = Math.min(420, Math.max(70, distance * 1.1));
+    const camera = target.shadow.camera;
+    if (camera.right !== reach) {
+      camera.left = -reach;
+      camera.right = reach;
+      camera.top = reach;
+      camera.bottom = -reach;
+      camera.updateProjectionMatrix();
+    }
+  });
+
   return (
     <>
-      <hemisphereLight args={[warm ? "#ffe2a8" : "#dfeaf5", "#6b5d4a", warm ? 1.5 : 1.05]} />
+      <hemisphereLight
+        args={[warm ? "#ffe6b0" : "#cfe6ff", warm ? "#8a6a3a" : "#5d6b3a", warm ? 1.25 : 1.0]}
+      />
+      <ambientLight intensity={0.25} color={warm ? "#ffd59a" : "#ffffff"} />
       <directionalLight
-        position={[260, 420, 180]}
-        intensity={2.1 * sun * (warm ? 1.15 : 1)}
-        color={warm ? "#ffcf7a" : "#fff4e0"}
+        ref={light}
+        intensity={2.4 * sun * (warm ? 1.1 : 1)}
+        color={warm ? "#ffc56e" : "#fff2dc"}
+        castShadow={shadows > 0}
+        shadow-mapSize-width={shadows || 512}
+        shadow-mapSize-height={shadows || 512}
+        shadow-camera-near={10}
+        shadow-camera-far={800}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.6}
       />
     </>
   );

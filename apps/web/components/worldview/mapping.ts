@@ -78,6 +78,12 @@ export function projectStateText(project: Pick<SceneProject, "state">): string {
   }[project.state];
 }
 
+/** How the people of an era are dressed: the figure models to use. */
+export function figureStyle(era: number, mapping: SceneMapping): string {
+  const styles = mapping.figureStyleByEra;
+  return styles[Math.min(Math.max(era, 1), styles.length) - 1]!;
+}
+
 /** How people describe a settlement: "Large walled town". */
 export function settlementText(asset: string | null): string {
   if (!asset) return "Nobody lives here";

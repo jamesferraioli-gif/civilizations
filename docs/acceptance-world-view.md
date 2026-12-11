@@ -20,24 +20,31 @@ a local database of 300 and of 2,000 living lineages.
 
 ## Art asset kit
 
-| Done when                                                                          | Result                                                                                                                             |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| manifest.json lists every asset; each GLB opens without errors or missing textures | Met. 62 assets. `assets.test.ts` checks every file against the manifest; `/world/assets` loaded every model with no failed request |
-| Four terrains tell apart at a glance                                               | Met. `docs/world-view/kit-terrain.jpg`                                                                                             |
-| Settlements for all eight stages, tell apart in silhouette                         | Met. `kit-settlements.jpg`, `kit-settlements-silhouette.jpg`                                                                       |
-| Ten projects, each with four stages and a ruin, same footprint and pivot           | Met. All six nodes of each share a 16 m footprint. `kit-project-granary.jpg`                                                       |
-| Kit ≤ 12 MB, no GLB over 1.5 MB, no texture over 1024 px, models ≤ 5,000 triangles | Met. 1.9 MB; largest GLB 107 KB; sprites 64 px; largest model 1,219 triangles. The build fails if any is exceeded                  |
-| Figure ≤ 300 triangles, instanced at 2,000                                         | Met. 94 triangles. 1,600 drawn instanced in one region (`world-2000-people.jpg`)                                                   |
-| Fog asset and dead-planet ruins shown                                              | Met. `kit-fog.jpg`, `kit-dead-planet-ruins.jpg`                                                                                    |
+Kit v2 replaces the first, code-only kit. It is built from four free KayKit packs by
+Kay Lousberg (Medieval Hexagon, City Builder Bits, Space Base Bits, Forest Nature; all
+CC0) plus pieces made in code to match: Stone Age tents and campfires, factories,
+rockets, the radar dish, the monument and the people.
 
-Different from the brief, on purpose or by necessity:
+| Done when                                                                          | Result                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| manifest.json lists every asset; each GLB opens without errors or missing textures | Met. 92 assets. `assets.test.ts` checks every file against the manifest and that it needs nothing three.js cannot read; `/world/assets` loaded every model with no failed request                                                                                                              |
+| Four terrains tell apart at a glance                                               | Met. Green hexes with a river; a beach and sea; rings of peaks; dry gold steppe. `docs/world-view/kit-terrain.jpg`                                                                                                                                                                             |
+| Settlements for all eight stages, tell apart in silhouette                         | Met. `kit-settlements-silhouette.jpg`, and every era in the world in `world-eras-1-to-4.jpg` and `world-eras-5-to-8.jpg`                                                                                                                                                                       |
+| Ten projects, each with four stages and a ruin, same footprint and pivot           | Met. `kit-project-granary.jpg`, `kit-project-library.jpg`, `kit-project-ark.jpg`                                                                                                                                                                                                               |
+| Kit ≤ 12 MB, no GLB over 1.5 MB, no texture over 1024 px, models ≤ 5,000 triangles | Met, read as follows. 6.5 MB as downloaded (the files are served compressed; 13.2 MB on disk). Largest GLB 1.27 MB. No textures. No single building is over 5,000 triangles (the castle was thinned to 4,559), but a whole large settlement holds many buildings, up to about 77,000 triangles |
+| Figure ≤ 300 triangles, instanced at 2,000                                         | Met. 269 triangles at most; 36 people, six per era style. 1,600 drawn instanced in one region                                                                                                                                                                                                  |
+| Fog asset and dead-planet ruins shown                                              | Met. Fog is a bank of KayKit clouds. `kit-fog.jpg`, `kit-dead-planet-ruins.jpg`                                                                                                                                                                                                                |
 
-- **The kit is generated by code, not modelled by an artist.** Simple flat-coloured
-  shapes. There are no `.blend` files. It is a working placeholder for real art; the
-  guide says how to swap a model in.
-- **No Draco or KTX2 compression.** Nothing is big enough to need it (see the guide).
-- **Not served through Cloudflare.** No CDN is set up. The web app serves the kit with
-  a one-year cache header, which a CDN in front of it would honour.
+Different from the brief:
+
+- **Made from packs and code, not modelled by hand**, so there are no `.blend` files.
+  The KayKit pieces used are kept in `apps/web/art-src/kaykit` with their licences, and
+  the kit rebuilds from them with one command.
+- **No KTX2.** The kit has no textures, so there is nothing for KTX2 to compress.
+  Geometry is compressed with meshopt instead of Draco; three.js decodes it with no
+  extra download.
+- **Not served through Cloudflare.** No CDN is set up. The web app serves the kit
+  compressed with a one-year cache header, which a CDN in front of it would honour.
 
 ## 3D scene shell and terrain
 
@@ -121,19 +128,21 @@ per year. That is exact for population, cataclysms and monuments.
 
 ## 3D performance and fallback
 
-| Done when                                                                                        | Result                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| With WebGL disabled, /world shows a notice and a link, and the 2D page loads                     | Met. Seen in a browser started with 3D switched off                                                                                                              |
-| Signed-out visitor and queued player can open /world and /world/2d                               | Met for signed-out; both are public pages                                                                                                                        |
-| 2,000 lineages at high tier average ≥ 30 fps over 60 s on the reference laptop, report committed | **Not met.** 15.5 fps, measured on a two-core machine with no graphics chip. The report is committed with that stated plainly. It needs one run on a real laptop |
-| Below 20 fps for 5 s, a banner offers lower quality and then 2D                                  | Met. Test, and seen                                                                                                                                              |
-| Switching to 2D from a selected lineage opens the same lineage                                   | Met. The year is kept too                                                                                                                                        |
-| Models over 200 KB load lazily with long cache headers from the CDN                              | No model is over 200 KB. Every model loads only when first drawn. One-year cache header set; no CDN                                                              |
-| On low tier a click on a figure, project or monument still opens its panel                       | Met. The browser checks ran on Low                                                                                                                               |
+| Done when                                                                                        | Result                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| With WebGL disabled, /world shows a notice and a link, and the 2D page loads                     | Met. Seen in a browser started with 3D switched off                                                                                                                                                     |
+| Signed-out visitor and queued player can open /world and /world/2d                               | Met for signed-out; both are public pages                                                                                                                                                               |
+| 2,000 lineages at high tier average ≥ 30 fps over 60 s on the reference laptop, report committed | **Not met.** 8.0 fps on High with the KayKit art (15.5 with the first art), measured on a two-core machine with no graphics chip. Committed with that stated plainly. It needs one run on a real laptop |
+| Below 20 fps for 5 s, a banner offers lower quality and then 2D                                  | Met. Test, and seen                                                                                                                                                                                     |
+| Switching to 2D from a selected lineage opens the same lineage                                   | Met. The year is kept too                                                                                                                                                                               |
+| Models over 200 KB load lazily with long cache headers from the CDN                              | Every model loads only when first drawn, so a world in era 1 never fetches a skyline. Served compressed with a one-year cache header; no CDN                                                            |
+| On low tier a click on a figure, project or monument still opens its panel                       | Met. The browser checks ran on Low                                                                                                                                                                      |
 
 ## Choices made without being asked
 
 - Settlements and figures are drawn 1.5 times life size so they can be seen.
+- The pack's lime grass is shifted to a fresher green; steppe is dry gold.
+- Low detail leaves out the trees, rocks and hills, and draws no shadows.
 - Medium settlements start at 33% of cap.
 - The effect preview is allowed on staging, so it can be looked at there.
 - "World" in the site header now opens `/world`; the old page is "Dashboard".

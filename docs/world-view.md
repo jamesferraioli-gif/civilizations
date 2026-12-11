@@ -4,20 +4,22 @@ The world as a place to fly around: `/world` in 3D, `/world/2d` as lists, and
 `/worlds/<id>` for any world by id, ended ones included. Open to everyone. It
 reads public data only and never asks who is looking.
 
-Pictures of it are in `docs/world-view/`.
+Pictures of it are in `docs/world-view/`. The art is built from free (CC0) KayKit packs
+by Kay Lousberg plus pieces made in code to match; see
+`apps/web/public/assets/world/ASSET-GUIDE.md`.
 
 ## What draws what
 
-| On screen                                 | Comes from                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------- |
-| One tile of terrain per discovered region | `regions.terrain`                                                   |
-| Fog over a region                         | `regions.discovered` is false                                       |
-| The settlement in a region                | The world's era chooses the kind; population ÷ cap chooses the size |
-| Lights over a settlement, from far away   | The region's population                                             |
-| One figure per living lineage, up close   | Living characters in the region                                     |
-| A monument                                | A year in which more than a quarter of the living died              |
-| Flood, plague and the other effects       | Rows of `cataclysms` whose effect covers the year shown             |
-| Stones in a burial ground                 | Lineages whose last life ended in the region                        |
+| On screen                                                    | Comes from                                                          |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| One tile of terrain per discovered region, made of hexes     | `regions.terrain`                                                   |
+| Fog over a region                                            | `regions.discovered` is false                                       |
+| The settlement in a region                                   | The world's era chooses the kind; population ÷ cap chooses the size |
+| Lights over a settlement, from far away                      | The region's population                                             |
+| One figure per living lineage, up close, dressed for the era | Living characters in the region, and the world's era                |
+| A monument                                                   | A year in which more than a quarter of the living died              |
+| Flood, plague and the other effects                          | Rows of `cataclysms` whose effect covers the year shown             |
+| Stones in a burial ground                                    | Lineages whose last life ended in the region                        |
 
 Nothing is decoration. If it is drawn, a row in the database is the reason.
 
@@ -98,12 +100,13 @@ show the day its data exists; until then its list is empty.
 
 ## Where the code is
 
-| Path                                                                                                    | Holds                                          |
-| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `packages/db/src/world-view.ts`                                                                         | The public read queries                        |
-| `apps/api/src/worldview/`                                                                               | The endpoints and their tests                  |
-| `apps/web/components/worldview/mapping.ts`, `layout.ts`, `zoom.ts`, `quality.ts`, `effects/registry.ts` | Pure rules, all tested                         |
-| `apps/web/components/worldview/scene/`                                                                  | The 3D scene                                   |
-| `apps/web/components/worldview/ui/`                                                                     | Panels, timeline, search, filters, the 2D view |
-| `apps/web/scripts/build-world-assets.mjs`                                                               | Builds the art kit                             |
-| `apps/web/public/assets/world/`                                                                         | The art kit and its guide                      |
+| Path                                                                                                    | Holds                                                   |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `packages/db/src/world-view.ts`                                                                         | The public read queries                                 |
+| `apps/api/src/worldview/`                                                                               | The endpoints and their tests                           |
+| `apps/web/components/worldview/mapping.ts`, `layout.ts`, `zoom.ts`, `quality.ts`, `effects/registry.ts` | Pure rules, all tested                                  |
+| `apps/web/components/worldview/scene/`                                                                  | The 3D scene                                            |
+| `apps/web/components/worldview/ui/`                                                                     | Panels, timeline, search, filters, the 2D view          |
+| `apps/web/scripts/build-world-assets.mjs`, `scripts/world-art/`                                         | Builds the art kit                                      |
+| `apps/web/art-src/kaykit/`                                                                              | The KayKit pieces it is built from, with their licences |
+| `apps/web/public/assets/world/`                                                                         | The art kit and its guide                               |

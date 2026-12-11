@@ -13,7 +13,7 @@ import {
 } from "three";
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { type Placed, ringSpot, seeded } from "../layout";
-import { settlementSize } from "../mapping";
+import { figureStyle, settlementSize } from "../mapping";
 import type { TierSettings } from "../quality";
 import { useView } from "../store";
 import { GROUND, LIFE_SCALE, useModel, useSprite } from "./assets";
@@ -59,12 +59,13 @@ function CrowdLights({ placed, scene, most }: { placed: Placed; scene: WorldScen
     <points position={[placed.x, GROUND, placed.z]} geometry={geometry} raycast={() => undefined}>
       <pointsMaterial
         map={sprite}
-        size={11}
+        size={6}
         sizeAttenuation
         transparent
         depthWrite={false}
         blending={AdditiveBlending}
-        color="#ffd28a"
+        color="#ffe2b0"
+        opacity={0.75}
       />
     </points>
   );
@@ -97,27 +98,29 @@ export function CrowdLayer({
 // ---------------------------------------------------------------------------
 // Figures, up close
 // ---------------------------------------------------------------------------
-/** Pale tones the figures are tinted with until skills give them roles. */
-const TONES = ["#f2e4c9", "#e8cfa8", "#d9e2c4", "#cfd9e6", "#e6cfd2", "#e9dcb4"];
-const HIGHLIGHT = new Color("#ffcf3f");
+/** A little light and shade between people, so a crowd is not all one colour. */
+const TONES = [1, 0.92, 0.97, 0.88, 0.95, 0.9].map((value) => new Color(value, value, value));
+const HIGHLIGHT = new Color("#ffe27a");
 const SELECTED = new Color("#7fe0ff");
 const DIMMED = new Color("#4b4b4b");
 const scratch = new Object3D();
 
 function FigureGroup({
+  style,
   variant,
   figures,
   outer,
   highlighted,
   selectedId,
 }: {
+  style: string;
   variant: number;
   figures: Figure[];
   outer: number;
   highlighted: ReadonlySet<number> | null;
   selectedId: number | null;
 }) {
-  const model = useModel(`figure_${variant + 1}`);
+  const model = useModel(`figure_${style}_${variant + 1}`);
   const source = useMemo(() => {
     let found: Mesh | null = null;
     model.traverse((child) => {
@@ -147,7 +150,7 @@ function FigureGroup({
             ? highlighted.has(figure.id)
               ? HIGHLIGHT
               : DIMMED
-            : new Color(TONES[figure.seed % TONES.length]);
+            : TONES[(figure.seed >> 3) % TONES.length]!;
       target.setColorAt(index, tone);
     });
     target.count = figures.length;
@@ -164,6 +167,7 @@ function FigureGroup({
       key={figures.length}
       args={[source.geometry, undefined, figures.length]}
       frustumCulled={false}
+      castShadow
       onClick={(event: ThreeEvent<MouseEvent>) => {
         if (event.delta >= 6 || event.instanceId === undefined) return;
         const figure = figures[event.instanceId];
@@ -223,11 +227,13 @@ export function FigureLayer({
   );
   const highlighted = useMemo(() => (filter ? new Set(filter.lineageIds) : null), [filter]);
   const selectedId = selection?.kind === "lineage" ? selection.id : null;
+  const style = figureStyle(scene.world.era, scene.mapping);
   return (
     <group position={[placed.x, GROUND, placed.z]}>
       {groups.map((group, variant) => (
         <FigureGroup
-          key={variant}
+          key={`${style}-${variant}`}
+          style={style}
           variant={variant}
           figures={group}
           outer={outer}

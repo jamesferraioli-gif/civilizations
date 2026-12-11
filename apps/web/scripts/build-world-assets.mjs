@@ -3,239 +3,48 @@
  *
  *   pnpm --filter @civ/web assets
  *
- * Everything is made from code, with flat colours and no texture files, so the
- * whole kit is small and identical on every run. To replace a model with one
- * made by an artist, export a GLB with the same name and node names (see
- * ASSET-GUIDE.md) over the generated one and update its line in the manifest.
+ * The models are assembled from the KayKit packs by Kay Lousberg (CC0), kept in
+ * apps/web/art-src/kaykit, plus a few things the packs do not have (campfires,
+ * factories, rockets, people), made here in the same style. Each pack colours
+ * its models from a small palette image; that colour is baked onto the
+ * vertices, so the finished kit has no textures and every file is small.
  *
  * Rules every model follows: 1 unit = 1 metre, Y is up, the pivot is the centre
- * of the base, and the front faces +Z.
+ * of the base, and the front faces +Z. A rebuild gives the same files.
  */
-import { Buffer } from "node:buffer";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import process from "node:process";
-import { deflateSync } from "node:zlib";
 import { Document, NodeIO } from "@gltf-transform/core";
+import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/extensions";
+import { quantize, reorder } from "@gltf-transform/functions";
+import { MeshoptEncoder } from "meshoptimizer";
+import { Shape, random, rgb, shade } from "./world-art/geometry.mjs";
+import { piece, simplified, used } from "./world-art/kaykit.mjs";
+import { SPRITES, soft, spritePng } from "./world-art/sprites.mjs";
 
-const VERSION = "v1";
+const VERSION = "v2";
 const OUT = path.join(import.meta.dirname, "../public/assets/world", VERSION);
-
-// ---------------------------------------------------------------------------
-// A fixed random source, so a rebuild changes nothing.
-// ---------------------------------------------------------------------------
-function random(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const hex = (value) => [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-const shade = (color, factor) =>
-  color.map((c) => Math.max(0, Math.min(255, Math.round(c * factor))));
-const grey = (color, amount) => {
-  const mean = (color[0] + color[1] + color[2]) / 3;
-  return color.map((c) => Math.round(c + (mean * 0.8 - c) * amount));
-};
-
-const C = {
-  grass: hex(0x6f9a4b),
-  grassDark: hex(0x557c3a),
-  dryGrass: hex(0xb9a45c),
-  dryGrassDark: hex(0xa08c4c),
-  sand: hex(0xd9c48a),
-  water: hex(0x3f7fb0),
-  deepWater: hex(0x2c5f8d),
-  rock: hex(0x8a8580),
-  rockDark: hex(0x6b6763),
-  snow: hex(0xf1f3f4),
-  earth: hex(0x8a6a48),
-  wood: hex(0x8b5e3c),
-  woodDark: hex(0x6b4528),
-  thatch: hex(0xc8a85a),
-  hide: hex(0xb48a60),
-  stone: hex(0xa9a59c),
-  stoneDark: hex(0x827e76),
-  plaster: hex(0xe2d8c3),
-  tile: hex(0xb0563b),
-  brick: hex(0x9b4a3a),
-  soot: hex(0x3b3836),
-  glass: hex(0x7fb4d6),
-  glassDark: hex(0x4f84ab),
-  steel: hex(0xb8c0c8),
-  white: hex(0xf4f4f0),
-  concrete: hex(0xbdbab2),
-  fire: hex(0xf08a24),
-  ember: hex(0xf7c948),
-  field: hex(0xd3b94e),
-  fieldGreen: hex(0x86a84a),
-  red: hex(0xc23b2e),
-  gold: hex(0xe0b340),
-  solar: hex(0x2b3f6b),
-  skin: hex(0xf0e6da),
-};
-
-// ---------------------------------------------------------------------------
-// Geometry: a bag of flat-shaded, coloured triangles.
-// ---------------------------------------------------------------------------
-class Shape {
-  constructor() {
-    this.positions = [];
-    this.normals = [];
-    this.colors = [];
-  }
-
-  get triangles() {
-    return this.positions.length / 9;
-  }
-
-  tri(a, b, c, color) {
-    const ux = b[0] - a[0];
-    const uy = b[1] - a[1];
-    const uz = b[2] - a[2];
-    const vx = c[0] - a[0];
-    const vy = c[1] - a[1];
-    const vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const length = Math.hypot(nx, ny, nz) || 1;
-    nx /= length;
-    ny /= length;
-    nz /= length;
-    for (const p of [a, b, c]) {
-      this.positions.push(p[0], p[1], p[2]);
-      this.normals.push(nx, ny, nz);
-      this.colors.push(color[0], color[1], color[2]);
-    }
-    return this;
-  }
-
-  quad(a, b, c, d, color) {
-    return this.tri(a, b, c, color).tri(a, c, d, color);
-  }
-
-  /** A box standing on y, centred on (x, z). */
-  box(x, y, z, w, h, d, color) {
-    const x0 = x - w / 2;
-    const x1 = x + w / 2;
-    const z0 = z - d / 2;
-    const z1 = z + d / 2;
-    const y1 = y + h;
-    const side = shade(color, 0.88);
-    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], color);
-    this.quad([x0, y, z1], [x1, y, z1], [x1, y1, z1], [x0, y1, z1], side);
-    this.quad([x1, y, z0], [x0, y, z0], [x0, y1, z0], [x1, y1, z0], side);
-    this.quad([x1, y, z1], [x1, y, z0], [x1, y1, z0], [x1, y1, z1], shade(color, 0.78));
-    this.quad([x0, y, z0], [x0, y, z1], [x0, y1, z1], [x0, y1, z0], shade(color, 0.78));
-    return this;
-  }
-
-  /** A ridged roof on y: the ridge runs along x. */
-  roof(x, y, z, w, h, d, color) {
-    const x0 = x - w / 2;
-    const x1 = x + w / 2;
-    const z0 = z - d / 2;
-    const z1 = z + d / 2;
-    const top = y + h;
-    this.quad([x0, y, z1], [x1, y, z1], [x1, top, z], [x0, top, z], color);
-    this.quad([x1, y, z0], [x0, y, z0], [x0, top, z], [x1, top, z], shade(color, 0.85));
-    this.tri([x1, y, z1], [x1, y, z0], [x1, top, z], shade(color, 0.75));
-    this.tri([x0, y, z0], [x0, y, z1], [x0, top, z], shade(color, 0.75));
-    return this;
-  }
-
-  /** A cylinder, cone (top 0) or tapered drum standing on y. */
-  drum(x, y, z, radius, h, color, segments = 6, top = radius) {
-    const ring = (r, height) =>
-      Array.from({ length: segments }, (_, i) => {
-        const angle = (i / segments) * Math.PI * 2;
-        return [x + Math.sin(angle) * r, height, z + Math.cos(angle) * r];
-      });
-    const low = ring(radius, y);
-    const high = ring(top, y + h);
-    for (let i = 0; i < segments; i += 1) {
-      const j = (i + 1) % segments;
-      const tone = shade(color, 0.75 + 0.25 * Math.abs(Math.cos((i / segments) * Math.PI)));
-      if (top > 0) {
-        this.quad(low[i], low[j], high[j], high[i], tone);
-        this.tri([x, y + h, z], high[i], high[j], color);
-      } else {
-        this.tri(low[i], low[j], [x, y + h, z], tone);
-      }
-    }
-    return this;
-  }
-
-  pyramid(x, y, z, w, h, d, color) {
-    const x0 = x - w / 2;
-    const x1 = x + w / 2;
-    const z0 = z - d / 2;
-    const z1 = z + d / 2;
-    const tip = [x, y + h, z];
-    this.tri([x0, y, z1], [x1, y, z1], tip, color);
-    this.tri([x1, y, z1], [x1, y, z0], tip, shade(color, 0.8));
-    this.tri([x1, y, z0], [x0, y, z0], tip, shade(color, 0.9));
-    this.tri([x0, y, z0], [x0, y, z1], tip, shade(color, 0.7));
-    return this;
-  }
-
-  /** A flat patch lying just above y. */
-  patch(x, y, z, w, d, color) {
-    const x0 = x - w / 2;
-    const x1 = x + w / 2;
-    const z0 = z - d / 2;
-    const z1 = z + d / 2;
-    return this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color);
-  }
-
-  /** A rounded dome built from stacked drums. */
-  dome(x, y, z, radius, color, segments = 8) {
-    const steps = 3;
-    for (let i = 0; i < steps; i += 1) {
-      const a0 = (i / steps) * (Math.PI / 2);
-      const a1 = ((i + 1) / steps) * (Math.PI / 2);
-      this.drum(
-        x,
-        y + Math.sin(a0) * radius,
-        z,
-        Math.cos(a0) * radius,
-        (Math.sin(a1) - Math.sin(a0)) * radius,
-        shade(color, 0.9 + 0.1 * (i / steps)),
-        segments,
-        Math.cos(a1) * radius,
-      );
-    }
-    return this;
-  }
-
-  add(other) {
-    this.positions.push(...other.positions);
-    this.normals.push(...other.normals);
-    this.colors.push(...other.colors);
-    return this;
-  }
-}
+const MAX_PIECE_TRIANGLES = 5000;
 
 // ---------------------------------------------------------------------------
 // Writing files, and the manifest.
 // ---------------------------------------------------------------------------
 const manifest = [];
-const io = new NodeIO();
+await MeshoptEncoder.ready;
+const io = new NodeIO()
+  .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
+  .registerDependencies({ "meshopt.encoder": MeshoptEncoder });
 
-/** Writes one GLB whose nodes are the named parts. */
+/** One GLB whose nodes are the named parts. `pieces` is the largest single piece's triangle count. */
 async function writeModel(id, category, parts, extra = {}) {
   const doc = new Document();
   const buffer = doc.createBuffer();
   const material = doc
-    .createMaterial("flat")
+    .createMaterial("kaykit")
     .setBaseColorFactor([1, 1, 1, 1])
-    .setRoughnessFactor(1)
+    .setRoughnessFactor(0.8)
     .setMetallicFactor(0);
   const scene = doc.createScene(id);
   let triangles = 0;
@@ -244,9 +53,17 @@ async function writeModel(id, category, parts, extra = {}) {
     if (shape.triangles === 0) throw new Error(`${id}: part ${name} is empty`);
     triangles += shape.triangles;
     largest = Math.max(largest, shape.triangles);
+    const big = shape.vertexCount > 65535;
     const primitive = doc
       .createPrimitive()
       .setMaterial(material)
+      .setIndices(
+        doc
+          .createAccessor()
+          .setType("SCALAR")
+          .setArray(big ? new Uint32Array(shape.indices) : new Uint16Array(shape.indices))
+          .setBuffer(buffer),
+      )
       .setAttribute(
         "POSITION",
         doc
@@ -267,12 +84,34 @@ async function writeModel(id, category, parts, extra = {}) {
         "COLOR_0",
         doc
           .createAccessor()
-          .setType("VEC3")
+          .setType("VEC4")
           .setNormalized(true)
-          .setArray(new Uint8Array(shape.colors))
+          .setArray(
+            new Uint16Array(
+              Array.from({ length: shape.vertexCount * 4 }, (_, i) =>
+                i % 4 === 3
+                  ? 65535
+                  : Math.round(
+                      Math.min(1, Math.max(0, shape.colors[(i >> 2) * 3 + (i % 4)])) * 65535,
+                    ),
+              ),
+            ),
+          )
           .setBuffer(buffer),
       );
     scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(primitive)));
+  }
+  // Smaller numbers, then compressed. three.js decodes both itself. People are
+  // left plain: the scene draws them straight from their geometry.
+  if (category !== "figure") {
+    await doc.transform(
+      reorder({ encoder: MeshoptEncoder }),
+      quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeColor: 12 }),
+    );
+    doc
+      .createExtension(EXTMeshoptCompression)
+      .setRequired(true)
+      .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
   }
   const file = `${id}.glb`;
   const bytes = await io.writeBinary(doc);
@@ -285,674 +124,1001 @@ async function writeModel(id, category, parts, extra = {}) {
     triangles,
     largest_node_triangles: largest,
     bytes: bytes.byteLength,
+    gzip_bytes: gzipSync(bytes, { level: 9 }).byteLength,
     ...extra,
   });
 }
 
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-/** Writes a square PNG from a function of (u, v) in -1..1 returning [r, g, b, a] in 0..1. */
 function writeSprite(id, category, size, pixel) {
-  const raw = Buffer.alloc(size * (size * 4 + 1));
-  for (let y = 0; y < size; y += 1) {
-    const row = y * (size * 4 + 1);
-    for (let x = 0; x < size; x += 1) {
-      const rgba = pixel(((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1);
-      for (let i = 0; i < 4; i += 1) {
-        raw[row + 1 + x * 4 + i] = Math.max(0, Math.min(255, Math.round(rgba[i] * 255)));
-      }
-    }
-  }
-  const chunk = (type, data) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, "ascii");
-    const tail = Buffer.alloc(4);
-    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
-    return Buffer.concat([head, data, tail]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header.set([8, 6, 0, 0, 0], 8);
-  const png = Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
+  const png = spritePng(size, pixel);
   const file = `${id}.png`;
   writeFileSync(path.join(OUT, file), png);
-  manifest.push({ id, category, file, pixels: size, bytes: png.length });
-}
-
-// ---------------------------------------------------------------------------
-// Terrain: one 200 m tile per type. The middle is kept level for the settlement.
-// ---------------------------------------------------------------------------
-export const TILE = 200;
-const GRID = 18;
-
-function terrainTile(kind) {
-  const rand = random({ river_valley: 11, coast: 23, mountain: 37, steppe: 53 }[kind]);
-  const bumps = Array.from({ length: (GRID + 1) * (GRID + 1) }, () => rand());
-  const bump = (i, j) => bumps[j * (GRID + 1) + i];
-  const riverX = (z) => -80 + Math.sin(z / 34) * 5;
-
-  const height = (i, j) => {
-    const x = (i / GRID - 0.5) * TILE;
-    const z = (j / GRID - 0.5) * TILE;
-    const edge = Math.min(i, j, GRID - i, GRID - j) / 2;
-    const fade = Math.min(1, edge);
-    // Level ground (1 m up) out to 62 m from the middle, for everything that stands on it.
-    const centre = Math.min(1, Math.max(0, (Math.hypot(x, z) - 62) / 22));
-    const noise = bump(i, j);
-    if (kind === "river_valley") {
-      const channel = Math.abs(x - riverX(z));
-      if (channel < 9) return -2.2;
-      const banks = Math.min(1, (channel - 9) / 14);
-      return (1 + banks * 4 * centre + noise * 2.4 * centre) * fade;
-    }
-    if (kind === "coast") {
-      const shore = z - 66 + Math.sin(x / 26) * 5;
-      if (shore > 6) return -2.2;
-      if (shore > -10) return 0.7 + noise * 0.3;
-      return (1 + noise * 3.5 * centre + centre * 2) * fade;
-    }
-    if (kind === "mountain") {
-      const ridge = Math.max(0, Math.sin(i * 1.3 + 0.6) * Math.cos(j * 1.1 - 0.4));
-      return (1 + centre * (10 + ridge * 46 + noise * 14)) * fade;
-    }
-    return (1 + noise * 1.6 * centre + Math.sin(i / 2.5) * 0.8 * centre) * fade;
-  };
-
-  const colorAt = (y, i, j) => {
-    const tone = 0.94 + bump(i, j) * 0.12;
-    if (kind === "river_valley") {
-      if (y < -1) return C.water;
-      return shade(y > 4.5 ? C.grassDark : C.grass, tone);
-    }
-    if (kind === "coast") {
-      if (y < -1) return shade(C.water, 0.94 + bump(i, j) * 0.1);
-      if (y < 0.99) return shade(C.sand, tone);
-      return shade(C.grass, tone);
-    }
-    if (kind === "mountain") {
-      if (y > 44) return C.snow;
-      if (y > 9) return shade(bump(i, j) > 0.5 ? C.rock : C.rockDark, tone);
-      return shade(C.rockDark, 0.9 + bump(i, j) * 0.2);
-    }
-    return shade(bump(i, j) > 0.72 ? C.dryGrassDark : C.dryGrass, tone);
-  };
-
-  const shape = new Shape();
-  const point = (i, j) => [(i / GRID - 0.5) * TILE, height(i, j), (j / GRID - 0.5) * TILE];
-  for (let j = 0; j < GRID; j += 1) {
-    for (let i = 0; i < GRID; i += 1) {
-      const a = point(i, j + 1);
-      const b = point(i + 1, j + 1);
-      const c = point(i + 1, j);
-      const d = point(i, j);
-      const y = (a[1] + b[1] + c[1] + d[1]) / 4;
-      shape.tri(a, b, c, colorAt(y, i, j)).tri(a, c, d, shade(colorAt(y, i, j), 0.97));
-    }
-  }
-  // A skirt, so the tile reads as a slab of land and never shows a gap.
-  const base = -6;
-  const half = TILE / 2;
-  const rim = kind === "steppe" ? C.dryGrassDark : kind === "mountain" ? C.rockDark : C.earth;
-  shape.quad([-half, base, half], [half, base, half], [half, 0, half], [-half, 0, half], rim);
-  shape.quad([half, base, -half], [-half, base, -half], [-half, 0, -half], [half, 0, -half], rim);
-  shape.quad(
-    [half, base, half],
-    [half, base, -half],
-    [half, 0, -half],
-    [half, 0, half],
-    shade(rim, 0.85),
-  );
-  shape.quad(
-    [-half, base, -half],
-    [-half, base, half],
-    [-half, 0, half],
-    [-half, 0, -half],
-    shade(rim, 0.85),
-  );
-  return shape;
-}
-
-/** A low bank of cloud that covers one tile. The scene makes it see-through. */
-function fogBank() {
-  const rand = random(71);
-  const shape = new Shape();
-  for (let n = 0; n < 16; n += 1) {
-    const x = (rand() - 0.5) * (TILE - 50);
-    const z = (rand() - 0.5) * (TILE - 50);
-    shape.dome(x, 4 + rand() * 6, z, 26 + rand() * 22, shade(C.white, 0.86 + rand() * 0.14), 7);
-  }
-  shape.box(0, 0, 0, TILE, 12, TILE, shade(C.white, 0.9));
-  return shape;
-}
-
-// ---------------------------------------------------------------------------
-// Settlements: eight stages, each in three sizes, built from shared pieces.
-// ---------------------------------------------------------------------------
-const pieces = {
-  tent: (s, x, z) => s.pyramid(x, 0, z, 3.4, 2.8, 3.4, C.hide),
-  hut(s, x, z, r) {
-    s.box(x, 0, z, 4.2, 2.2, 3.6, C.wood).roof(
-      x,
-      2.2,
-      z,
-      4.8,
-      1.8,
-      4.2,
-      shade(C.thatch, 0.9 + r * 0.2),
-    );
-  },
-  house(s, x, z, r) {
-    const h = 3 + Math.round(r * 2);
-    s.box(x, 0, z, 5, h, 4.4, C.plaster).roof(x, h, z, 5.6, 2, 5, shade(C.tile, 0.9 + r * 0.2));
-  },
-  townhouse(s, x, z, r) {
-    const h = 6 + Math.round(r * 5);
-    s.box(x, 0, z, 6, h, 6, shade(C.stone, 0.92 + r * 0.16)).roof(x, h, z, 6.4, 2.4, 6.4, C.tile);
-  },
-  factory(s, x, z, r) {
-    s.box(x, 0, z, 11, 5, 8, C.brick);
-    for (const dx of [-3.6, 0, 3.6]) s.roof(x + dx, 5, z, 3.6, 1.6, 8, C.stoneDark);
-    s.drum(x + 4, 0, z - 5.5, 1, 11 + r * 5, C.soot, 6, 0.7);
-  },
-  tower(s, x, z, r) {
-    const h = 18 + Math.round(r * 34);
-    const w = 6 + Math.round(r * 3);
-    s.box(x, 0, z, w, h, w, r > 0.5 ? C.glass : C.glassDark).box(
-      x,
-      h,
-      z,
-      w * 0.5,
-      2,
-      w * 0.5,
-      C.steel,
-    );
-  },
-  hangar(s, x, z) {
-    s.box(x, 0, z, 10, 3, 7, C.concrete).roof(x, 3, z, 10, 2.4, 7, C.steel);
-  },
-  habitat(s, x, z, r) {
-    s.dome(x, 0, z, 4.5 + r * 2.5, C.white).box(x, 0, z + 5, 1.6, 1.6, 4, C.steel);
-  },
-};
-
-/** Places `count` spots on a tidy spiral inside `radius`, leaving `hole` clear in the middle. */
-function spiral(count, radius, hole, seed) {
-  const rand = random(seed);
-  return Array.from({ length: count }, (_, n) => {
-    const t = (n + 0.5) / count;
-    const r = hole + (radius - hole) * Math.sqrt(t);
-    const angle = n * 2.39996 + rand() * 0.3;
-    return [Math.sin(angle) * r, Math.cos(angle) * r, rand()];
+  manifest.push({
+    id,
+    category,
+    file,
+    pixels: size,
+    bytes: png.length,
+    gzip_bytes: gzipSync(png, { level: 9 }).byteLength,
   });
 }
 
-function wallRing(shape, radius, height, color, gates = 1) {
-  const segments = 12;
-  for (let i = 0; i < segments; i += 1) {
-    const a0 = (i / segments) * Math.PI * 2;
-    const a1 = ((i + 1) / segments) * Math.PI * 2;
-    const p0 = [Math.sin(a0) * radius, Math.cos(a0) * radius];
-    const p1 = [Math.sin(a1) * radius, Math.cos(a1) * radius];
-    if (i < gates) {
-      // A gap in the wall: the gate, facing the front.
-      shape.box(p0[0], 0, p0[1], 2.4, height + 2, 2.4, shade(color, 0.9));
-      continue;
-    }
-    const inner0 = [p0[0] * 0.95, p0[1] * 0.95];
-    const inner1 = [p1[0] * 0.95, p1[1] * 0.95];
-    shape.quad(
-      [p0[0], 0, p0[1]],
-      [p1[0], 0, p1[1]],
-      [p1[0], height, p1[1]],
-      [p0[0], height, p0[1]],
-      color,
-    );
-    shape.quad(
-      [inner1[0], 0, inner1[1]],
-      [inner0[0], 0, inner0[1]],
-      [inner0[0], height, inner0[1]],
-      [inner1[0], height, inner1[1]],
-      shade(color, 0.8),
-    );
-    shape.quad(
-      [p0[0], height, p0[1]],
-      [p1[0], height, p1[1]],
-      [inner1[0], height, inner1[1]],
-      [inner0[0], height, inner0[1]],
-      shade(color, 1.05),
-    );
-    if (i % 3 === 0) shape.box(p0[0], 0, p0[1], 2.4, height + 2, 2.4, shade(color, 0.9));
-  }
+// ---------------------------------------------------------------------------
+// Placing pieces.
+// ---------------------------------------------------------------------------
+/** How much each pack is scaled up to metres in the world. */
+const PACK_SCALE = { medieval: 6, city: 5, space: 5, forest: 2.2 };
+/** The biggest single piece of the current model. Each must stay inside the budget. */
+let largestPiece = 0;
+
+/** Loads a pack piece, trimmed to the budget if it is over. */
+async function part(name) {
+  let shape = await piece(name);
+  // The packs model bevels and trims that cannot be seen from the world view's
+  // distance. Detailed pieces are thinned by up to a third, without changing shape.
+  if (shape.triangles > 900) shape = await simplified(shape, Math.round(shape.triangles * 0.65));
+  if (shape.triangles > MAX_PIECE_TRIANGLES)
+    shape = await simplified(shape, MAX_PIECE_TRIANGLES * 0.9);
+  largestPiece = Math.max(largestPiece, shape.triangles);
+  return shape;
 }
 
+/**
+ * Adds pack pieces to `shape`: each item is [name, { x, y, z, turn, scale, color }].
+ * Scale is relative to the pack's own scale.
+ */
+async function put(shape, items) {
+  for (const [name, at = {}] of items) {
+    const pack = name.split("/")[0];
+    const base = PACK_SCALE[pack] ?? 1;
+    const scale = Array.isArray(at.scale) ? at.scale.map((s) => s * base) : (at.scale ?? 1) * base;
+    shape.add(await part(name), { ...at, scale });
+  }
+  return shape;
+}
+
+const M = (name) => `medieval/${name}`;
+const building = (name, colour) => M(`buildings/${colour}/building_${name}_${colour}`);
+const COLOURS = ["blue", "red", "green", "yellow"];
+
+/** Makes a colour greyer and darker: for ruins. */
+const weathered =
+  (amount = 0.65, dark = 0.7) =>
+  (r, g, b) => {
+    const mean = (r + g + b) / 3;
+    return [r, g, b].map((c) => (c + (mean - c) * amount) * dark);
+  };
+
+/** Turns the pack's lime grass a fresher green, leaving every other colour alone. */
+const lush = (r, g, b) =>
+  g > b * 1.6 && r > b * 1.4 ? [r * 0.55, g * 0.9, b * 1.15 + 0.004] : [r, g, b];
+
+/** Makes greens dry and golden: for steppe. */
+const parched = (r, g, b) => (g > r && g > b ? [g * 0.95, g * 0.78, b * 0.6 + 0.02] : [r, g, b]);
+
+/**
+ * Finds places for round things of given radii in a circle, biggest first, so
+ * none overlap: a tidy, organic layout from a seed. Returns [x, z, turn] each,
+ * turned to face the middle.
+ */
+function arrange(radii, { inner = 0, outer, seed, gap = 1 }) {
+  const rand = random(seed);
+  const placed = [];
+  return radii.map((r) => {
+    for (let n = 0; n < 4000; n += 1) {
+      const t = n / 4000;
+      const dist = inner + r + (outer - inner) * Math.sqrt(t) * 1.3;
+      const angle = n * 2.39996 + rand() * 0.5;
+      const x = Math.sin(angle) * dist;
+      const z = Math.cos(angle) * dist;
+      if (placed.every(([px, pz, pr]) => Math.hypot(px - x, pz - z) > pr + r + gap)) {
+        placed.push([x, z, r]);
+        return [x, z, Math.atan2(-x, -z) + (rand() - 0.5) * 0.4];
+      }
+    }
+    throw new Error(`no room for a piece of radius ${r}`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Things the packs do not have, in their style.
+// ---------------------------------------------------------------------------
+const C = {
+  wood: rgb(0x9a6b47),
+  woodDark: rgb(0x6e4a30),
+  stone: rgb(0xb8b4ad),
+  stoneDark: rgb(0x8b8781),
+  brick: rgb(0xc0664a),
+  brickDark: rgb(0x93483a),
+  roof: rgb(0x5a5f6b),
+  soot: rgb(0x47454a),
+  fire: rgb(0xff8a2a),
+  ember: rgb(0xffd23f),
+  white: rgb(0xf2f2ee),
+  orange: rgb(0xf07f2c),
+  red: rgb(0xe0463a),
+  steel: rgb(0xaab3bd),
+  glass: rgb(0x7cc3e8),
+  gold: rgb(0xf2c14e),
+  grassDark: rgb(0x4f8a3a),
+};
+
+function campfire() {
+  const s = new Shape();
+  for (let i = 0; i < 7; i += 1) {
+    const a = (i / 7) * Math.PI * 2;
+    s.ball(
+      Math.sin(a) * 1.3,
+      0,
+      Math.cos(a) * 1.3,
+      0.32,
+      shade(C.stoneDark, 0.9 + (i % 3) * 0.08),
+      6,
+    );
+  }
+  for (const a of [0.3, 1.9, 3.5]) {
+    s.add(new Shape().box(0, 0, 0, 0.3, 0.3, 1.9, C.woodDark), { y: 0.15, turn: a });
+  }
+  s.drum(0, 0.2, 0, 0.75, 1.5, C.fire, 6, 0).drum(0, 0.2, 0, 0.38, 2.2, C.ember, 5, 0);
+  return s;
+}
+
+/** A hide tent on poles, as people lived in before villages. */
+function tent(seed) {
+  const rand = random(seed);
+  const hide = shade(C.wood, 1.15 + rand() * 0.2);
+  const s = new Shape();
+  const r = 1.5 + rand() * 0.4;
+  const h = 3 + rand() * 0.6;
+  s.drum(0, 0, 0, r, h, hide, 7, 0);
+  // The door flap, open at the front.
+  s.add(new Shape().tri([-0.45, 0, 0], [0.45, 0, 0], [0, 1.6, 0], shade(hide, 0.55)), {
+    z: r * 0.93,
+  });
+  // Poles out of the top.
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    s.add(new Shape().box(0, 0, 0, 0.12, 1.1, 0.12, C.woodDark), {
+      x: Math.sin(a) * 0.12,
+      y: h - 0.5,
+      z: Math.cos(a) * 0.12,
+      turn: a,
+    });
+  }
+  // A band of decoration round the middle.
+  s.drum(0, h * 0.35, 0, r * 0.66, 0.18, shade(C.red, 0.85), 7, r * 0.6);
+  return s;
+}
+
+function factory(seed) {
+  const rand = random(seed);
+  const s = new Shape();
+  const w = 9 + rand() * 3;
+  s.box(0, 0, 0, w, 4.6, 7, C.brick);
+  for (let x = -w / 2 + 1.5; x < w / 2; x += 3) {
+    s.box(x, 4.6, 0, 2.8, 0.25, 7.2, C.roof);
+    s.add(
+      new Shape().quad([-1.4, 0, 3.5], [1.4, 0, 3.5], [1.4, 1.6, -3.5], [-1.4, 1.6, -3.5], C.roof),
+      { x, y: 4.85 },
+    );
+    s.box(x + 1.3, 4.85, 0, 0.2, 1.6, 7, C.glass);
+  }
+  for (let i = 0; i < 2 + Math.floor(rand() * 2); i += 1) {
+    const x = -w / 2 + 1.2 + i * 2.2;
+    s.drum(x, 0, -4.2, 0.75, 10 + rand() * 5, C.brickDark, 8, 0.6).drum(
+      x,
+      10.5,
+      -4.2,
+      0.85,
+      0.6,
+      C.soot,
+      8,
+    );
+  }
+  for (let x = -w / 2 + 1; x < w / 2; x += 2) s.box(x, 1.4, 3.55, 1.1, 1.6, 0.1, C.glass);
+  s.box(0, 0, 3.6, 2, 2.8, 0.2, C.woodDark);
+  return s;
+}
+
+function rocket(height) {
+  const s = new Shape();
+  const r = height * 0.075;
+  s.drum(0, 0, 0, r, height * 0.62, C.white, 10);
+  s.drum(0, height * 0.62, 0, r, height * 0.12, C.orange, 10, r * 0.85);
+  s.drum(0, height * 0.74, 0, r * 0.85, height * 0.26, C.white, 10, 0);
+  s.drum(0, height * 0.3, 0, r * 1.01, height * 0.05, C.red, 10);
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    s.add(new Shape().box(0, 0, 0, r * 0.25, height * 0.2, r * 1.3, C.red), {
+      x: Math.sin(a) * r * 1.2,
+      z: Math.cos(a) * r * 1.2,
+      turn: a,
+    });
+  }
+  for (let i = 0; i < 3; i += 1)
+    s.ball(0, height * (0.45 + i * 0.07), r * 0.95, r * 0.14, C.glass, 6);
+  return s;
+}
+
+function dish() {
+  const s = new Shape();
+  s.drum(0, 0, 0, 0.6, 3.2, C.steel, 8);
+  const bowl = new Shape()
+    .drum(0, 0, 0, 0.4, 1.6, C.white, 12, 3.4)
+    .drum(0, 1.6, 0, 3.4, 0.2, C.steel, 12);
+  bowl.drum(0, 0, 0, 0.15, 3.2, C.steel, 6).ball(0, 3.1, 0, 0.35, C.red, 6);
+  s.add(bowl, { y: 3, turn: 0.4 });
+  return s;
+}
+
+function obelisk() {
+  return new Shape()
+    .box(0, 0, 0, 9, 0.8, 9, C.stoneDark)
+    .box(0, 0.8, 0, 6.6, 0.8, 6.6, C.stone)
+    .box(0, 1.6, 0, 4, 1.4, 4, C.stoneDark)
+    .drum(0, 3, 0, 1.4, 12, C.stone, 4, 0.85)
+    .drum(0, 15, 0, 0.85, 1.8, C.gold, 4, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Terrain: one 200 m square per terrain type, made of KayKit hex tiles. The
+// hexes are sized so that a whole number of them spans the square in both
+// directions, so neighbouring regions join with no seam. The middle is level
+// grass at y = 1 and kept clear for the settlement.
+// ---------------------------------------------------------------------------
+export const TILE = 200;
+const COLUMNS = 10;
+const ROWS = 12;
+const HEX_X = TILE / COLUMNS / 2; // a hex piece is 2 wide
+const HEX_Z = TILE / ROWS / 1.7320508; // rows of a pointy-top hex are 1.732 apart
+const HEX_Y = 10;
+const CLEAR = 70;
+
+/** The centre of a hex. Odd rows sit half a hex to the right, as hex grids do. */
+function hexCentre(row, column) {
+  const x = -TILE / 2 + (column + 0.5) * (TILE / COLUMNS) + (row % 2 ? TILE / COLUMNS / 2 : 0);
+  const z = -TILE / 2 + (row + 0.5) * (TILE / ROWS);
+  return [x, z];
+}
+
+async function terrain(kind) {
+  const rand = random({ river_valley: 11, coast: 23, mountain: 37, steppe: 53 }[kind]);
+  const ground = new Shape();
+  const nature = new Shape();
+  const hex = [HEX_X, HEX_Y, HEX_Z];
+  const onHex = (x, z, items) =>
+    put(
+      nature,
+      items.map(([name, at = {}]) => [name, { x, z, y: 1, ...at }]),
+    );
+
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      const [x, z] = hexCentre(row, column);
+      const clear = Math.hypot(x, z) < CLEAR;
+      let tile = "tiles/base/hex_grass";
+      if (kind === "river_valley" && row === 1) tile = "tiles/rivers/hex_river_A";
+      if (kind === "coast" && row === ROWS - 2) tile = "tiles/coast/hex_coast_B";
+      if (kind === "coast" && row === ROWS - 1) tile = "tiles/base/hex_water";
+      const shape = (await part(M(tile))).recolor(kind === "steppe" ? parched : lush);
+      ground.add(shape, { x, y: 1, z, scale: hex });
+      if (clear) continue;
+
+      const roll = rand();
+      const turn = Math.floor(rand() * 6) * (Math.PI / 3);
+      const edge = row === 0 || row === ROWS - 1 || column === 0 || column === COLUMNS - 1;
+      if (tile.includes("river")) {
+        if (roll < 0.5)
+          await onHex(x + (rand() - 0.5) * 8, z + (rand() - 0.5) * 6, [
+            [M("decoration/nature/waterlily_A"), { scale: 8 / 6 }],
+          ]);
+        continue;
+      }
+      if (tile.includes("water")) continue;
+      if (tile.includes("coast")) {
+        if (roll < 0.3)
+          await onHex(x - 4, z - 4, [
+            [M("decoration/nature/rock_single_E"), { scale: 9 / 6, turn }],
+          ]);
+        continue;
+      }
+
+      if (kind === "mountain") {
+        if (edge || roll < 0.25) {
+          const peak = ["A", "B", "C"][Math.floor(rand() * 3)];
+          const dress = rand() < 0.5 ? "_grass_trees" : rand() < 0.5 ? "_grass" : "";
+          await onHex(x, z, [
+            [
+              M(`decoration/nature/mountain_${peak}${dress}`),
+              { scale: [HEX_X / 6, HEX_Y / 6, HEX_Z / 6], turn },
+            ],
+          ]);
+        } else if (roll < 0.55) {
+          await onHex(x, z, [
+            [
+              M(`decoration/nature/hills_${["A", "B", "C"][Math.floor(rand() * 3)]}_trees`),
+              { scale: [HEX_X / 6, HEX_Y / 6, HEX_Z / 6], turn },
+            ],
+          ]);
+        } else if (roll < 0.8) {
+          await onHex(x + (rand() - 0.5) * 8, z + (rand() - 0.5) * 8, [
+            [`forest/Tree_4_${["A", "B"][Math.floor(rand() * 2)]}_Color1`, { turn: rand() * 6 }],
+          ]);
+        }
+        continue;
+      }
+
+      if (kind === "steppe") {
+        if (roll < 0.22) {
+          await onHex(x, z, [
+            [
+              M(`decoration/nature/hill_single_${["A", "B", "C"][Math.floor(rand() * 3)]}`),
+              { scale: [HEX_X / 6, HEX_Y / 6, HEX_Z / 6], turn, color: [235, 205, 150] },
+            ],
+          ]);
+        } else if (roll < 0.36) {
+          await onHex(x + (rand() - 0.5) * 8, z + (rand() - 0.5) * 8, [
+            [
+              `forest/Tree_Bare_${1 + Math.floor(rand() * 2)}_${["A", "B"][Math.floor(rand() * 2)]}_Color1`,
+              { turn: rand() * 6 },
+            ],
+          ]);
+        } else if (roll < 0.6) {
+          await onHex(x + (rand() - 0.5) * 9, z + (rand() - 0.5) * 9, [
+            [
+              `forest/Rock_1_${"ABCDEF"[Math.floor(rand() * 6)]}_Color1`,
+              { scale: 1.4, turn: rand() * 6 },
+            ],
+          ]);
+        }
+        if (rand() < 0.5) {
+          await onHex(x + (rand() - 0.5) * 12, z + (rand() - 0.5) * 12, [
+            [
+              `forest/Grass_2_${"ABCD"[Math.floor(rand() * 4)]}_Color1`,
+              { scale: 1.6, turn: rand() * 6, color: [240, 200, 120] },
+            ],
+          ]);
+        }
+        continue;
+      }
+
+      // River valleys and coasts: green, wooded, a few rocks.
+      if (roll < (kind === "river_valley" ? 0.45 : 0.3)) {
+        const clump = ["trees_A_small", "trees_A_medium", "trees_B_small", "trees_B_medium"][
+          Math.floor(rand() * 4)
+        ];
+        await onHex(x, z, [
+          [M(`decoration/nature/${clump}`), { scale: [HEX_X / 6, HEX_Y / 6, HEX_Z / 6], turn }],
+        ]);
+      } else if (roll < 0.7) {
+        const tree = ["Tree_1_A", "Tree_1_B", "Tree_2_A", "Tree_2_B", "Tree_3_A"][
+          Math.floor(rand() * 5)
+        ];
+        await onHex(x + (rand() - 0.5) * 9, z + (rand() - 0.5) * 9, [
+          [`forest/${tree}_Color1`, { turn: rand() * 6 }],
+        ]);
+        if (rand() < 0.6) {
+          await onHex(x + (rand() - 0.5) * 12, z + (rand() - 0.5) * 12, [
+            [
+              `forest/Bush_1_${"ABCDEFG"[Math.floor(rand() * 7)]}_Color1`,
+              { scale: 4, turn: rand() * 6 },
+            ],
+          ]);
+        }
+      } else if (roll < 0.85) {
+        await onHex(x + (rand() - 0.5) * 9, z + (rand() - 0.5) * 9, [
+          [
+            `forest/Rock_1_${"ABCDEFGH"[Math.floor(rand() * 8)]}_Color1`,
+            { scale: 1.3, turn: rand() * 6 },
+          ],
+        ]);
+      }
+    }
+  }
+  return { ground, nature: kind === "steppe" ? nature : nature.recolor(lush) };
+}
+
+async function fogBank() {
+  const fog = new Shape();
+  const rand = random(71);
+  // Clouds on a loose grid, so they cover the square evenly with no hard edge.
+  const step = TILE / 6;
+  for (let i = 0; i < 6; i += 1) {
+    for (let j = 0; j < 6; j += 1) {
+      const big = rand() < 0.7;
+      await put(fog, [
+        [
+          M(`decoration/nature/cloud_${big ? "big" : "small"}`),
+          {
+            x: -TILE / 2 + (i + 0.5) * step + (rand() - 0.5) * step * 0.5,
+            z: -TILE / 2 + (j + 0.5) * step + (rand() - 0.5) * step * 0.5,
+            y: 6 + rand() * 7,
+            turn: rand() * 6,
+            scale: 2.1 + rand() * 0.9,
+          },
+        ],
+      ]);
+    }
+  }
+  return fog;
+}
+
+// ---------------------------------------------------------------------------
+// Settlements: eight stages, each in three sizes. Radii before the scene's 1.5x.
+// ---------------------------------------------------------------------------
 const SIZES = { s: 0, m: 1, l: 2 };
 const SETTLEMENT_RADIUS = [12, 20, 30];
 
-function settlement(type, size) {
+async function settlement(type, size) {
   const n = SIZES[size];
-  const radius = SETTLEMENT_RADIUS[n];
-  const s = new Shape();
+  const outer = SETTLEMENT_RADIUS[n];
   const seed = type.length * 97 + n * 13;
-  if (type === "campfire") {
-    for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2;
-      s.box(Math.sin(a) * 1.5, 0, Math.cos(a) * 1.5, 0.7, 0.5, 0.7, C.stoneDark);
-    }
-    s.drum(0, 0, 0, 1, 2.2, C.fire, 5, 0).drum(0, 0, 0, 0.5, 3, C.ember, 4, 0);
-    for (const [x, z] of spiral([2, 5, 9][n], radius * 0.7, 5, seed)) pieces.tent(s, x, z);
-  } else if (type === "village") {
-    for (const [x, z, r] of spiral([4, 9, 16][n], radius * 0.6, 3, seed)) pieces.hut(s, x, z, r);
-    for (let i = 0; i < [2, 4, 6][n]; i += 1) {
-      const a = (i / [2, 4, 6][n]) * Math.PI * 2 + 0.5;
-      s.patch(
-        Math.sin(a) * radius * 0.86,
-        0.15,
-        Math.cos(a) * radius * 0.86,
-        7,
-        5,
-        i % 2 ? C.field : C.fieldGreen,
-      );
-    }
-  } else if (type === "walled_town") {
-    for (const [x, z, r] of spiral([6, 14, 24][n], radius * 0.72, 3, seed))
-      pieces.house(s, x, z, r);
-    wallRing(s, radius, 3.5, C.stone);
-  } else if (type === "city") {
-    for (const [x, z, r] of spiral([8, 18, 30][n], radius * 0.78, 6, seed))
-      pieces.townhouse(s, x, z, r);
-    s.box(0, 0, 0, 7, 16 + n * 4, 7, C.stone).pyramid(0, 16 + n * 4, 0, 7.6, 7, 7.6, C.tile);
-    wallRing(s, radius, 5, C.stoneDark, 2);
-  } else if (type === "factory_town") {
-    const spots = spiral([5, 11, 18][n], radius * 0.85, 4, seed);
-    spots.forEach(([x, z, r], i) =>
-      i % 3 === 0 ? pieces.factory(s, x, z, r) : pieces.townhouse(s, x, z, r * 0.4),
+  const rand = random(seed);
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const s = new Shape();
+  /** Places [name, radius, extra] items around the middle. */
+  const ring = async (items, options) => {
+    const spots = arrange(
+      items.map(([, r]) => r),
+      { outer, seed, ...options },
     );
-  } else if (type === "skyline") {
-    for (const [x, z, r] of spiral([7, 16, 28][n], radius * 0.85, 0, seed))
-      pieces.tower(s, x, z, r);
-  } else if (type === "launch_site") {
-    s.drum(0, 0, 0, 7, 0.6, C.concrete, 10);
-    s.drum(0, 0.6, 0, 1.6, 18, C.white, 8).drum(0, 18.6, 0, 1.6, 4, C.red, 8, 0);
-    for (const a of [0, 2.1, 4.2]) s.box(Math.sin(a) * 2, 0.6, Math.cos(a) * 2, 1, 3, 1, C.steel);
-    s.box(4.2, 0.6, 0, 1.4, 20, 1.4, C.steel).box(2.4, 15, 0, 3.6, 0.6, 1, C.steel);
-    for (const [x, z] of spiral([2, 5, 9][n], radius * 0.9, 13, seed)) pieces.hangar(s, x, z);
-  } else if (type === "colony") {
-    s.dome(0, 0, 0, 7 + n, C.glass, 10);
-    for (const [x, z, r] of spiral([3, 7, 12][n], radius * 0.85, 12, seed))
-      pieces.habitat(s, x, z, r);
-    for (let i = 0; i < [2, 4, 6][n]; i += 1) {
-      const a = (i / [2, 4, 6][n]) * Math.PI * 2;
-      s.box(Math.sin(a) * radius, 0, Math.cos(a) * radius, 0.4, 2, 0.4, C.steel);
-      s.box(Math.sin(a) * radius, 2, Math.cos(a) * radius, 5, 0.25, 3, C.solar);
+    await put(
+      s,
+      items.map(([name, , at = {}], i) => [
+        name,
+        { x: spots[i][0], z: spots[i][1], turn: spots[i][2], ...at },
+      ]),
+    );
+  };
+
+  if (type === "campfire") {
+    s.add(campfire());
+    const tents = [3, 6, 10][n];
+    const spots = arrange(Array(tents).fill(2.3), {
+      inner: 3.5,
+      outer: outer * 0.8,
+      seed,
+      gap: 1.6,
+    });
+    spots.forEach(([x, z, turn], i) => s.add(tent(seed + i), { x, z, turn }));
+    const items = [
+      [M("decoration/props/resource_lumber"), 2.4],
+      [M("decoration/props/sack"), 0.8],
+    ];
+    if (n > 0)
+      items.push(
+        [M("decoration/props/crate_open"), 1.2],
+        [M("decoration/nature/trees_A_cut"), 4.5],
+        [M("decoration/props/barrel"), 0.8],
+      );
+    if (n > 1)
+      items.push(
+        [M("decoration/props/wheelbarrow"), 1.6],
+        [M("decoration/nature/trees_B_cut"), 4.5],
+        [M("decoration/props/resource_stone"), 1.6],
+      );
+    const extras = arrange(
+      items.map(([, r]) => r),
+      { inner: outer * 0.45, outer, seed: seed + 5, gap: 1 },
+    );
+    await put(
+      s,
+      items.map(([name], i) => [name, { x: extras[i][0], z: extras[i][1], turn: extras[i][2] }]),
+    );
+  } else if (type === "village") {
+    const homes = [4, 9, 15][n];
+    const items = [[building("well", "blue"), 2.2]];
+    for (let i = 0; i < homes; i += 1) {
+      items.push([
+        building(rand() < 0.6 ? "home_A" : "home_B", pick(COLOURS)),
+        rand() < 0.6 ? 2.8 : 3.3,
+      ]);
     }
+    for (let i = 0; i < [1, 2, 4][n]; i += 1)
+      items.push([M("buildings/neutral/building_grain"), 6]);
+    if (n > 0)
+      items.push(
+        [building("windmill", pick(COLOURS)), 3.8],
+        [M("decoration/props/resource_lumber"), 2.2],
+      );
+    if (n > 1)
+      items.push([building("market", "yellow"), 5], [building("lumbermill", "green"), 4.4]);
+    await ring(items, { gap: 1.2 });
+  } else if (type === "walled_town" || type === "city") {
+    const city = type === "city";
+    const items = [];
+    if (city) items.push([building("castle", "blue"), 8]);
+    else items.push([building("church", pick(COLOURS)), 3.6]);
+    const count = city ? [6, 13, 22][n] : [5, 11, 18][n];
+    const kinds = city
+      ? ["home_B", "home_B", "tavern", "market", "blacksmith", "church", "tower_A", "barracks"]
+      : ["home_A", "home_B", "home_B", "tavern", "blacksmith", "market"];
+    for (let i = 0; i < count; i += 1) {
+      const kind = pick(kinds);
+      const big = ["market", "barracks"].includes(kind)
+        ? 5
+        : ["tavern", "blacksmith", "church"].includes(kind)
+          ? 3.8
+          : 3.2;
+      items.push([building(kind, pick(COLOURS)), big]);
+    }
+    await ring(items, { gap: 0.8 });
+    // The wall: straight sections around the edge, towers at every other join, a gate at the front.
+    const wallR = outer + 3;
+    const sections = Math.max(8, Math.round((Math.PI * 2 * wallR) / 12));
+    for (let i = 0; i < sections; i += 1) {
+      const a = ((i + 0.5) / sections) * Math.PI * 2;
+      const length = (Math.PI * 2 * wallR) / sections;
+      await put(s, [
+        [
+          M(i === 0 ? "buildings/neutral/wall_straight_gate" : "buildings/neutral/wall_straight"),
+          {
+            x: Math.sin(a) * wallR,
+            z: Math.cos(a) * wallR,
+            turn: a,
+            scale: [length / 12, city ? 1.3 : 1, 1],
+          },
+        ],
+      ]);
+      if (i % 2 === 1 || (city && i % 2 === 0 && i > 0)) {
+        const b = ((i + 1) / sections) * Math.PI * 2;
+        await put(s, [
+          [
+            building(city && i % 4 === 1 ? "tower_A" : "tower_base", "blue"),
+            {
+              x: Math.sin(b) * wallR,
+              z: Math.cos(b) * wallR,
+              turn: b,
+              scale: city ? 1.1 : 0.8,
+            },
+          ],
+        ]);
+      }
+    }
+  } else if (type === "factory_town") {
+    const spots = arrange([...Array([3, 6, 10][n]).fill(6.6), ...Array([1, 2, 4][n]).fill(7.6)], {
+      outer,
+      seed,
+      gap: 1.5,
+    });
+    let i = 0;
+    for (const [x, z, turn] of spots) {
+      if (i < [3, 6, 10][n]) {
+        await put(s, [
+          [
+            `city/building_${pick(["A", "B", "E", "F"])}`,
+            { x, z, turn: Math.round(turn / (Math.PI / 2)) * (Math.PI / 2) },
+          ],
+        ]);
+      } else {
+        s.add(factory(seed + i), { x, z, turn: Math.round(turn / (Math.PI / 2)) * (Math.PI / 2) });
+      }
+      i += 1;
+    }
+    await put(s, [["city/watertower", { x: 0, z: 0, scale: 1.6 }]]);
+    for (let j = 0; j < [2, 3, 5][n]; j += 1) {
+      const a = rand() * Math.PI * 2;
+      await put(s, [
+        [
+          "city/streetlight",
+          { x: Math.sin(a) * outer * 0.5, z: Math.cos(a) * outer * 0.5, turn: a },
+        ],
+      ]);
+    }
+  } else if (type === "skyline") {
+    // Roads in a cross, towers in the four quarters.
+    for (let k = -Math.ceil(outer / 10); k <= Math.ceil(outer / 10); k += 1) {
+      await put(s, [
+        ["city/road_straight", { x: k * 10, z: 0, turn: Math.PI / 2 }],
+        ["city/road_straight", { x: 0, z: k * 10 }],
+      ]);
+    }
+    await put(s, [["city/road_junction", { x: 0, z: 0.02, y: 0.02 }]]);
+    const towers = [5, 10, 18][n];
+    const spots = arrange(Array(towers).fill(7.2), { inner: 5, outer, seed, gap: 1.2 });
+    for (const [x, z] of spots) {
+      if (Math.abs(x) < 7 || Math.abs(z) < 7) continue;
+      const floors = 1 + Math.floor(rand() * (2 + n * 1.5));
+      const kind = pick(["C", "D", "G", "H"]);
+      const turn = Math.round(rand() * 3) * (Math.PI / 2);
+      await put(s, [[`city/building_${kind}`, { x, z, turn }]]);
+      for (let f = 0; f < floors; f += 1) {
+        await put(s, [[`city/building_${kind}_withoutBase`, { x, z, turn, y: 14.6 + f * 14.4 }]]);
+      }
+    }
+    for (let j = 0; j < [1, 2, 4][n]; j += 1) {
+      await put(s, [
+        [`city/car_${pick(["sedan", "taxi", "hatchback"])}`, { x: 2.5, z: (j - 1.5) * 9, turn: 0 }],
+      ]);
+    }
+    for (let j = 0; j < [4, 6, 10][n]; j += 1) {
+      await put(s, [
+        [
+          "city/streetlight",
+          { x: j % 2 ? 5.6 : -5.6, z: (j - 5) * 6.5, turn: j % 2 ? Math.PI : 0 },
+        ],
+      ]);
+    }
+  } else if (type === "launch_site") {
+    await put(s, [["space/landingpad_large", { scale: 1.6 }]]);
+    s.add(rocket(24), { y: 2.5 * 1.6 });
+    await put(s, [
+      ["space/structure_tall", { x: 7.5, z: 0, scale: [0.5, 1.4, 0.5] }],
+      ["space/structure_tall", { x: 7.5, z: 0, y: 14, scale: [0.5, 0.6, 0.5] }],
+    ]);
+    const items = [
+      ["space/basemodule_garage", 6],
+      ["space/basemodule_A", 6],
+      ["space/cargo_A_stacked", 2.8],
+    ];
+    if (n > 0)
+      items.push(
+        ["space/landingpad_small", 5.2],
+        ["space/basemodule_C", 6],
+        ["space/spacetruck_large", 2.8],
+        ["space/cargodepot_A", 5.4],
+      );
+    if (n > 1)
+      items.push(
+        ["space/basemodule_E", 6],
+        ["space/windturbine_tall", 4],
+        ["space/cargo_B_stacked", 2.8],
+        ["space/lander_A", 4],
+        ["space/containers_A", 1.6],
+      );
+    await ring(items, { inner: 11, gap: 1 });
+  } else if (type === "colony") {
+    await put(s, [
+      ["space/basemodule_E", { scale: 1.2 }],
+      ["space/roofmodule_solarpanels", { y: 5 * 1.2 * 1.65, scale: 1.2 }],
+    ]);
+    const items = [];
+    for (let i = 0; i < [3, 7, 12][n]; i += 1)
+      items.push([`space/basemodule_${pick(["A", "B", "C", "D"])}`, 6]);
+    items.push(["space/solarpanel", 2.4], ["space/windturbine_low", 3]);
+    if (n > 0)
+      items.push(
+        ["space/landingpad_small", 5],
+        ["space/drill_structure", 4.6],
+        ["space/containers_B", 1.6],
+      );
+    if (n > 1)
+      items.push(
+        ["space/lander_B", 3.8],
+        ["space/spacetruck", 2.4],
+        ["space/solarpanel", 2.4],
+        ["space/windturbine_tall", 4],
+      );
+    await ring(items, { inner: 7, gap: 1.2 });
   }
   return s;
 }
 
 // ---------------------------------------------------------------------------
-// Projects: ten buildings. Each is a list of layers; a construction stage shows
-// the layers up to its number, with scaffolding. Every one stands on the same
-// 16 m square, so swapping stage, finished and ruin never makes it jump.
+// Projects: ten buildings on a 16 m square. Each has four construction stages,
+// the finished building and its ruin, all on the same footprint and pivot.
 // ---------------------------------------------------------------------------
 const FOOTPRINT = 16;
 
+/** The finished building of each project. */
 const PROJECTS = {
   granary: [
-    (s) => s.drum(0, 0, 0, 7, 0.8, C.stoneDark, 10),
-    (s) => s.drum(0, 0.8, 0, 5.5, 3, C.plaster, 10),
-    (s) => s.drum(0, 3.8, 0, 5.5, 4, C.plaster, 10),
-    (s) => s.drum(0, 7.8, 0, 6.4, 5, C.thatch, 10, 0),
-    (s) => s.box(0, 0.8, 5.4, 1.8, 2.6, 0.5, C.woodDark).box(-4, 0, 6.4, 1.4, 1.2, 1.4, C.thatch),
+    [building("windmill", "yellow"), { x: -3, z: -2, scale: 1.2 }],
+    [M("buildings/neutral/building_grain"), { x: 3.5, z: 2, scale: 0.6 }],
+    [M("decoration/props/sack"), { x: 0, z: 5 }],
+    [M("decoration/props/sack"), { x: 1, z: 5.4, turn: 1 }],
+    [M("decoration/props/barrel"), { x: -5, z: 5 }],
+    [M("decoration/props/crate_A_big"), { x: -6, z: 3.6 }],
   ],
   walls: [
-    (s) => s.box(0, 0, 5, 15, 0.6, 2.6, C.stoneDark),
-    (s) => s.box(0, 0.6, 5, 15, 3, 2, C.stone),
-    (s) => s.box(0, 3.6, 5, 15, 3, 2, C.stone),
-    (s) => s.box(-6.5, 0, 5, 3.2, 10, 3.2, C.stoneDark).box(6.5, 0, 5, 3.2, 10, 3.2, C.stoneDark),
-    (s) => {
-      for (let x = -4.5; x <= 4.5; x += 3) s.box(x, 6.6, 5, 1.4, 1, 2, C.stone);
-      s.box(0, 0.6, 6.1, 3, 4, 0.4, C.woodDark);
-    },
+    [M("buildings/neutral/wall_straight_gate"), { x: 0, z: 2, scale: [0.95, 1.3, 1] }],
+    [building("tower_A", "red"), { x: -6.2, z: 2, scale: 1.05 }],
+    [building("tower_A", "red"), { x: 6.2, z: 2, scale: 1.05 }],
+    [M("decoration/props/flag_red"), { x: 0, z: 2.4, y: 8 }],
   ],
   aqueduct: [
-    (s) => [-6, 0, 6].forEach((x) => s.box(x, 0, 0, 3, 0.6, 4, C.stoneDark)),
-    (s) => [-6, 0, 6].forEach((x) => s.box(x, 0.6, 0, 2, 7, 3, C.stone)),
-    (s) => s.box(0, 7.6, 0, 16, 1.4, 3.2, C.stone),
-    (s) =>
-      s
-        .box(0, 9, 0, 16, 0.4, 1.6, C.water)
-        .box(0, 9, 1.4, 16, 0.8, 0.5, C.stone)
-        .box(0, 9, -1.4, 16, 0.8, 0.5, C.stone),
-    (s) => s.drum(0, 0, 5.5, 2.6, 0.8, C.stone, 8).drum(0, 0.8, 5.5, 2, 0.1, C.water, 8),
+    [
+      M("buildings/neutral/building_bridge_A"),
+      { x: -3.6, z: 0, y: 6, turn: Math.PI / 2, scale: [1, 1.2, 0.85] },
+    ],
+    [
+      M("buildings/neutral/building_bridge_A"),
+      { x: 3.6, z: 0, y: 6, turn: Math.PI / 2, scale: [1, 1.2, 0.85] },
+    ],
+    [building("watermill", "blue"), { x: 0, z: 5.2, scale: 0.8 }],
+    [building("well", "blue"), { x: -5.5, z: 5.2 }],
   ],
   library: [
-    (s) => s.box(0, 0, 0, 15, 0.7, 12, C.stoneDark).box(0, 0.7, 0, 13.5, 0.6, 10.5, C.stone),
-    (s) => [-5, -1.7, 1.7, 5].forEach((x) => s.drum(x, 1.3, 4.4, 0.6, 5, C.white, 6)),
-    (s) => s.box(0, 1.3, -0.6, 12, 5, 8, C.plaster),
-    (s) => s.roof(0, 6.3, 0, 13.4, 2.6, 10.6, C.tile),
-    (s) => s.box(0, 1.3, 3.5, 2, 3.4, 0.4, C.woodDark).box(6.6, 0.7, 5, 1, 2.4, 1, C.gold),
+    [building("church", "green"), { x: 0, z: -1, scale: 1.45 }],
+    [M("decoration/props/crate_long_A"), { x: 4.5, z: 5 }],
+    [M("decoration/props/crate_long_B"), { x: -4.5, z: 5, turn: 0.3 }],
+    [M("decoration/props/bucket_empty"), { x: 5.8, z: 3.5 }],
   ],
   hospital: [
-    (s) => s.box(0, 0, 0, 15, 0.5, 13, C.concrete),
-    (s) => s.box(0, 0.5, 0, 13, 3.4, 6, C.white),
-    (s) =>
-      s
-        .box(0, 3.9, 0, 13, 3.4, 6, C.white)
-        .box(-5, 0.5, 4.6, 3.4, 3.4, 3.4, C.white)
-        .box(5, 0.5, 4.6, 3.4, 3.4, 3.4, C.white),
-    (s) => s.box(0, 7.3, 0, 13.6, 0.5, 6.6, C.stoneDark),
-    (s) => s.box(0, 4.6, 3.1, 2.6, 0.8, 0.3, C.red).box(0, 3.7, 3.1, 0.8, 2.6, 0.3, C.red),
+    ["city/building_E", { x: 0, z: -1, scale: 1.25 }],
+    ["city/bench", { x: -4, z: 6.5 }],
+    ["city/bench", { x: 4, z: 6.5 }],
+    ["city/streetlight", { x: 7, z: 6.5 }],
   ],
   university: [
-    (s) => s.box(0, 0, 0, 15.5, 0.4, 15.5, C.grass),
-    (s) =>
-      s
-        .box(0, 0.4, -5, 14, 5, 4, C.brick)
-        .box(-5.5, 0.4, 1.5, 3.5, 5, 9, C.brick)
-        .box(5.5, 0.4, 1.5, 3.5, 5, 9, C.brick),
-    (s) => s.box(0, 0.4, -5, 3.6, 13, 3.6, C.stone),
-    (s) =>
-      s.roof(-4.4, 5.4, -5, 5.2, 2, 4.4, C.stoneDark).roof(4.4, 5.4, -5, 5.2, 2, 4.4, C.stoneDark),
-    (s) => s.dome(0, 13.4, -5, 2, C.gold, 8).box(0, 9, -3.1, 1.6, 1.6, 0.2, C.white),
+    [building("tower_B", "yellow"), { x: 0, z: -2, scale: 1.25 }],
+    [building("home_B", "yellow"), { x: -5.2, z: 0.5, scale: 1.25, turn: 0.4 }],
+    [building("home_B", "yellow"), { x: 5.2, z: 0.5, scale: 1.25, turn: -0.4 }],
+    ["forest/Tree_2_A_Color1", { x: -5.5, z: 6.2 }],
+    ["forest/Tree_2_A_Color1", { x: 5.5, z: 6.2 }],
   ],
   sewers: [
-    (s) => s.box(0, 0, 0, 3.6, 0.5, 15.5, C.earth),
-    (s) => s.box(-1.7, 0, 0, 0.8, 2.2, 15, C.brick).box(1.7, 0, 0, 0.8, 2.2, 15, C.brick),
-    (s) => s.roof(0, 2.2, 0, 15, 1.4, 4.2, C.brick),
-    (s) => s.box(5.4, 0, -4.5, 4.6, 4.4, 4.6, C.stone).roof(5.4, 4.4, -4.5, 5, 1.6, 5, C.stoneDark),
-    (s) =>
-      s
-        .drum(-5, 0, 4, 1.2, 0.3, C.steel, 8)
-        .drum(-5, 0, -4, 1.2, 0.3, C.steel, 8)
-        .box(0, 0.4, 7.6, 2.4, 1.6, 0.3, C.soot),
+    ["city/base", { x: 0, z: 0, scale: 1.55 }],
+    ["space/tunnel_straight_A", { x: -2, z: 3, y: 0, scale: [1.6, 1.4, 1.4] }],
+    ["space/tunnel_straight_B", { x: 3, z: -3, turn: Math.PI / 2, scale: [1.4, 1.4, 1.4] }],
+    ["city/watertower", { x: 4.5, z: 3.8, scale: 1.4 }],
+    ["city/dumpster", { x: -5.5, z: -5 }],
   ],
   seed_vault: [
-    (s) => s.box(0, 0, 0, 15.5, 0.5, 15.5, C.concrete),
-    (s) => s.box(0, 0.5, 3, 4.4, 7, 9, C.concrete),
-    (s) => s.drum(0, 0.5, -3, 7, 5, C.snow, 8, 2.4),
-    (s) => s.box(0, 0.5, 7.6, 2.2, 3.6, 0.3, C.steel),
-    (s) => s.box(0, 5.2, 7.6, 3.4, 1.8, 0.3, C.glass).box(0, 7.5, 3, 1, 0.5, 9.4, C.glass),
+    [M("decoration/nature/mountain_B"), { x: 0, z: -2.5, scale: [1.45, 1.3, 1.05] }],
+    ["space/tunnel_straight_A", { x: 0, z: 4.2, y: 0, turn: Math.PI / 2, scale: [1.2, 1.4, 1.4] }],
+    ["space/lights", { x: -5, z: 5.5 }],
+    ["space/cargo_A_stacked", { x: 5, z: 5 }],
   ],
   planetary_defence: [
-    (s) => s.drum(0, 0, 0, 7.6, 0.6, C.concrete, 10),
-    (s) => s.box(0, 0.6, 0, 9, 3.4, 9, C.stoneDark),
-    (s) => s.drum(0, 4, 0, 2, 5, C.steel, 8),
-    (s) => s.drum(0, 9, 0, 1, 3.6, C.white, 10, 7),
-    (s) =>
-      s
-        .drum(0, 9, 0, 0.25, 7, C.red, 4)
-        .dome(5.6, 0.6, 5.6, 1.8, C.white, 6)
-        .dome(-5.6, 0.6, 5.6, 1.8, C.white, 6),
+    ["space/landingpad_large", { x: 0, z: 0, scale: 1.25 }],
+    ["space/structure_low", { x: 0, z: 0, y: 3.1, scale: 0.8 }],
+    ["space/lights", { x: 5.5, z: 5.5 }],
+    ["space/lights", { x: -5.5, z: 5.5 }],
   ],
   ark: [
-    (s) =>
-      s
-        .drum(0, 0, 0, 7.6, 0.8, C.concrete, 10)
-        .box(-5, 0.8, 0, 1.4, 5, 1.4, C.steel)
-        .box(5, 0.8, 0, 1.4, 5, 1.4, C.steel),
-    (s) => s.drum(0, 0.8, 0, 3.6, 9, C.white, 10),
-    (s) => s.drum(0, 9.8, 0, 3.6, 10, C.steel, 10),
-    (s) =>
-      [0, 1.57, 3.14, 4.71].forEach((a) =>
-        s.drum(Math.sin(a) * 4.4, 0.8, Math.cos(a) * 4.4, 1.2, 6, C.soot, 6, 0.8),
-      ),
-    (s) => s.drum(0, 19.8, 0, 3.6, 6, C.gold, 10, 0).box(0, 12, 3.5, 2, 2, 0.3, C.glass),
+    ["space/landingpad_large", { x: 0, z: 0, scale: 1.25 }],
+    ["space/structure_tall", { x: 5, z: 0, y: 3.1, scale: [0.45, 1.5, 0.45] }],
+    ["space/cargo_B_stacked", { x: -5.5, z: 5 }],
   ],
 };
 
-function scaffold(shape, height) {
-  const edge = FOOTPRINT / 2 - 0.4;
-  for (const [x, z] of [
-    [-edge, -edge],
-    [edge, -edge],
-    [-edge, edge],
-    [edge, edge],
-  ]) {
-    shape.box(x, 0, z, 0.35, height, 0.35, C.wood);
-  }
-  for (let y = 2.5; y < height; y += 3) {
-    shape.box(0, y, edge, FOOTPRINT - 0.8, 0.25, 0.35, C.woodDark);
-    shape.box(0, y, -edge, FOOTPRINT - 0.8, 0.25, 0.35, C.woodDark);
-  }
-  return shape;
-}
+/** Shapes made in code that complete some projects. */
+const PROJECT_EXTRAS = {
+  hospital: () => new Shape().box(0, 0, 0, 3.2, 1, 0.3, C.red).box(0, -1.1, 0, 1, 3.2, 0.3, C.red),
+  planetary_defence: () => dish(),
+  ark: () => rocket(22),
+};
+const EXTRA_AT = {
+  hospital: { y: 14.5, z: 4.3 },
+  planetary_defence: { y: 3.1 + 5 * 0.8 },
+  ark: { y: 3.1 },
+};
+const SPACE_PROJECTS = new Set(["seed_vault", "planetary_defence", "ark", "sewers"]);
 
-function projectParts(id) {
-  const layers = PROJECTS[id];
-  const upTo = (count) => {
-    const shape = new Shape();
-    for (const layer of layers.slice(0, count)) layer(shape);
+async function projectParts(id) {
+  const finished = await put(new Shape(), PROJECTS[id]);
+  if (PROJECT_EXTRAS[id]) finished.add(PROJECT_EXTRAS[id](), EXTRA_AT[id]);
+  const { max } = finished.bounds();
+  const height = max[1];
+  const space = SPACE_PROJECTS.has(id);
+
+  const ground = () =>
+    put(
+      new Shape(),
+      space
+        ? [["space/landingpad_large", { scale: [1.25, 0.4, 1.25] }]]
+        : [[M("buildings/neutral/building_dirt"), { scale: [1.35, 1, 1.2] }]],
+    );
+  const lowerPart = (share) => finished.filter((_x, y) => y <= height * share);
+  /** Poles and planks round the footprint, up to `top`: timber, or steel in the space age. */
+  const scaffold = (shape, top) => {
+    const pole = space ? C.steel : C.wood;
+    const plank = space ? shade(C.steel, 0.8) : C.woodDark;
+    const edge = FOOTPRINT / 2 - 0.6;
+    for (const [x, z] of [
+      [-edge, -edge],
+      [edge, -edge],
+      [-edge, edge],
+      [edge, edge],
+      [0, -edge],
+      [0, edge],
+    ]) {
+      shape.box(x, 0, z, 0.3, top, 0.3, pole);
+    }
+    for (let y = 2.8; y < top; y += 3) {
+      shape
+        .box(0, y, edge, FOOTPRINT - 1, 0.2, 0.6, plank)
+        .box(0, y, -edge, FOOTPRINT - 1, 0.2, 0.6, plank);
+      shape
+        .box(edge, y, 0, 0.6, 0.2, FOOTPRINT - 1, plank)
+        .box(-edge, y, 0, 0.6, 0.2, FOOTPRINT - 1, plank);
+    }
     return shape;
   };
-  const parts = {};
-  for (let stage = 1; stage <= 4; stage += 1) {
-    parts[`stage_${stage}`] = scaffold(upTo(stage), 3 + stage * 3.5);
-  }
-  parts.finished = upTo(5);
 
-  // The ruin: the lower layers, weathered, with fallen stone where the rest stood.
-  const ruin = new Shape();
-  const standing = upTo(3);
-  const rand = random(id.length * 31);
-  for (let i = 0; i < standing.positions.length; i += 9) {
-    const top = Math.max(
-      standing.positions[i + 1],
-      standing.positions[i + 4],
-      standing.positions[i + 7],
-    );
-    if (top > 6.5 && rand() < 0.75) continue;
-    const corner = (k) => [
-      standing.positions[i + k],
-      Math.min(standing.positions[i + k + 1], 6.5 + rand() * 1.5),
-      standing.positions[i + k + 2],
-    ];
-    const color = grey([standing.colors[i], standing.colors[i + 1], standing.colors[i + 2]], 0.7);
-    ruin.tri(corner(0), corner(3), corner(6), shade(color, 0.8));
-  }
-  for (let n = 0; n < 9; n += 1) {
-    const size = 0.8 + rand() * 1.6;
-    ruin.box(
-      (rand() - 0.5) * 13,
-      0,
-      (rand() - 0.5) * 13,
-      size,
-      size * 0.7,
-      size,
-      shade(C.stoneDark, 0.8 + rand() * 0.3),
-    );
-  }
+  const parts = {};
+  const one = await ground();
+  await put(
+    one,
+    space
+      ? [
+          ["space/cargo_A", { x: -4, z: 4 }],
+          ["space/cargo_B", { x: -2.8, z: 4.4 }],
+          ["space/containers_A", { x: 4, z: 4 }],
+          ["space/spacetruck", { x: 4, z: -3, turn: 1 }],
+        ]
+      : [
+          [M("buildings/neutral/building_stage_A"), { scale: 1.3 }],
+          [M("decoration/props/resource_lumber"), { x: 4.5, z: 5 }],
+          [M("decoration/props/resource_stone"), { x: -5, z: 5 }],
+        ],
+  );
+  parts.stage_1 = one;
+
+  const two = await ground();
+  if (space) scaffold(two.add(lowerPart(0.4)), height * 0.45);
+  else
+    await put(two, [
+      [M("buildings/neutral/building_stage_B"), { scale: 1.3 }],
+      [M("decoration/props/resource_lumber"), { x: 4.5, z: 5 }],
+    ]);
+  await put(two, [[M("decoration/props/ladder"), { x: -5.5, z: 5.5, turn: 0.4 }]]);
+  parts.stage_2 = two;
+
+  const three = await ground();
+  if (space) scaffold(three.add(lowerPart(0.65)), height * 0.7);
+  else
+    await put(three, [
+      [M("buildings/neutral/building_stage_C"), { scale: 1.3 }],
+      [M("buildings/neutral/building_scaffolding"), { scale: 0.9 }],
+    ]);
+  parts.stage_3 = three;
+
+  const four = await ground();
+  parts.stage_4 = scaffold(four.add(lowerPart(0.85)), height * 0.88);
+
+  parts.finished = finished;
+
+  const ruin = await ground();
+  ruin.add(lowerPart(0.38).recolor(weathered()));
+  await put(ruin, [
+    [M("buildings/neutral/building_destroyed"), { x: 2, z: 2, scale: 0.8 }],
+    [M("decoration/props/resource_stone"), { x: -4.5, z: 4.5, color: [170, 165, 160] }],
+    ["forest/Rock_1_B_Color1", { x: 5, z: -4.5, scale: 1.4 }],
+    ["forest/Grass_1_A_Color1", { x: -5, z: -4, scale: 3 }],
+  ]);
   parts.ruin = ruin;
   return parts;
 }
 
 // ---------------------------------------------------------------------------
-// Monument, figures, dead-planet ruins.
+// People: chunky, round-headed, dressed for their era. 1.7 m tall before the
+// scene's 1.5x. The scene tints each instance, so colours stay fairly light.
 // ---------------------------------------------------------------------------
-function monument() {
-  return new Shape()
-    .box(0, 0, 0, 9, 0.7, 9, C.stoneDark)
-    .box(0, 0.7, 0, 6.5, 0.7, 6.5, C.stone)
-    .box(0, 1.4, 0, 4, 1.6, 4, C.stoneDark)
-    .drum(0, 3, 0, 1.5, 13, shade(C.soot, 1.5), 4, 0.9)
-    .drum(0, 16, 0, 0.9, 2, C.gold, 4, 0);
-}
+const SKIN = [
+  rgb(0xf6cfae),
+  rgb(0xe8b48c),
+  rgb(0xc98d63),
+  rgb(0x9a6440),
+  rgb(0x6f4329),
+  rgb(0xf3d6bd),
+];
+const HAIR = [
+  rgb(0x3b2a20),
+  rgb(0x6b4428),
+  rgb(0xd9a441),
+  rgb(0x2a2a2e),
+  rgb(0xa1462a),
+  rgb(0x8a8a8a),
+];
 
-/** Six people, 1.7 m tall, in pale tones so the scene can tint each one. */
-function figure(variant) {
+export const FIGURE_STYLES = {
+  stone: {
+    tops: [0x9a6b47, 0x8b5e34, 0xb08354, 0x7a5a3c, 0xa67c52, 0x6e4a30],
+    legs: 0x6e4a30,
+    fur: true,
+  },
+  ancient: {
+    tops: [0xece4d2, 0xd8c7a3, 0xc9a66b, 0xb35a3c, 0xe8dcc0, 0x7c8f5a],
+    legs: 0x9a6b47,
+    belt: 0x6e4a30,
+  },
+  medieval: {
+    tops: [0x3f7fbf, 0xc0463a, 0x4f8f4a, 0xd9a441, 0x7a4f9a, 0x8b5e34],
+    legs: 0x5a4636,
+    hood: true,
+  },
+  industrial: {
+    tops: [0x4a5a72, 0x6b5a4a, 0x7a3a32, 0x3f4f3f, 0x8a7a5a, 0x5a5a62],
+    legs: 0x3b3b42,
+    cap: 0x3b3b42,
+  },
+  modern: { tops: [0xf2f2ee, 0x3fa7d6, 0xf07f2c, 0x2f3b52, 0xe0463a, 0x5bbf73], legs: 0x2f3b52 },
+  space: {
+    tops: [0xf2f2ee, 0xf2f2ee, 0xe9eef2, 0xf2f2ee, 0xe9eef2, 0xf2f2ee],
+    legs: 0xd5dbe0,
+    suit: [0xf07f2c, 0x3fa7d6, 0xe0463a, 0x5bbf73, 0xf2c14e, 0x7a4f9a],
+  },
+};
+
+function person(style, variant) {
+  const look = FIGURE_STYLES[style];
   const s = new Shape();
-  const build = [0.9, 1, 1.08, 0.95, 1.04, 0.86][variant];
-  const tunic = shade(C.skin, [1, 0.9, 0.96, 0.84, 0.92, 1][variant]);
-  s.box(-0.14, 0, 0, 0.2, 0.8 * build, 0.24, shade(tunic, 0.72));
-  s.box(0.14, 0, 0, 0.2, 0.8 * build, 0.24, shade(tunic, 0.72));
-  s.drum(0, 0.8 * build, 0, 0.3, 0.62 * build, tunic, 6, 0.24);
-  s.box(-0.36, 0.86 * build, 0, 0.14, 0.52 * build, 0.16, shade(tunic, 0.86));
-  s.box(0.36, 0.86 * build, 0, 0.14, 0.52 * build, 0.16, shade(tunic, 0.86));
-  s.drum(0, 1.44 * build, 0, 0.17, 0.3, C.skin, 6);
-  if (variant === 1) s.drum(0, 1.72 * build, 0, 0.34, 0.14, shade(tunic, 0.6), 6, 0.1);
-  if (variant === 2) s.box(0.46, 0, 0.1, 0.06, 1.9, 0.06, shade(tunic, 0.5));
-  if (variant === 3) s.box(0, 0.9 * build, -0.26, 0.4, 0.5, 0.2, shade(tunic, 0.6));
-  if (variant === 4) s.drum(0, 1.72 * build, 0, 0.2, 0.26, shade(tunic, 0.6), 5, 0);
-  if (variant === 5) s.box(-0.46, 0.5, 0.12, 0.3, 0.3, 0.3, shade(tunic, 0.6));
+  const skin = SKIN[variant];
+  const top = rgb(look.tops[variant]);
+  const legs = rgb(look.legs);
+  const build = [1, 0.94, 1.06, 0.97, 1.03, 0.9][variant];
+  // Legs and feet.
+  s.box(-0.13, 0, 0.02, 0.2, 0.42, 0.24, legs).box(0.13, 0, 0.02, 0.2, 0.42, 0.24, legs);
+  // Body: a rounded drum.
+  s.drum(0, 0.38, 0, 0.3 * build, 0.5, top, 7, 0.24 * build);
+  // Arms.
+  s.add(new Shape().box(0, -0.38, 0, 0.13, 0.4, 0.14, top), { x: -0.33 * build, y: 0.86, turn: 0 });
+  s.add(new Shape().box(0, -0.38, 0, 0.13, 0.4, 0.14, top), { x: 0.33 * build, y: 0.86, turn: 0 });
+  // Head: big and round.
+  s.ball(0, 0.86, 0, 0.3, skin, 7);
+  // Eyes.
+  s.box(-0.1, 1.17, 0.27, 0.05, 0.08, 0.04, rgb(0x2a2a2e)).box(
+    0.1,
+    1.17,
+    0.27,
+    0.05,
+    0.08,
+    0.04,
+    rgb(0x2a2a2e),
+  );
+  const hair = HAIR[variant];
+  if (look.fur) {
+    s.drum(0, 0.74, 0, 0.32 * build, 0.16, shade(top, 0.8), 7, 0.28);
+    s.dome(0, 1.2, -0.02, 0.29, hair, 6, 2);
+  } else if (look.hood) {
+    s.dome(0, 1.08, -0.03, 0.34, variant % 2 ? top : shade(top, 0.8), 7, 2);
+  } else if (look.cap) {
+    s.drum(0, 1.32, 0, 0.29, 0.12, rgb(look.cap), 7).box(
+      0,
+      1.32,
+      0.22,
+      0.34,
+      0.04,
+      0.18,
+      rgb(look.cap),
+    );
+  } else if (look.suit) {
+    s.ball(0, 0.82, 0, 0.36, rgb(0xeef3f6), 7);
+    s.box(0, 1.08, 0.3, 0.42, 0.22, 0.06, rgb(0x3a4a5a));
+    s.box(0, 0.5, -0.3, 0.36, 0.42, 0.18, rgb(look.suit[variant]));
+  } else {
+    s.dome(0, 1.22, -0.02, 0.29, hair, 6, 2);
+  }
+  if (look.belt) s.drum(0, 0.52, 0, 0.29 * build, 0.07, rgb(look.belt), 7);
   return s;
 }
 
-function deadPlanetRuins() {
-  const dust = hex(0x8e8478);
-  const column = (height) => {
-    const s = new Shape()
-      .box(0, 0, 0, 2.4, 0.6, 2.4, shade(dust, 0.8))
-      .drum(0, 0.6, 0, 0.8, height, dust, 6);
-    return s.box(1.8, 0, 0.8, 1.2, 0.7, 2.6, shade(dust, 0.7));
-  };
-  const tower = new Shape()
-    .box(0, 0, 0, 7, 14, 7, shade(dust, 0.75))
-    .box(-1.2, 14, 1, 4, 6, 4.6, shade(dust, 0.65));
-  for (const [x, z] of [
-    [5, 2],
-    [-5, 4],
-    [3, -5],
-  ])
-    tower.box(x, 0, z, 2.4, 1.4, 2, shade(dust, 0.6));
-  const dome = new Shape();
-  dome
-    .drum(0, 0, 0, 8, 2.6, shade(dust, 0.9), 8, 6.6)
-    .drum(0, 2.6, 0, 6.6, 2, shade(dust, 0.8), 8, 4.6);
-  dome.box(5, 0, 5, 3, 1.2, 2.4, shade(dust, 0.6));
-  return {
-    column_broken: column(3.2),
-    column_tall: column(7.5),
-    tower_shell: tower,
-    dome_collapsed: dome,
-    wall_fragment: new Shape()
-      .box(0, 0, 0, 10, 4, 1.4, dust)
-      .box(3.4, 4, 0, 3, 2.4, 1.4, shade(dust, 0.9))
-      .box(-6, 0, 1.6, 2, 1, 2, shade(dust, 0.7)),
-    rubble: (() => {
-      const s = new Shape();
-      const rand = random(5);
-      for (let n = 0; n < 12; n += 1) {
-        const size = 0.8 + rand() * 2;
-        s.box(
-          (rand() - 0.5) * 12,
-          0,
-          (rand() - 0.5) * 12,
-          size,
-          size * 0.6,
-          size,
-          shade(dust, 0.6 + rand() * 0.4),
-        );
-      }
-      return s;
-    })(),
-  };
+// ---------------------------------------------------------------------------
+async function deadPlanetRuins() {
+  const dust = (r, g, b) => weathered(0.75, 0.75)(r * 1.1, g * 0.85, b * 0.7);
+  const parts = {};
+  parts.ground = (
+    await put(new Shape(), [
+      ["space/terrain_low", { scale: [2, 0.5, 2] }],
+      ["space/rocks_B", { x: 4, z: 3 }],
+    ])
+  ).recolor(dust);
+  parts.dome_collapsed = (await put(new Shape(), [["space/basemodule_A", {}]]))
+    .filter((_x, y) => y < 3.2)
+    .recolor(dust);
+  parts.tower_shell = (await put(new Shape(), [["space/structure_tall", { scale: [0.8, 1, 0.8] }]]))
+    .filter((x, y) => y < 6 + x * 0.6)
+    .recolor(dust);
+  parts.pad_cracked = (
+    await put(new Shape(), [
+      ["space/landingpad_large", {}],
+      ["space/rocks_A", { x: 1, z: 1 }],
+    ])
+  ).recolor(dust);
+  parts.house_broken = (
+    await put(new Shape(), [[M("buildings/neutral/building_destroyed"), {}]])
+  ).recolor(dust);
+  parts.rubble = (
+    await put(new Shape(), [
+      ["space/rocks_B", {}],
+      ["space/rock_A", { x: 3, z: -2 }],
+      ["space/rock_B", { x: -3, z: 2 }],
+    ])
+  ).recolor(dust);
+  return parts;
 }
-
-// ---------------------------------------------------------------------------
-// Effect sprites: one per cataclysm and windfall, each its own shape and colour.
-// ---------------------------------------------------------------------------
-const soft = (d, edge = 1) => Math.max(0, 1 - d / edge) ** 2;
-const SPRITES = {
-  megadrought: (u, v) => {
-    const crack =
-      Math.abs(Math.sin(u * 7 + Math.sin(v * 5) * 1.4)) < 0.12 ||
-      Math.abs(Math.sin(v * 6 + u * 2)) < 0.1;
-    return [0.72, 0.52, 0.28, soft(Math.hypot(u, v)) * (crack ? 0.95 : 0.35)];
-  },
-  great_flood: (u, v) => [
-    0.25,
-    0.55,
-    0.85,
-    soft(Math.hypot(u, v * 1.6)) * (0.55 + 0.45 * Math.sin(v * 16 + Math.cos(u * 5) * 2)),
-  ],
-  earthquake: (u, v) => {
-    const d = Math.hypot(u, v);
-    return [0.55, 0.42, 0.3, Math.max(0, 1 - Math.abs(d - 0.62) / 0.3) * 0.9];
-  },
-  volcanic_winter: (u, v) => [
-    0.33,
-    0.32,
-    0.34,
-    soft(Math.hypot(u, v) + 0.12 * Math.sin(u * 9) * Math.cos(v * 8)) * 0.9,
-  ],
-  ice_age: (u, v) => {
-    const angle = Math.atan2(v, u);
-    const d = Math.hypot(u, v);
-    const arm =
-      Math.abs(Math.sin(angle * 3)) < 0.16 ||
-      (Math.abs(d - 0.5) < 0.06 && Math.abs(Math.sin(angle * 3)) < 0.5);
-    return [0.82, 0.93, 1, d < 0.92 && arm ? 0.95 : soft(d) * 0.2];
-  },
-  meteor_impact: (u, v) => {
-    const along = (u - v) / 1.414;
-    const across = (u + v) / 1.414;
-    const head = soft(Math.hypot(u - 0.55, v + 0.55), 0.4);
-    const tail =
-      along < 0.8 && along > -0.9
-        ? Math.max(0, 1 - Math.abs(across) / (0.05 + (along + 0.9) * 0.1)) * (along + 0.9) * 0.5
-        : 0;
-    return [1, 0.55 + head * 0.4, 0.15 + head * 0.6, Math.min(1, head + tail)];
-  },
-  plague: (u, v) => {
-    const blot =
-      soft(Math.hypot(u + 0.25, v - 0.1), 0.6) +
-      soft(Math.hypot(u - 0.35, v + 0.3), 0.45) +
-      soft(Math.hypot(u - 0.1, v - 0.45), 0.4);
-    return [0.3, 0.4, 0.2, Math.min(0.9, blot)];
-  },
-  solar_storm: (u, v) => {
-    const curtain = 0.5 + 0.5 * Math.sin(u * 11 + Math.sin(v * 3) * 2);
-    const fade = Math.max(0, 1 - Math.abs(v)) * Math.max(0, 1 - Math.abs(u));
-    return [0.25 + 0.5 * Math.max(0, -v), 0.95, 0.55 + 0.4 * Math.max(0, v), curtain * fade];
-  },
-  bumper_harvest: (u, v) => {
-    const stalk = Math.abs(u) < 0.06 && v > -0.2;
-    const ear = Math.abs(u) < 0.22 * (1 - Math.abs(v + 0.45) / 0.5) && v < 0 && v > -0.95;
-    return [0.93, 0.76, 0.22, stalk || ear ? 0.95 : soft(Math.hypot(u, v)) * 0.15];
-  },
-  mild_decade: (u, v) => [
-    0.62 + 0.3 * (v * 0.5 + 0.5),
-    0.84,
-    0.95 - 0.2 * (v * 0.5 + 0.5),
-    soft(Math.hypot(u, v)) * 0.75,
-  ],
-  great_discovery: (u, v) => {
-    const star =
-      Math.max(0, 1 - Math.abs(u) * 9) * soft(Math.abs(v)) +
-      Math.max(0, 1 - Math.abs(v) * 9) * soft(Math.abs(u));
-    return [1, 0.97, 0.75, Math.min(1, star + soft(Math.hypot(u, v), 0.35))];
-  },
-  baby_boom: (u, v) => {
-    const y = -v + 0.15;
-    const heart = (u * u + y * y - 0.36) ** 3 - u * u * y * y * y * 0.9;
-    return [0.98, 0.55, 0.68, heart < 0 ? 0.95 : soft(Math.hypot(u, v)) * 0.12];
-  },
-  rich_find: (u, v) => {
-    const diamond = Math.abs(u) * 1.25 + Math.abs(v) < 0.7;
-    return [1, 0.84 + 0.14 * (u > 0 ? 1 : 0), 0.25, diamond ? 0.95 : soft(Math.hypot(u, v)) * 0.25];
-  },
-  golden_age: (u, v) => [
-    1,
-    0.82,
-    0.38,
-    soft(Math.hypot(u, v)) * (0.7 + 0.3 * Math.cos(Math.atan2(v, u) * 12)),
-  ],
-};
 
 // ---------------------------------------------------------------------------
 async function build() {
@@ -960,9 +1126,16 @@ async function build() {
   mkdirSync(OUT, { recursive: true });
 
   for (const kind of ["river_valley", "coast", "mountain", "steppe"]) {
-    await writeModel(`terrain_${kind}`, "terrain", { ground: terrainTile(kind) }, { size_m: TILE });
+    largestPiece = 0;
+    const { ground, nature } = await terrain(kind);
+    await writeModel(
+      `terrain_${kind}`,
+      "terrain",
+      { ground, nature },
+      { size_m: TILE, largest_piece_triangles: largestPiece },
+    );
   }
-  await writeModel("fog_bank", "fog", { fog: fogBank() }, { size_m: TILE });
+  await writeModel("fog_bank", "fog", { fog: await fogBank() }, { size_m: TILE });
 
   const types = [
     "campfire",
@@ -976,51 +1149,97 @@ async function build() {
   ];
   for (const type of types) {
     for (const size of ["s", "m", "l"]) {
+      largestPiece = 0;
+      const shape = await settlement(type, size);
       await writeModel(
         `settlement_${type}_${size}`,
         "settlement",
-        { settlement: settlement(type, size) },
-        { radius_m: SETTLEMENT_RADIUS[SIZES[size]] },
+        { settlement: shape },
+        {
+          radius_m: SETTLEMENT_RADIUS[SIZES[size]],
+          largest_piece_triangles: largestPiece,
+        },
       );
     }
   }
 
   for (const id of Object.keys(PROJECTS)) {
-    await writeModel(`project_${id}`, "project", projectParts(id), { footprint_m: FOOTPRINT });
+    largestPiece = 0;
+    const parts = await projectParts(id);
+    await writeModel(`project_${id}`, "project", parts, {
+      footprint_m: FOOTPRINT,
+      largest_piece_triangles: largestPiece,
+    });
   }
 
-  await writeModel("monument", "monument", { monument: monument() });
-  for (let variant = 0; variant < 6; variant += 1) {
-    await writeModel(`figure_${variant + 1}`, "figure", { figure: figure(variant) });
+  largestPiece = 0;
+  const memorial = obelisk();
+  await put(memorial, [
+    ["forest/Bush_2_A_Color1", { x: -5, z: 3.5, scale: 2 }],
+    ["forest/Bush_2_B_Color1", { x: 5, z: 3.5, scale: 2 }],
+    ["forest/Bush_1_C_Color1", { x: -4.5, z: -4, scale: 3 }],
+    ["forest/Rock_1_C_Color1", { x: 4.5, z: -4 }],
+  ]);
+  await writeModel(
+    "monument",
+    "monument",
+    { monument: memorial },
+    { largest_piece_triangles: largestPiece },
+  );
+
+  for (const style of Object.keys(FIGURE_STYLES)) {
+    for (let variant = 0; variant < 6; variant += 1) {
+      await writeModel(
+        `figure_${style}_${variant + 1}`,
+        "figure",
+        { figure: person(style, variant) },
+        { style },
+      );
+    }
   }
-  await writeModel("ruins_dead_planet", "ruins", deadPlanetRuins());
+  await writeModel("ruins_dead_planet", "ruins", await deadPlanetRuins());
 
   for (const [id, pixel] of Object.entries(SPRITES))
     writeSprite(`effect_${id}`, "effect", 64, pixel);
   writeSprite("glow", "light", 64, (u, v) => [1, 0.86, 0.55, soft(Math.hypot(u, v))]);
 
   // Budgets from the brief. A rebuild that breaks one fails here, not in review.
+  // "Transferred size" is what crosses the network: the files are served compressed.
   const total = manifest.reduce((sum, asset) => sum + asset.bytes, 0);
+  const transferred = manifest.reduce((sum, asset) => sum + asset.gzip_bytes, 0);
   const problems = [];
-  if (total > 12_000_000) problems.push(`kit is ${total} bytes, over 12 MB`);
+  if (transferred > 12_000_000) problems.push(`kit transfers ${transferred} bytes, over 12 MB`);
   for (const asset of manifest) {
-    if (asset.bytes > 1_500_000) problems.push(`${asset.file} is over 1.5 MB`);
+    if (asset.bytes > 1_500_000)
+      problems.push(`${asset.file} is ${asset.bytes} bytes, over 1.5 MB`);
     if (asset.pixels > 1024) problems.push(`${asset.file} is over 1024 px`);
-    if (["settlement", "project"].includes(asset.category) && asset.largest_node_triangles > 5000) {
-      problems.push(`${asset.file} has a model over 5,000 triangles`);
+    if ((asset.largest_piece_triangles ?? 0) > MAX_PIECE_TRIANGLES) {
+      problems.push(`${asset.file} has a piece over ${MAX_PIECE_TRIANGLES} triangles`);
     }
     if (asset.category === "figure" && asset.triangles > 300)
-      problems.push(`${asset.file} is over 300 triangles`);
+      problems.push(`${asset.file} is ${asset.triangles} triangles, over 300`);
   }
   if (problems.length > 0) throw new Error(problems.join("\n"));
 
   writeFileSync(
     path.join(OUT, "manifest.json"),
-    `${JSON.stringify({ version: VERSION, unit: "metre", total_bytes: total, assets: manifest }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        version: VERSION,
+        unit: "metre",
+        total_bytes: total,
+        transferred_bytes: transferred,
+        credits:
+          "Models assembled from the KayKit Medieval Hexagon, City Builder Bits, Space Base Bits and Forest Nature packs by Kay Lousberg (kaylousberg.com), CC0. Campfires, factories, rockets, the dish, the monument and the people are made in code.",
+        sources: [...used].sort(),
+        assets: manifest,
+      },
+      null,
+      2,
+    )}\n`,
   );
   process.stdout.write(
-    `${manifest.length} assets, ${(total / 1024).toFixed(0)} KB, in ${path.relative(process.cwd(), OUT)}
-`,
+    `${manifest.length} assets, ${(total / 1024).toFixed(0)} KB stored, ${(transferred / 1024).toFixed(0)} KB to download, in ${path.relative(process.cwd(), OUT)}\n`,
   );
 }
 

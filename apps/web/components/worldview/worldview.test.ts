@@ -11,6 +11,7 @@ import {
   spiralCell,
 } from "./layout";
 import {
+  figureStyle,
   projectNode,
   settlementAsset,
   settlementSize,
@@ -74,6 +75,18 @@ describe("what a region's settlement is", () => {
     expect(settlementSize(0, 100, mapping)).toBeNull();
     expect(settlementAsset(region(1, { population: 0 }), 1, mapping)).toBeNull();
     expect(settlementText(null)).toBe("Nobody lives here");
+  });
+
+  it("dresses people for their era, and keeps the last style beyond the list", () => {
+    expect([1, 2, 3, 5, 6, 7].map((era) => figureStyle(era, mapping))).toEqual([
+      "stone",
+      "ancient",
+      "medieval",
+      "industrial",
+      "modern",
+      "space",
+    ]);
+    expect(figureStyle(20, mapping)).toBe("space");
   });
 
   it("names the model and describes it in words", () => {

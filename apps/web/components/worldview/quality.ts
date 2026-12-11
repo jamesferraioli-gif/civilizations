@@ -11,9 +11,11 @@ export interface TierSettings {
   crowdLights: number;
   /** Particles per effect per region. */
   particles: number;
-  /** Whether undiscovered regions get banks of cloud, or a flat cover. */
-  fogBanks: boolean;
   antialias: boolean;
+  /** Size of the shadow map in pixels. 0 draws no shadows. */
+  shadows: number;
+  /** Whether trees, rocks and hills are drawn on the land. */
+  nature: boolean;
 }
 
 export const TIER_SETTINGS: Record<Tier, TierSettings> = {
@@ -22,24 +24,27 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
     figures: 400,
     crowdLights: 60,
     particles: 14,
-    fogBanks: false,
     antialias: false,
+    shadows: 0,
+    nature: false,
   },
   medium: {
     pixelRatio: 1.5,
     figures: 1200,
     crowdLights: 160,
     particles: 40,
-    fogBanks: true,
     antialias: true,
+    shadows: 1024,
+    nature: true,
   },
   high: {
     pixelRatio: 2,
     figures: 2500,
     crowdLights: 320,
     particles: 90,
-    fogBanks: true,
     antialias: true,
+    shadows: 2048,
+    nature: true,
   },
 };
 

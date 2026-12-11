@@ -6,6 +6,9 @@ import { type Bounds, type Placed, nearestRegion } from "../layout";
 import { useView } from "../store";
 import { ZOOM, type ZoomLevel, zoomLevel } from "../zoom";
 
+/** Where the camera is looking, updated every frame. The sun's shadows follow it. */
+export const cameraFocus = { x: 0, z: 0, distance: ZOOM.start as number };
+
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const MIN_PITCH = 0.22;
 const MAX_PITCH = 1.45;
@@ -165,6 +168,9 @@ export function CameraRig({ placed, bounds }: { placed: readonly Placed[]; bound
       n.z + Math.cos(n.yaw) * flat,
     );
     camera.lookAt(n.x, 1, n.z);
+    cameraFocus.x = n.x;
+    cameraFocus.z = n.z;
+    cameraFocus.distance = n.distance;
 
     const nextLevel = zoomLevel(n.distance, level.current);
     const nextFocus = nearestRegion(placedRef.current, n.x, n.z)?.region.id ?? null;
