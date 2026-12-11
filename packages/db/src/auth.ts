@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { and, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import type { Database } from "./client";
 import { lineages, magicLinkTokens, sessions, users } from "./schema";
 
@@ -46,20 +46,70 @@ export async function countRecentMagicLinks(
   };
 }
 
-/** Stores a new sign-in link and returns its token, which exists nowhere else. */
+/** A new sign-in code: `digits` random digits, leading zeros kept. */
+export function newSignInCode(digits: number): string {
+  return String(randomInt(0, 10 ** digits)).padStart(digits, "0");
+}
+
+/** A code is stored hashed with its email, so equal codes for different people never match. */
+function hashCode(email: string, code: string): string {
+  return hashToken(`${normaliseEmail(email)}:${code}`);
+}
+
+/**
+ * Stores a new sign-in link with its code. Returns both; they exist nowhere
+ * else. Either one signs in, once.
+ */
 export async function createMagicLink(
   db: Database,
-  input: { email: string; ip: string | null; now: Date; ttlMinutes: number },
-): Promise<string> {
+  input: { email: string; ip: string | null; now: Date; ttlMinutes: number; codeDigits: number },
+): Promise<{ token: string; code: string }> {
   const token = newToken();
+  const code = newSignInCode(input.codeDigits);
   await db.insert(magicLinkTokens).values({
     email: normaliseEmail(input.email),
     tokenHash: hashToken(token),
+    codeHash: hashCode(input.email, code),
     requestedIp: input.ip,
     createdAt: input.now,
     expiresAt: new Date(input.now.getTime() + input.ttlMinutes * MINUTE_MS),
   });
-  return token;
+  return { token, code };
+}
+
+/**
+ * Signs in with a typed code. Returns the email, or null when the code is
+ * wrong, expired, already used, or has had too many wrong guesses. A wrong
+ * guess counts against every live code for that email, so guessing cannot be
+ * spread across several requested codes.
+ */
+export async function consumeSignInCode(
+  db: Database,
+  input: { email: string; code: string; now: Date; maxAttempts: number },
+): Promise<string | null> {
+  const email = normaliseEmail(input.email);
+  const live = and(
+    eq(magicLinkTokens.email, email),
+    isNull(magicLinkTokens.usedAt),
+    gt(magicLinkTokens.expiresAt, input.now),
+  );
+  const [row] = await db
+    .update(magicLinkTokens)
+    .set({ usedAt: input.now })
+    .where(
+      and(
+        live,
+        eq(magicLinkTokens.codeHash, hashCode(email, input.code)),
+        lt(magicLinkTokens.codeAttempts, input.maxAttempts),
+      ),
+    )
+    .returning({ email: magicLinkTokens.email });
+  if (row) return row.email;
+  await db
+    .update(magicLinkTokens)
+    .set({ codeAttempts: sql`${magicLinkTokens.codeAttempts} + 1` })
+    .where(live);
+  return null;
 }
 
 /**

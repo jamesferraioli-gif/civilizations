@@ -1,27 +1,40 @@
 /** Sends the sign-in email. The API depends on this interface, not on a provider. */
 export interface Mailer {
-  sendMagicLink(input: { to: string; url: string; ttlMinutes: number }): Promise<void>;
+  sendMagicLink(input: {
+    to: string;
+    url: string;
+    code: string;
+    ttlMinutes: number;
+  }): Promise<void>;
 }
 
-function magicLinkEmail(url: string, ttlMinutes: number) {
-  const subject = "Your Civilizations sign-in link";
+function magicLinkEmail(url: string, code: string, ttlMinutes: number) {
+  // The code goes in the subject, so it shows in the phone's notification.
+  const subject = `Your Civilizations sign-in code: ${code}`;
   const text = [
-    "Sign in to Civilizations with this link:",
+    `Your sign-in code is ${code}`,
     "",
+    "Type it into the sign-in page you came from. On a phone, that keeps you signed in",
+    "in the browser you use.",
+    "",
+    "Or sign in with this link:",
     url,
     "",
-    `It works once and expires in ${ttlMinutes} minutes.`,
-    "If you did not ask for it, you can ignore this email. Nobody can sign in without it.",
+    `The code and the link work once and expire in ${ttlMinutes} minutes.`,
+    "If you did not ask for this, you can ignore this email. Nobody can sign in without it.",
   ].join("\n");
   const html = `<!doctype html>
 <html>
   <body style="font-family: system-ui, sans-serif; color: #1c1917; line-height: 1.5;">
-    <p>Sign in to Civilizations:</p>
+    <p>Your sign-in code:</p>
+    <p style="font-size: 32px; font-weight: 700; letter-spacing: 6px; margin: 8px 0 16px;">${code}</p>
+    <p>Type it into the sign-in page you came from. On a phone, that keeps you signed in in the browser you use.</p>
+    <p>Or sign in with this button:</p>
     <p>
       <a href="${url}" style="display: inline-block; padding: 10px 18px; background: #1c1917; color: #fafaf9; text-decoration: none; border-radius: 6px;">Sign in</a>
     </p>
-    <p>The link works once and expires in ${ttlMinutes} minutes.</p>
-    <p style="color: #78716c;">If you did not ask for it, you can ignore this email. Nobody can sign in without it.</p>
+    <p>The code and the link work once and expire in ${ttlMinutes} minutes.</p>
+    <p style="color: #78716c;">If you did not ask for this, you can ignore this email. Nobody can sign in without it.</p>
   </body>
 </html>`;
   return { subject, text, html };
@@ -35,14 +48,18 @@ export function resendMailer(options: {
 }): Mailer {
   const send = options.fetch ?? fetch;
   return {
-    async sendMagicLink({ to, url, ttlMinutes }) {
+    async sendMagicLink({ to, url, code, ttlMinutes }) {
       const response = await send("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.apiKey}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ from: options.from, to: [to], ...magicLinkEmail(url, ttlMinutes) }),
+        body: JSON.stringify({
+          from: options.from,
+          to: [to],
+          ...magicLinkEmail(url, code, ttlMinutes),
+        }),
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) {
@@ -59,12 +76,13 @@ export function resendMailer(options: {
  */
 export function logMailer(log: (entry: Record<string, unknown>) => void): Mailer {
   return {
-    async sendMagicLink({ to, url }) {
+    async sendMagicLink({ to, url, code }) {
       log({
         event: "auth.magic_link",
-        note: "development only: link logged, not emailed",
+        note: "development only: link and code logged, not emailed",
         to,
         url,
+        code,
       });
     },
   };

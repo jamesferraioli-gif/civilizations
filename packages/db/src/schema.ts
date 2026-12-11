@@ -364,6 +364,11 @@ export const magicLinkTokens = pgTable(
     // Lowercased. Not a foreign key: the user row is created when the link is used.
     email: text("email").notNull(),
     tokenHash: text("token_hash").notNull(),
+    // The six-digit code sent with the link, hashed. Typing it signs in on the
+    // device and browser the player is already using.
+    codeHash: text("code_hash"),
+    // Wrong guesses at the code. Past the limit the code stops working.
+    codeAttempts: integer("code_attempts").notNull().default(0),
     // Where the request came from, for the hourly limit. Removed with the row.
     requestedIp: text("requested_ip"),
     createdAt: createdAt(),

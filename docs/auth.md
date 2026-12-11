@@ -1,6 +1,6 @@
 # Sign-in and sessions
 
-Players sign in with a link emailed to them, or with Google. There are no passwords.
+Players sign in with a code or link emailed to them, or with Google. There are no passwords.
 Signing in for the first time creates the account.
 
 ## How it works
@@ -10,6 +10,14 @@ emails a link to `/sign-in/confirm?token=…`. That page has one button. Pressin
 `/api/auth/callback`, which uses the token up and starts a session. The button exists because
 some email software opens every link in a message to scan it, and that would otherwise spend
 the link before the player saw it.
+
+**Emailed code.** The same email carries a six-digit code (also in the subject, so it shows in
+a phone's notification). The sign-in page asks for it straight after sending, and
+`POST /api/auth/code` checks it. This is the way to sign in on a phone: an email app usually
+opens links in its own built-in browser, which keeps its own cookies, so a player who taps
+the link is signed in there and not in the browser they play in. Typing the code signs in
+the browser in front of them. The code works once, expires with the link, and stops working
+after 5 wrong guesses; a wrong guess counts against every live code for that address.
 
 **Google.** `/api/auth/google` sends the browser to Google with a one-time `state` value and
 a PKCE challenge, both remembered in a ten-minute cookie. Google sends the browser back to
@@ -31,7 +39,8 @@ to `/home`. Naming a lineage is described in `docs/acceptance-lineage-naming.md`
 
 | Route                       | What it does                                                                              |
 | --------------------------- | ----------------------------------------------------------------------------------------- |
-| `POST /api/auth/magic-link` | Emails a link. Same answer whether or not the email has an account.                       |
+| `POST /api/auth/magic-link` | Emails a link and a code. Same answer whether or not the email has an account.            |
+| `POST /api/auth/code`       | Signs in with the emailed code. Returns where to go next.                                 |
 | `GET /api/auth/google`      | Starts a Google sign-in.                                                                  |
 | `GET /api/auth/callback`    | Finishes either kind of sign-in, sets the cookie, redirects.                              |
 | `POST /api/auth/signout`    | Deletes the session and the cookie.                                                       |
