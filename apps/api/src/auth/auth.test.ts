@@ -18,7 +18,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
   let database: TestDatabase;
   let app: FastifyInstance;
   let clock: Date;
-  let sent: { to: string; url: string; ttlMinutes: number }[];
+  let sent: { to: string; url: string; code: string; ttlMinutes: number }[];
   let googleProfile: GoogleProfile | Error;
   let googleExchanges: { code: string; codeVerifier: string; redirectUri: string }[];
 
@@ -325,6 +325,106 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       const { cookie } = await signInByEmail("ash@example.com");
       clock = new Date(clock.getTime() + 30 * DAY);
       expect((await app.inject({ url: "/api/me", headers: { cookie } })).statusCode).toBe(401);
+    });
+  });
+
+  describe("typing the emailed code", () => {
+    const typeCode = (email: string, code: string, ip = "203.0.113.10") =>
+      app.inject({
+        method: "POST",
+        url: "/api/auth/code",
+        payload: { email, code },
+        remoteAddress: ip,
+      });
+
+    it("emails a six-digit code with every link", async () => {
+      await requestLink("ash@example.com");
+      expect(sent[0]!.code).toMatch(/^\d{6}$/);
+    });
+
+    it("signs in with the code, with the same 30-day cookie as the link", async () => {
+      await requestLink("Ash@Example.com");
+      const response = await typeCode("ash@example.com", sent[0]!.code);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ next: "/lineage/new" });
+      const cookie = response.cookies.find((c) => c.name === AUTH.sessionCookie);
+      expect(cookie).toMatchObject({
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax",
+        maxAge: 30 * 24 * 60 * 60,
+      });
+      const me = await app.inject({
+        url: "/api/me",
+        headers: { cookie: sessionCookie(response)! },
+      });
+      expect(me.statusCode).toBe(200);
+    });
+
+    it("accepts a code typed with spaces in it", async () => {
+      await requestLink("ash@example.com");
+      const code = sent[0]!.code;
+      const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+      expect((await typeCode("ash@example.com", spaced)).statusCode).toBe(200);
+    });
+
+    it("works once, and using it also uses up the link", async () => {
+      const { token } = await requestLink("ash@example.com");
+      expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(200);
+      expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(400);
+      expect((await openLink(token!)).headers.location).toBe(`${APP_URL}/sign-in?error=expired`);
+    });
+
+    it("does not work for a different email address", async () => {
+      await requestLink("ash@example.com");
+      const response = await typeCode("oak@example.com", sent[0]!.code);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ code: "WRONG_CODE" });
+      expect(sessionCookie(response)).toBeNull();
+    });
+
+    it("refuses a code after 15 minutes", async () => {
+      await requestLink("ash@example.com");
+      clock = new Date(clock.getTime() + 15 * MINUTE);
+      expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(400);
+    });
+
+    it("stops working after five wrong guesses, even with the right code", async () => {
+      await requestLink("ash@example.com");
+      const right = sent[0]!.code;
+      const wrong = right === "000000" ? "111111" : "000000";
+      for (let i = 0; i < 5; i += 1) {
+        expect((await typeCode("ash@example.com", wrong)).statusCode).toBe(400);
+      }
+      expect((await typeCode("ash@example.com", right)).statusCode).toBe(400);
+    });
+
+    it("counts wrong guesses against every live code, so asking for more does not help", async () => {
+      await requestLink("ash@example.com");
+      await requestLink("ash@example.com");
+      const wrong = sent.every((m) => m.code !== "000000") ? "000000" : "999999";
+      for (let i = 0; i < 5; i += 1) await typeCode("ash@example.com", wrong);
+      for (const message of sent) {
+        expect((await typeCode("ash@example.com", message.code)).statusCode).toBe(400);
+      }
+    });
+
+    it("rejects something that is not a six-digit code, and counts no guess", async () => {
+      await requestLink("ash@example.com");
+      expect((await typeCode("ash@example.com", "12ab56")).json()).toMatchObject({
+        code: "INVALID_CODE",
+      });
+      expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(200);
+    });
+
+    it("sends a returning player home", async () => {
+      await signInByEmail("ash@example.com");
+      const [user] = await database.sql`select id from users where email = 'ash@example.com'`;
+      await database.sql`insert into lineages (user_id, name) values (${user!.id}, 'Ash')`;
+      await requestLink("ash@example.com");
+      expect((await typeCode("ash@example.com", sent.at(-1)!.code)).json()).toEqual({
+        next: "/home",
+      });
     });
   });
 

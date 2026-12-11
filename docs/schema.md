@@ -321,17 +321,19 @@ One row per signed-in browser. See `docs/auth.md`.
 
 ### magic_link_tokens
 
-One row per emailed sign-in link. Also what the hourly request limit counts.
+One row per sign-in email: a link and a code, either of which signs in once. Also what the hourly request limit counts.
 
-| Column         | Type        | Notes                                         |
-| -------------- | ----------- | --------------------------------------------- |
-| `id`           | bigint      | Primary key.                                  |
-| `email`        | text        | Lowercase address the link was sent to.       |
-| `token_hash`   | text        | SHA-256 of the link's token. Unique.          |
-| `requested_ip` | text        | Address that asked for it. May be null.       |
-| `created_at`   | timestamptz |                                               |
-| `expires_at`   | timestamptz | 15 minutes after creation.                    |
-| `used_at`      | timestamptz | Set when the link is used. A link works once. |
+| Column          | Type        | Notes                                                             |
+| --------------- | ----------- | ----------------------------------------------------------------- |
+| `id`            | bigint      | Primary key.                                                      |
+| `email`         | text        | Lowercase address the link was sent to.                           |
+| `token_hash`    | text        | SHA-256 of the link's token. Unique.                              |
+| `code_hash`     | text        | SHA-256 of the six-digit code sent with the link, with the email. |
+| `code_attempts` | integer     | Wrong guesses at the code. At 5 it stops working.                 |
+| `requested_ip`  | text        | Address that asked for it. May be null.                           |
+| `created_at`    | timestamptz |                                                                   |
+| `expires_at`    | timestamptz | 15 minutes after creation.                                        |
+| `used_at`       | timestamptz | Set when the link or its code is used. Either works once.         |
 
 ### cataclysms
 

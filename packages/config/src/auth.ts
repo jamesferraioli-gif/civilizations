@@ -5,6 +5,10 @@
 export const AUTH = {
   /** How long an emailed sign-in link works. */
   magicLinkTtlMinutes: 15,
+  /** Digits in the sign-in code sent with each link. */
+  codeDigits: 6,
+  /** Wrong guesses allowed at one code before it stops working. */
+  codeMaxAttempts: 5,
   /** How long a session lasts before the player must sign in again. */
   sessionTtlDays: 30,
   /** Sign-in links one email address, or one IP address, may request per hour. */

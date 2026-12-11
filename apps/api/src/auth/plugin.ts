@@ -4,6 +4,7 @@ import {
   type Database,
   type SignedInUser,
   consumeMagicLink,
+  consumeSignInCode,
   countRecentMagicLinks,
   createMagicLink,
   createSession,
@@ -106,8 +107,8 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
     const toSignIn = (reply: FastifyReply, error: string) =>
       reply.redirect(`${deps.appUrl}/sign-in?error=${error}`);
 
-    /** Replaces any existing session with a new one and sends the player onward. */
-    async function signIn(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
+    /** Replaces any existing session with a new one. Returns where the player goes next. */
+    async function startSession(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
       const previous = request.cookies[AUTH.sessionCookie];
       if (previous) await deleteSession(db, previous);
 
@@ -120,7 +121,12 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         ...sessionCookieOptions,
         maxAge: AUTH.sessionTtlDays * 24 * 60 * 60,
       });
-      const next = (await userHasLineage(db, user.id)) ? "/home" : "/lineage/new";
+      return (await userHasLineage(db, user.id)) ? "/home" : "/lineage/new";
+    }
+
+    /** Signs in and sends the player onward. */
+    async function signIn(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
+      const next = await startSession(request, reply, user);
       return reply.redirect(`${deps.appUrl}${next}`);
     }
 
@@ -159,11 +165,12 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         });
       }
 
-      const token = await createMagicLink(db, {
+      const { token, code } = await createMagicLink(db, {
         email,
         ip: request.ip,
         now: now(),
         ttlMinutes: AUTH.magicLinkTtlMinutes,
+        codeDigits: AUTH.codeDigits,
       });
       try {
         // The link opens a page with a button, not the callback itself, so an
@@ -171,6 +178,7 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         await deps.mailer.sendMagicLink({
           to: email,
           url: `${deps.appUrl}/sign-in/confirm?token=${token}`,
+          code,
           ttlMinutes: AUTH.magicLinkTtlMinutes,
         });
       } catch (error) {
@@ -185,6 +193,57 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
       // cannot be used to find out who plays.
       return { status: "sent" };
     });
+
+    const codeBody = z.strictObject({
+      email: z.email().max(254),
+      code: z.string().regex(new RegExp(`^\\d{${AUTH.codeDigits}}$`)),
+    });
+
+    // Signing in with the code from the email, typed into the page. On a phone
+    // this keeps the player in the browser they use, rather than whichever
+    // browser their email app opens links in.
+    app.post(
+      "/api/auth/code",
+      {
+        preHandler: optionalUser,
+        config: { rateLimit: { max: AUTH.callbackMaxPerMinute, timeWindow: "1 minute" } },
+      },
+      async (request, reply) => {
+        const body = codeBody.safeParse(
+          typeof request.body === "object" && request.body !== null
+            ? {
+                ...request.body,
+                // People paste codes with spaces in them.
+                code: String((request.body as { code?: unknown }).code ?? "").replace(/\s/g, ""),
+              }
+            : request.body,
+        );
+        if (!body.success) {
+          return reply.code(400).send({
+            code: "INVALID_CODE",
+            message: `Enter the ${AUTH.codeDigits}-digit code from the email.`,
+          });
+        }
+        const email = await consumeSignInCode(db, {
+          email: body.data.email,
+          code: body.data.code,
+          now: now(),
+          maxAttempts: AUTH.codeMaxAttempts,
+        });
+        if (!email) {
+          return reply.code(400).send({
+            code: "WRONG_CODE",
+            message:
+              "That code is wrong or has expired. Check the newest email, or ask for a new one.",
+          });
+        }
+        const found = await findOrCreateUser(db, { email });
+        if (found.status !== "ok") {
+          return reply.code(400).send({ code: "SIGN_IN_FAILED", message: "Sign-in failed." });
+        }
+        return { next: await startSession(request, reply, found.user) };
+      },
+    );
 
     app.get("/api/auth/google", { preHandler: optionalUser }, async (_request, reply) => {
       if (!deps.google || !deps.appUrl) return toSignIn(reply, "google_unavailable");
