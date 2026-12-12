@@ -4,6 +4,7 @@
 // db:* and ruleset:* scripts, never imported by apps. Test support is imported
 // from "@civ/db/testing".
 export * from "./auth";
+export * from "./born-now";
 export * from "./client";
 export * from "./lineage";
 export * from "./ruleset";

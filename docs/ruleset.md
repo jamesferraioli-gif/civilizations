@@ -96,12 +96,22 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 | `childhoodYears`     | 3             | years      | Design      | Years after birth before a character can learn a skill.                                       |
 | `minBirths`          | 1             | characters | Design      | Births in a year when too few are living for the rate to give even one (fewer than 20).       |
 | `foundingBand`       | 20            | characters | Placeholder | Born at once into a world with nobody living. 0 switches it off, leaving `minBirths`.         |
+| `openBelow`          | 20            | characters | Design      | While fewer than this are living, nobody waits (see below). 0 switches it off.                |
 | `populationCapByEra` | `{"1": 1000}` | characters | Placeholder | Most that may be alive at once, by era number. An era with no entry uses the nearest earlier. |
 
 Births in a year are the smallest of: the room left under the cap, the length of the queue,
 and what the living can bear (`yearlyRate` times the living, rounded up; `minBirths` when
 that is under one; `foundingBand` when nobody is living). The cap is read from this table
 only, so it never falls when people die.
+
+**No waiting in a small world (`openBelow`).** While fewer than `openBelow` (20) are
+living, nobody waits. Each year's births take enough of the queue to bring the living up to
+20, and between years a queued player is born the moment they ask: a new player when they
+name their lineage, a player whose character died from the waiting screen, after it has
+shown how their last life ended. Such a birth counts as born at the last midnight, so it
+has the same age and first turn as that night's births. It takes the resolver's lock, so it
+never crosses a resolution and two players can never both take the last place. From 20
+living, births follow the yearly rate as designed.
 
 `foundingBand` is not in the design. Without it a new world would admit one player a day, and
 a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, or set it to 0.

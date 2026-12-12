@@ -60,6 +60,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     installLineage(app, {
       db: deps.auth.db,
       blockedNames: deps.blockedLineageNames ?? (async () => []),
+      ruleset: deps.world?.ruleset,
       now: deps.auth.now,
     });
     if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });

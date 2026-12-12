@@ -73,6 +73,8 @@ export interface QueueStanding {
     is_estimate: true;
   };
   population: { living: number; cap: number };
+  /** While the world is small nobody waits: POST /api/me/born starts a life now. */
+  can_be_born_now?: boolean;
   last_life: {
     born_year: number;
     died_year: number;

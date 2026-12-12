@@ -81,6 +81,7 @@ export const RULESET_DEFAULTS = {
     childhoodYears: 3,
     minBirths: 1,
     foundingBand: 20, // placeholder
+    openBelow: 20,
     populationCapByEra: { "1": 1000 }, // placeholder
   },
 

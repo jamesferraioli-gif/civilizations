@@ -1,11 +1,14 @@
 import {
   type Database,
   type YearTotals,
+  bornNow,
+  findLineageForUser,
   loadDashboard,
   loadQueueStanding,
   loadTickHealth,
   loadYearReview,
 } from "@civ/db";
+import { isOpenForBirth } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { optionalUser } from "../auth/plugin";
@@ -103,7 +106,8 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
     });
 
     app.get("/api/me/queue", async (request, reply) => {
-      const standing = await loadQueueStanding(db, request.user!.id, await deps.ruleset());
+      const ruleset = await deps.ruleset();
+      const standing = await loadQueueStanding(db, request.user!.id, ruleset);
       if (standing.status !== "queued") {
         const messages = {
           living: "You have a living character.",
@@ -137,6 +141,8 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
           is_estimate: true,
         },
         population: standing.population,
+        /** While the world is small, nobody waits: POST /api/me/born starts a life now. */
+        can_be_born_now: isOpenForBirth(standing.population, ruleset),
         last_life: standing.lastLife
           ? {
               born_year: standing.lastLife.bornYear,
@@ -150,6 +156,35 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
 
     const reviewQuery = z.object({ year: z.coerce.number().int().min(1).optional() });
 
+    // A queued player starts a new life now, while the world is small enough
+    // that nobody waits. Otherwise they wait for the yearly births as usual.
+    app.post("/api/me/born", async (request, reply) => {
+      const lineage = await findLineageForUser(db, request.user!.id);
+      if (!lineage) {
+        return reply.code(404).send({ code: "NO_LINEAGE", message: "Name your lineage first." });
+      }
+      const result = await bornNow(db, {
+        lineageId: lineage.id,
+        ruleset: await deps.ruleset(),
+        now: now(),
+      });
+      switch (result.status) {
+        case "born":
+          return reply.code(201).send({ status: "born", year: result.year });
+        case "not_queued":
+          return reply.code(409).send({
+            code: "NOT_IN_QUEUE",
+            message: "You are not waiting to be born: you may already have a living character.",
+          });
+        case "closed":
+          return reply.code(409).send({
+            code: "QUEUE_CLOSED",
+            message: "The world is busy enough that new lives begin with the yearly births.",
+          });
+        case "no_world":
+          return reply.code(503).send(NO_WORLD);
+      }
+    });
     app.get("/api/me/review", async (request, reply) => {
       const query = reviewQuery.safeParse(request.query);
       if (!query.success) {

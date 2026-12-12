@@ -141,6 +141,13 @@ export const rulesetSchema = z.strictObject({
      */
     foundingBand: z.number().int().min(0),
     /**
+     * While fewer than this many are living, nobody waits: a new player or one
+     * whose character died is born the moment they ask, and each year's births
+     * take everyone left in the queue, up to this number. A small world fills
+     * at once; above it, births follow the yearly rate. 0 switches it off.
+     */
+    openBelow: z.number().int().min(0),
+    /**
      * Most characters that may be alive at once, by era number. An era with no
      * entry uses the nearest earlier one. The cap never falls when people die.
      */
