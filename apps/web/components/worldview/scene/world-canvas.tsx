@@ -1,12 +1,12 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BackSide, BufferAttribute, Color, NeutralToneMapping, SphereGeometry } from "three";
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { activeEffects } from "../effects/registry";
 import { discoveredBounds, layoutRegions } from "../layout";
-import { FrameWatch, TIER_SETTINGS, type Tier } from "../quality";
+import { FrameWatch, TIER_SETTINGS, type Tier, isTouchDevice, shadowMapSize } from "../quality";
 import { useView } from "../store";
 import { CameraRig } from "./camera-rig";
 import { EffectsLayer, SceneLights } from "./effects-layer";
@@ -85,7 +85,11 @@ export interface WorldCanvasProps {
  * server for nothing itself.
  */
 export function WorldCanvas({ scene, tier, figures, burial, onSlow, onReady }: WorldCanvasProps) {
-  const settings = TIER_SETTINGS[tier];
+  const [touch] = useState(isTouchDevice);
+  const settings = useMemo(
+    () => ({ ...TIER_SETTINGS[tier], shadows: shadowMapSize(tier, touch) }),
+    [tier, touch],
+  );
   const placed = useMemo(() => layoutRegions(scene.regions), [scene.regions]);
   const bounds = useMemo(() => discoveredBounds(placed), [placed]);
   const effects = useMemo(() => activeEffects(scene), [scene]);

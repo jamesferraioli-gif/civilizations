@@ -24,7 +24,10 @@ import { Shape, random, rgb, shade } from "./world-art/geometry.mjs";
 import { piece, simplified, used } from "./world-art/kaykit.mjs";
 import { SPRITES, soft, spritePng } from "./world-art/sprites.mjs";
 
-const VERSION = "v2";
+// Browsers keep these files for a year without asking again (next.config.ts),
+// so a file is never changed in place: any change to the kit is a new VERSION.
+// CI checks it (scripts/check-art-version.sh).
+const VERSION = "v3";
 const OUT = path.join(import.meta.dirname, "../public/assets/world", VERSION);
 const MAX_PIECE_TRIANGLES = 5000;
 

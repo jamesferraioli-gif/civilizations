@@ -5,7 +5,7 @@ import { FIGURE_STYLE_BY_ERA, SETTLEMENT_BY_ERA } from "@civ/config";
 import { describe, expect, it } from "vitest";
 import { EFFECT_TYPES } from "./effects/registry";
 
-const KIT = path.join(import.meta.dirname, "../../public/assets/world/v2");
+const KIT = path.join(import.meta.dirname, "../../public/assets/world/v3");
 const SOURCES = path.join(import.meta.dirname, "../../art-src/kaykit");
 
 interface Asset {

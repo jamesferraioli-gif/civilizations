@@ -65,6 +65,10 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2
           git /repo --redact --no-banner --verbose
+      # Lives here because this job has the full history to compare with main.
+      - name: World art is never changed in place
+        if: github.event_name == 'pull_request'
+        run: BASE=origin/main bash scripts/check-art-version.sh
 
   # Runs only after both checks pass on main. Render is configured not to deploy
   # on push, so nothing reaches staging unless this job sends it.
