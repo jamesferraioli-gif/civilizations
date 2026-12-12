@@ -13,7 +13,7 @@ export default function NotFound() {
         <Link href="/" className="rounded-md bg-stone-100 px-4 py-2 font-medium text-stone-900">
           Front page
         </Link>
-        <Link href="/dashboard" className="rounded-md border border-stone-700 px-4 py-2">
+        <Link href="/world" className="rounded-md border border-stone-700 px-4 py-2">
           Watch the world
         </Link>
       </div>

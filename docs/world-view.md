@@ -59,17 +59,41 @@ sends no actions and figures just potter about.
 
 ## Moving around
 
-| Do this                       | To                         |
-| ----------------------------- | -------------------------- |
-| Drag (one finger)             | Move over the land         |
-| Scroll, or pinch              | Zoom                       |
-| Right-drag, or Shift and drag | Turn and tilt              |
-| W A S D or arrows, Q E, + −   | The same from the keyboard |
-| Click anything                | Open it                    |
+Most players are on a phone or a laptop trackpad, so nothing needs a right mouse button.
+The rules are in `apps/web/components/worldview/camera-input.ts`, with tests beside it.
+
+| Device       | Do this                                   | To                                   |
+| ------------ | ----------------------------------------- | ------------------------------------ |
+| Touch screen | Drag one finger                           | Move over the land                   |
+|              | Slide two fingers sideways, or twist them | Turn                                 |
+|              | Slide two fingers up or down              | Tilt                                 |
+|              | Pinch                                     | Zoom                                 |
+| Trackpad     | Click and drag                            | Move over the land                   |
+|              | Two-finger swipe sideways / up or down    | Turn / tilt                          |
+|              | Pinch                                     | Zoom                                 |
+| Mouse        | Drag                                      | Move over the land                   |
+|              | Wheel                                     | Zoom, a clear step a notch           |
+|              | Right-drag, or Shift- or Ctrl-drag        | Turn and tilt                        |
+| Any          | The + − ⟲ ⟳ ⤒ ⤓ buttons on the left       | Zoom, turn, tilt; hold to keep going |
+| Keyboard     | W A S D or arrows, Q E, + −               | Move, turn, zoom                     |
+| Any          | Click or tap anything                     | Open it                              |
+
+Two fingers never move the land, on a phone or a trackpad: one finger does that. A
+phone reports each finger separately, so the camera reads a two-finger gesture once a
+frame from both fingers together; read finger by finger, a slide of both looks like a
+pinch and cancels itself out.
 
 The point the camera looks at cannot leave the discovered land. Zoom passes through
-four levels, shown top right: World, Region, Settlement, Person. People are lights at
-the first two and figures at the last two.
+four levels, shown top right on larger screens: World, Region, Settlement, Person.
+People are lights at the first two and figures at the last two.
+
+## The dashboard
+
+The world's totals open in a window over the view: the **Dashboard** button, top right
+(bottom right on a phone). On a phone the window covers most of the view; elsewhere it
+sits on the right. × or Escape closes it. The address carries `?panel=dashboard` while it
+is open, and `/dashboard` redirects there, so old links still work. The 2D view has the
+same button and opens the totals in place. An ended world has no dashboard.
 
 ## Public endpoints
 

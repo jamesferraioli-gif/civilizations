@@ -421,6 +421,34 @@ describe("the 2D view", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
+  it("opens and closes the dashboard in place, and remembers it in the address", async () => {
+    view();
+    const open = await screen.findByRole("button", { name: "Dashboard" });
+    expect(screen.queryByRole("region", { name: "Dashboard" })).toBeNull();
+
+    fireEvent.click(open);
+    expect(screen.getByRole("region", { name: "Dashboard" })).toBeTruthy();
+    expect(window.location.search).toBe("?panel=dashboard");
+    await waitFor(() => expect(requested).toContain("/api/world/dashboard"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dashboard" }));
+    expect(screen.queryByRole("region", { name: "Dashboard" })).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("starts with the dashboard open when the address asks, as old /dashboard links do", async () => {
+    window.history.replaceState(null, "", "/world/2d?panel=dashboard");
+    view();
+    expect(await screen.findByRole("region", { name: "Dashboard" })).toBeTruthy();
+  });
+
+  it("has no dashboard for an ended world, which has no live totals", async () => {
+    serve({ "/api/regions?world=4": () => json(200, world(LIVE_YEAR, false)) });
+    renderWithCache(<World2D worldId={4} basePath="/worlds/4" allowDebug={false} />);
+    await screen.findByRole("link", { name: "3D view" });
+    expect(screen.queryByRole("button", { name: "Dashboard" })).toBeNull();
+  });
+
   it("offers the 3D view, carrying a mark that 3D was asked for", async () => {
     view();
     await screen.findByText(`World 3, year ${LIVE_YEAR}`);

@@ -158,7 +158,7 @@ export function QueueView({ loaded }: { loaded: Loaded<QueueStanding> }) {
 
       <p className="text-sm text-stone-400">
         While you wait you can{" "}
-        <Link href="/dashboard" className="underline">
+        <Link href="/world" className="underline">
           watch the world
         </Link>
         . This page moves you to your turn by itself when you are born.

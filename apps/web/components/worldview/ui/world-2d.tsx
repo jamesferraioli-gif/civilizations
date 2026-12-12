@@ -12,6 +12,8 @@ import { FilterBar, SearchBox } from "./controls";
 import { LiveFeed } from "./live-feed";
 import { SelectionPanel } from "./panels";
 import { Scrubber } from "./scrubber";
+import { DashboardLoader } from "../../world/dashboard-screen";
+import { DashboardButton, useDashboardWindow } from "./dashboard-window";
 import { ModeToggle, useWorldAddress } from "./shell";
 import type { WorldViewProps } from "./world-view";
 
@@ -31,6 +33,7 @@ export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
   const select = useView((state) => state.select);
   const filter = useView((state) => state.filter);
   const [regionId, setRegionId] = useState<number | null>(null);
+  const [dashboardOpen, setDashboardOpen] = useDashboardWindow();
 
   const discovered = scene?.regions.filter((region) => region.discovered) ?? [];
   const hidden = (scene?.regions.length ?? 0) - discovered.length;
@@ -80,8 +83,26 @@ export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
               {hidden > 0 && `, ${hidden} still unknown`}
             </p>
           </div>
-          <ModeToggle basePath={basePath} mode="2d" />
+          <div className="flex items-center gap-2">
+            {worldId === null && (
+              <DashboardButton
+                open={dashboardOpen}
+                onToggle={() => setDashboardOpen(!dashboardOpen)}
+              />
+            )}
+            <ModeToggle basePath={basePath} mode="2d" />
+          </div>
         </div>
+
+        {dashboardOpen && worldId === null && (
+          <section
+            id="dashboard-window"
+            aria-label="Dashboard"
+            className="rounded-lg border border-stone-800 p-4"
+          >
+            <DashboardLoader />
+          </section>
+        )}
 
         {current && (
           <Scrubber

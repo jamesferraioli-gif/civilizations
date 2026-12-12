@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { DashboardLoader } from "../../world/dashboard-screen";
 import {
   type Capability,
   MIN_CORES,
@@ -15,7 +14,9 @@ import {
 import { useView } from "../store";
 import { useBurial, useFigures, useScene } from "../use-scene";
 import { ZOOM_TEXT } from "../zoom";
+import { CameraButtons } from "./camera-buttons";
 import { FilterBar, QualityMenu, SearchBox } from "./controls";
+import { DashboardButton, DashboardWindow, useDashboardWindow } from "./dashboard-window";
 import { FrameReport } from "./frame-report";
 import { LiveFeed } from "./live-feed";
 import { SelectionPanel, TwoDNotice } from "./panels";
@@ -77,7 +78,8 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
   const capability = useCapability();
   const [slow, setSlow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [dashboardOpen, setDashboardOpen] = useDashboardWindow();
+  const closeDashboard = useCallback(() => setDashboardOpen(false), [setDashboardOpen]);
   const [feedOpen, setFeedOpen] = useState(true);
   const asked = Number(useAddressParam("measure"));
   const measure = Number.isInteger(asked) && asked >= 1 && asked <= 600 ? asked : 0;
@@ -162,22 +164,30 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
 
           {scene && state !== "needs_2d" && (
             <>
-              <div className="absolute left-3 top-3 z-10 w-60 space-y-2">
+              <div className="absolute left-3 right-3 top-3 z-10 space-y-2 sm:right-auto sm:w-60">
                 <SearchBox scene={scene} />
                 {live && !source.replaying && <FilterBar scene={scene} />}
               </div>
-              <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+              {/* On a phone these sit at the bottom, so the search box has the top to itself. */}
+              <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2 sm:bottom-auto sm:top-3">
                 <p
                   data-testid="zoom-level"
-                  className="rounded-md bg-stone-950/90 px-2 py-1 text-xs text-stone-200"
+                  className="hidden rounded-md bg-stone-950/90 px-2 py-1 text-xs text-stone-200 sm:block"
                   title="How close you are: world, region, settlement, person"
                 >
                   {ZOOM_TEXT[zoom]}
                 </p>
+                {worldId === null && (
+                  <DashboardButton
+                    open={dashboardOpen}
+                    onToggle={() => setDashboardOpen(!dashboardOpen)}
+                  />
+                )}
                 <ModeToggle basePath={basePath} mode="3d" />
               </div>
+              <CameraButtons />
               {selection && (
-                <div className="absolute bottom-3 right-3 z-10 max-h-[70%] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto">
+                <div className="absolute bottom-16 right-3 z-20 max-h-[70%] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto sm:bottom-3">
                   <SelectionPanel
                     scene={scene}
                     selection={selection}
@@ -186,23 +196,12 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
                 </div>
               )}
               <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded bg-stone-950/70 px-2 py-1 text-xs text-stone-300 sm:block">
-                Drag to move · scroll to zoom · right-drag to turn · click anything
+                Drag to move · two fingers to turn and tilt · pinch or scroll to zoom · tap anything
               </p>
             </>
           )}
 
-          {dashboardOpen && (
-            <div className="absolute inset-0 z-20 overflow-y-auto bg-stone-950/97 p-4">
-              <button
-                type="button"
-                onClick={() => setDashboardOpen(false)}
-                className="float-right rounded-md border border-stone-600 px-3 py-1 text-sm"
-              >
-                Close dashboard
-              </button>
-              <DashboardLoader />
-            </div>
-          )}
+          {dashboardOpen && worldId === null && <DashboardWindow onClose={closeDashboard} />}
         </div>
 
         {state === "offer_2d" && !dismissed && !slow && (
@@ -268,14 +267,6 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
             className="rounded-md border border-stone-600 px-3 py-1.5 text-sm"
           >
             {feedOpen ? "Hide live feed" : "Show live feed"}
-          </button>
-          <button
-            type="button"
-            aria-expanded={dashboardOpen}
-            onClick={() => setDashboardOpen(!dashboardOpen)}
-            className="rounded-md border border-stone-600 px-3 py-1.5 text-sm"
-          >
-            {dashboardOpen ? "Close dashboard" : "Dashboard"}
           </button>
           <QualityMenu />
         </div>
