@@ -48,6 +48,25 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
   },
 };
 
+/**
+ * The shadow map to draw for a tier on this device. Phones get no more than
+ * Medium's: the larger map drew stray, detached shadows on phone graphics chips,
+ * while Medium's looked right. High keeps its other extras on a phone.
+ */
+export function shadowMapSize(tier: Tier, touch: boolean): number {
+  const size = TIER_SETTINGS[tier].shadows;
+  return touch ? Math.min(size, TIER_SETTINGS.medium.shadows) : size;
+}
+
+/** Whether the main pointer is a finger, as on a phone or tablet. */
+export function isTouchDevice(): boolean {
+  try {
+    return window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
 export interface Capability {
   webgl2: boolean;
   /** Logical processor cores, when the browser says. */

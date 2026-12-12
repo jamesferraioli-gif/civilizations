@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 /** The art kit's folder. A new kit goes in a new folder, so browsers can keep the old one forever. */
-export const ASSET_BASE = "/assets/world/v2";
+export const ASSET_BASE = "/assets/world/v3";
 
 /** Metres above a tile's base at which its level middle lies. Everything stands on this. */
 export const GROUND = 1;

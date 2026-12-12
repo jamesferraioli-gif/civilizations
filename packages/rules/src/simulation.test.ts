@@ -20,6 +20,8 @@ import {
 const QUIET: Ruleset = {
   ...RULESET_DEFAULTS,
   cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+  // The yearly rate on its own; the queue boost has its own tests in births.test.ts.
+  births: { ...RULESET_DEFAULTS.births, queueShare: 0 },
 };
 
 /** As QUIET, without the open door for small worlds: the slow recovery as first designed. */
@@ -185,14 +187,15 @@ describe("a world played forward", () => {
     expect(again).toEqual(once);
   });
 
-  it("starts with the founding band, then never exceeds 5% births a year, rounded up", () => {
+  it("starts with the founding band, then never grows faster than the ceiling allows", () => {
     const world = play(5, 150, { mortality: 0.02 });
     expect(world.history[0]).toMatchObject({ year: 1, births: 20 });
 
     let livingBefore = 0;
     for (const year of world.history) {
       if (livingBefore > 0) {
-        const limit = livingBefore < 20 ? 1 : Math.ceil(livingBefore * 0.05 - 1e-9);
+        // Back up to twenty while small; otherwise at most a quarter of the living.
+        const limit = Math.max(20 - livingBefore, Math.ceil(livingBefore * 0.25 - 1e-9));
         expect(year.births, `year ${year.year}`).toBeLessThanOrEqual(limit);
       }
       livingBefore = year.living;

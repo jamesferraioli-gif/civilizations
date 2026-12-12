@@ -25,35 +25,66 @@ export function populationCap(ruleset: Ruleset, era: number): number {
   return cap;
 }
 
+/** Whether a year falls in the baby boom at the start of a new era (never era 1). */
+export function isNewAge(
+  world: { year: number; era: number; eraStartedYear?: number | null },
+  ruleset: Ruleset,
+): boolean {
+  const started = world.eraStartedYear;
+  if (world.era <= 1 || started === null || started === undefined) return false;
+  return world.year - started < ruleset.births.newAgeYears;
+}
+
 /**
- * How many may be born this year.
+ * How many may be born this year. In order:
  *
- * The smallest of: the room left under the cap, the queue's length, and what
- * the living can bear. What the living can bear is the yearly rate times their
- * number, rounded up. When there are too few for that to reach one, it is the
- * ruleset's minimum; when there is nobody at all, it is the founding band.
- * Below `openBelow` living, it is at least enough to reach that number: a small
- * world has no waiting.
+ * 1. What the living can bear: the yearly rate times their number, rounded up.
+ *    When there are too few for that to reach one, the ruleset's minimum; when
+ *    there is nobody at all, the founding band.
+ * 2. Plus a share of the queue, so a long line clears faster.
+ * 3. Times the new-age multiplier, in the first years of a new era.
+ * 4. No more than the growth ceiling (a share of the living, also multiplied in
+ *    a new age) and never below step 1, so the world grows at most so fast.
+ * 5. No more than the ruleset's most for any one year.
+ * 6. While fewer than `openBelow` are living, at least enough to reach it.
+ * 7. Never more than the room under the cap or the length of the queue.
  */
 export function birthsAllowed(
-  input: { living: number; cap: number; queueLength: number },
+  input: { living: number; cap: number; queueLength: number; newAge?: boolean },
   ruleset: Ruleset,
 ): number {
-  const { yearlyRate, minBirths, foundingBand, openBelow } = ruleset.births;
-  const room = Math.max(input.cap - input.living, 0);
+  const {
+    yearlyRate,
+    minBirths,
+    foundingBand,
+    openBelow,
+    queueShare,
+    maxGrowthRate,
+    newAgeMultiplier,
+    maxBirthsPerYear,
+  } = ruleset.births;
+  const { living, queueLength } = input;
+  const room = Math.max(input.cap - living, 0);
+  // A share of a count, rounded up. The subtraction absorbs floating-point error,
+  // so 140 x 0.05 rounds up to 7, not 8.
+  const shareOf = (count: number, share: number) =>
+    Math.ceil(count * share - count * Number.EPSILON);
 
   let bearable: number;
-  if (input.living === 0) {
+  if (living === 0) {
     bearable = foundingBand > 0 ? foundingBand : minBirths;
   } else {
-    const expected = input.living * yearlyRate;
-    // The subtraction absorbs floating-point error, so 140 x 0.05 rounds up to 7, not 8.
-    bearable = expected < 1 ? minBirths : Math.ceil(expected - input.living * Number.EPSILON);
+    const expected = living * yearlyRate;
+    const base = expected < 1 ? minBirths : shareOf(living, yearlyRate);
+    const boom = input.newAge ? newAgeMultiplier : 1;
+    const wanted = Math.floor((base + shareOf(queueLength, queueShare)) * boom);
+    const ceiling = Math.max(base, shareOf(living, maxGrowthRate * boom));
+    bearable = Math.min(wanted, ceiling);
   }
+  bearable = Math.min(bearable, maxBirthsPerYear);
+  if (living < openBelow) bearable = Math.max(bearable, openBelow - living);
 
-  if (input.living < openBelow) bearable = Math.max(bearable, openBelow - input.living);
-
-  return Math.max(Math.min(room, bearable, input.queueLength), 0);
+  return Math.max(Math.min(room, bearable, queueLength), 0);
 }
 
 /**
@@ -71,6 +102,7 @@ export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEnt
       living: livingCharacters(state).length,
       cap: populationCap(ruleset, state.world.era),
       queueLength: state.queue.length,
+      newAge: isNewAge(state.world, ruleset),
     },
     ruleset,
   );
@@ -133,6 +165,7 @@ export const births: YearStepHandler = {
         born: admitted.length,
         waiting: state.queue.length - admitted.length,
         populationCap: populationCap(ruleset, state.world.era),
+        newAge: isNewAge(state.world, ruleset),
       },
     );
   },

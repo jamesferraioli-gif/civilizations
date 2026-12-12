@@ -82,6 +82,11 @@ export const RULESET_DEFAULTS = {
     minBirths: 1,
     foundingBand: 20, // placeholder
     openBelow: 20,
+    queueShare: 0.1,
+    maxGrowthRate: 0.25,
+    newAgeMultiplier: 3,
+    newAgeYears: 1,
+    maxBirthsPerYear: 100_000,
     populationCapByEra: { "1": 1000 }, // placeholder
   },
 

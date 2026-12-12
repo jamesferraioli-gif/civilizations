@@ -97,12 +97,39 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 | `minBirths`          | 1             | characters | Design      | Births in a year when too few are living for the rate to give even one (fewer than 20).       |
 | `foundingBand`       | 20            | characters | Placeholder | Born at once into a world with nobody living. 0 switches it off, leaving `minBirths`.         |
 | `openBelow`          | 20            | characters | Design      | While fewer than this are living, nobody waits (see below). 0 switches it off.                |
+| `queueShare`         | 0.1           | share      | Design      | Share of the queue born each year on top of the yearly rate. 0 switches it off.               |
+| `maxGrowthRate`      | 0.25          | share      | Design      | Most births in a year as a share of the living. The yearly rate is always allowed in full.    |
+| `newAgeMultiplier`   | 3             | times      | Design      | Births, and the growth ceiling, in the first years of a new era are multiplied by this.       |
+| `newAgeYears`        | 1             | years      | Design      | How long a new age's baby boom lasts. 0 switches it off.                                      |
+| `maxBirthsPerYear`   | 100000        | characters | Placeholder | Most births in any one year, however large the world. Set from load tests.                    |
 | `populationCapByEra` | `{"1": 1000}` | characters | Placeholder | Most that may be alive at once, by era number. An era with no entry uses the nearest earlier. |
 
-Births in a year are the smallest of: the room left under the cap, the length of the queue,
-and what the living can bear (`yearlyRate` times the living, rounded up; `minBirths` when
-that is under one; `foundingBand` when nobody is living). The cap is read from this table
-only, so it never falls when people die.
+Births in a year are worked out in this order:
+
+1. **The yearly rate:** `yearlyRate` times the living, rounded up; `minBirths` when that is
+   under one; `foundingBand` when nobody is living.
+2. **Plus the queue boost:** `queueShare` of the queue, rounded up, so a long line clears
+   faster than a short one.
+3. **Times the new-age boom:** `newAgeMultiplier` in the first `newAgeYears` years of a new
+   era (never era 1). The first year of an era is the year after the first result that
+   recorded it.
+4. **No more than the growth ceiling:** `maxGrowthRate` of the living, rounded up (also
+   multiplied in a new age), and never less than step 1. The world grows by at most a
+   quarter a day, so newcomers never swamp it.
+5. **No more than `maxBirthsPerYear`**, however large the world and its queue.
+6. **At least enough to reach `openBelow`** while fewer than that are living.
+7. **Never more than the room under the cap, or the length of the queue.** The cap is read
+   from `populationCapByEra` only, so it never falls when people die. A full world only
+   replaces its dead.
+
+Some numbers with the defaults and room under the cap:
+
+| Living    | Waiting   | Births  | Why                                             |
+| --------- | --------- | ------- | ----------------------------------------------- |
+| 200       | 500       | 50      | 10 from the rate, 50 from the queue: ceiling 50 |
+| 100       | 5,000     | 25      | 505 wanted, held to a quarter of the living     |
+| 200       | 500       | 150     | The same, in the first year of a new age        |
+| 1,000,000 | 3,000,000 | 100,000 | 350,000 wanted, ceiling 250,000, most a year    |
 
 **No waiting in a small world (`openBelow`).** While fewer than `openBelow` (20) are
 living, nobody waits. Each year's births take enough of the queue to bring the living up to
