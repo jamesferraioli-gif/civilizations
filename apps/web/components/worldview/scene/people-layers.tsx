@@ -1,21 +1,26 @@
 "use client";
 
 import { type ThreeEvent, useFrame } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
   Color,
+  Euler,
   type Group,
   type InstancedMesh,
+  Matrix4,
   type Mesh,
-  Object3D,
+  MeshStandardMaterial,
+  type Object3D,
+  Quaternion,
   Sphere,
   Vector3,
 } from "three";
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { type Placed, ringSpot, seeded } from "../layout";
+import { type Joint, TOOLS, TOOL_GRIP, type ToolId, limbs } from "../limbs";
 import { figureStyle, settlementSize } from "../mapping";
 import { type Activity, type Grounds, activityOf, pose } from "../motion";
 import type { TierSettings } from "../quality";
@@ -111,7 +116,6 @@ const TONES = [1, 0.92, 0.97, 0.88, 0.95, 0.9].map((value) => new Color(value, v
 const HIGHLIGHT = new Color("#ffe27a");
 const SELECTED = new Color("#7fe0ff");
 const DIMMED = new Color("#4b4b4b");
-const scratch = new Object3D();
 
 interface Walker {
   figure: Figure;
@@ -120,28 +124,69 @@ interface Walker {
   activity: Activity;
 }
 
-/** Where a walker is right now, as an instance matrix. */
-function place(walker: Walker, grounds: Grounds, time: number, still: boolean, size: number) {
-  const p = pose(
-    walker.activity,
-    walker.figure.seed,
-    walker.home,
-    walker.homeTurn,
-    grounds,
-    time,
-    still,
-  );
-  scratch.position.set(p.x, p.y * LIFE_SCALE, p.z);
-  // Turn to face the way they go, then lean and rock in their own frame.
-  scratch.rotation.set(p.lean, p.turn, p.rock, "YXZ");
-  scratch.scale.set(size, size * p.squash, size);
-  scratch.updateMatrix();
-  return p;
+const PARTS = ["body", "arm_l", "arm_r", "leg_l", "leg_r"] as const;
+type Part = (typeof PARTS)[number];
+/** Hip height in figure units: sitting drops the body by about this. */
+const SEAT_DROP = 0.38;
+/** Where the hand is, down the arm from the shoulder. */
+const HAND = -0.38;
+/** Tools that stay level in the hand however the arm swings: a basket hangs, a staff stands. */
+const LEVEL: ReadonlySet<ToolId> = new Set<ToolId>(["basket", "scroll", "bowl", "staff"]);
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+
+interface PartSet {
+  geometry: Record<Part, BufferGeometry>;
+  pivot: Record<Part, Vector3>;
 }
 
-function FigureGroup({
+function firstMesh(node: Object3D | undefined): Mesh | null {
+  let found: Mesh | null = null;
+  node?.traverse((child) => {
+    if (!found && (child as Mesh).isMesh) found = child as Mesh;
+  });
+  return found;
+}
+
+/** The five parts of one figure model, and the joints they turn about. */
+function partsOf(model: Object3D): PartSet | null {
+  const geometry = {} as Record<Part, BufferGeometry>;
+  const pivot = {} as Record<Part, Vector3>;
+  for (const part of PARTS) {
+    const node = model.getObjectByName(part);
+    const mesh = firstMesh(node);
+    if (!node || !mesh) return null;
+    geometry[part] = mesh.geometry;
+    pivot[part] = node.position.clone();
+  }
+  return { geometry, pivot };
+}
+
+/** Scratch space for the frame loop: nothing is made per figure per frame. */
+const root = new Matrix4();
+const leftArm = new Matrix4();
+const rightArm = new Matrix4();
+const limbMatrix = new Matrix4();
+const toolMatrix = new Matrix4();
+const turn = new Matrix4();
+const shift = new Matrix4();
+const rotation = new Quaternion();
+const euler = new Euler();
+const at = new Vector3();
+const scale = new Vector3();
+
+function jointMatrix(target: Matrix4, base: Matrix4, pivot: Vector3, joint: Joint) {
+  shift.makeTranslation(pivot.x, pivot.y, pivot.z);
+  turn.makeRotationFromEuler(euler.set(joint.swing, 0, joint.spread, "XYZ"));
+  return target.multiplyMatrices(base, shift).multiply(turn);
+}
+
+/**
+ * Everyone in one region, close up: each figure in five jointed parts, and the
+ * tools of their job in their hands or on their backs. Drawn as one instanced
+ * mesh per part per look, and one per tool, however many people there are.
+ */
+function FigureCrowd({
   style,
-  variant,
   walkers,
   grounds,
   highlighted,
@@ -149,89 +194,197 @@ function FigureGroup({
   still,
 }: {
   style: string;
-  variant: number;
   walkers: Walker[];
   grounds: Grounds;
   highlighted: ReadonlySet<number> | null;
   selectedId: number | null;
   still: boolean;
 }) {
-  const model = useModel(`figure_${style}_${variant + 1}`);
-  const source = useMemo(() => {
-    let found: Mesh | null = null;
-    model.traverse((child) => {
-      if ((child as Mesh).isMesh) found = child as Mesh;
-    });
-    return found as Mesh | null;
-  }, [model]);
-  const mesh = useRef<InstancedMesh>(null);
+  // Six looks: a fixed number of hooks, always in the same order.
+  const look1 = useModel(`figure_${style}_1`);
+  const look2 = useModel(`figure_${style}_2`);
+  const look3 = useModel(`figure_${style}_3`);
+  const look4 = useModel(`figure_${style}_4`);
+  const look5 = useModel(`figure_${style}_5`);
+  const look6 = useModel(`figure_${style}_6`);
+  const toolModel = useModel("tools");
+  const sets = useMemo(
+    () => [look1, look2, look3, look4, look5, look6].map(partsOf),
+    [look1, look2, look3, look4, look5, look6],
+  );
+  const toolGeometry = useMemo(
+    () => TOOLS.map((tool) => firstMesh(toolModel.getObjectByName(tool))?.geometry ?? null),
+    [toolModel],
+  );
+  const material = useMemo(
+    () => new MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+    [],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+
+  // Which look each walker has, and its place among those with that look.
+  const groups = useMemo(
+    () =>
+      Array.from({ length: FIGURE_VARIANTS }, (_, variant) =>
+        walkers.filter(({ figure }) => figure.seed % FIGURE_VARIANTS === variant),
+      ),
+    [walkers],
+  );
+  const parts = useRef<(InstancedMesh | null)[][]>([]);
+  const tools = useRef<(InstancedMesh | null)[]>([]);
   const sizes = useMemo(
     () =>
-      walkers.map(
-        ({ figure }) =>
+      new Map(
+        walkers.map(({ figure }) => [
+          figure.id,
           LIFE_SCALE * (highlighted?.has(figure.id) || figure.id === selectedId ? 1.6 : 1),
+        ]),
       ),
     [walkers, highlighted, selectedId],
+  );
+  const toneOf = useCallback(
+    (figure: Figure) =>
+      figure.id === selectedId
+        ? SELECTED
+        : highlighted
+          ? highlighted.has(figure.id)
+            ? HIGHLIGHT
+            : DIMMED
+          : TONES[(figure.seed >> 3) % TONES.length]!,
+    [highlighted, selectedId],
   );
 
   // Colours change only when the filter or the selection does.
   useLayoutEffect(() => {
-    const target = mesh.current;
-    if (!target) return;
-    walkers.forEach(({ figure }, index) => {
-      const tone =
-        figure.id === selectedId
-          ? SELECTED
-          : highlighted
-            ? highlighted.has(figure.id)
-              ? HIGHLIGHT
-              : DIMMED
-            : TONES[(figure.seed >> 3) % TONES.length]!;
-      target.setColorAt(index, tone);
+    groups.forEach((group, variant) => {
+      for (const target of parts.current[variant] ?? []) {
+        if (!target) continue;
+        group.forEach(({ figure }, index) => target.setColorAt(index, toneOf(figure)));
+        if (target.instanceColor) target.instanceColor.needsUpdate = true;
+        // People wander, so a click tests against the whole tile.
+        target.boundingSphere = new Sphere(new Vector3(0, 0, 0), WANDER_REACH);
+      }
     });
-    target.count = walkers.length;
-    if (target.instanceColor) target.instanceColor.needsUpdate = true;
-    // People wander, so a click tests against the whole tile rather than a
-    // sphere that would have to be worked out again every frame.
-    target.boundingSphere = new Sphere(new Vector3(0, 0, 0), WANDER_REACH);
-  }, [walkers, highlighted, selectedId]);
+  }, [groups, toneOf, sets]);
 
-  // Positions every frame: a few thousand small sums, no new objects.
   const settled = useRef(false);
   useLayoutEffect(() => {
     settled.current = false;
   }, [walkers, sizes, still, grounds]);
+
+  // Every frame: a pose and five joints per person, and their tools. Plain sums
+  // into scratch matrices; nothing new is made.
   useFrame((state) => {
-    const target = mesh.current;
-    if (!target || (still && settled.current)) return;
+    if (still && settled.current) return;
     const time = state.clock.elapsedTime;
-    walkers.forEach((walker, index) => {
-      place(walker, grounds, time, still, sizes[index]!);
-      target.setMatrixAt(index, scratch.matrix);
+    const used = TOOLS.map(() => 0);
+    groups.forEach((group, variant) => {
+      const set = sets[variant];
+      const meshes = parts.current[variant];
+      if (!set || !meshes) return;
+      group.forEach((walker, index) => {
+        const size = sizes.get(walker.figure.id) ?? LIFE_SCALE;
+        const p = pose(
+          walker.activity,
+          walker.figure.seed,
+          walker.home,
+          walker.homeTurn,
+          grounds,
+          time,
+          still,
+        );
+        const l = limbs(walker.activity, p, walker.figure.seed);
+        at.set(p.x, (l.seated ? -SEAT_DROP : p.y) * size, p.z);
+        rotation.setFromEuler(euler.set(p.lean, p.turn, p.rock, "YXZ"));
+        scale.set(size, size * p.squash, size);
+        root.compose(at, rotation, scale);
+
+        meshes[0]?.setMatrixAt(index, root);
+        meshes[1]?.setMatrixAt(index, jointMatrix(leftArm, root, set.pivot.arm_l, l.armL));
+        meshes[2]?.setMatrixAt(index, jointMatrix(rightArm, root, set.pivot.arm_r, l.armR));
+        meshes[3]?.setMatrixAt(index, jointMatrix(limbMatrix, root, set.pivot.leg_l, l.legL));
+        meshes[4]?.setMatrixAt(index, jointMatrix(limbMatrix, root, set.pivot.leg_r, l.legR));
+
+        for (const tool of l.tools) {
+          const slot = TOOLS.indexOf(tool);
+          const target = tools.current[slot];
+          if (!target) continue;
+          const grip = TOOL_GRIP[tool];
+          if (grip === "body") {
+            toolMatrix.copy(root);
+          } else {
+            const joint = grip === "right" ? l.armR : l.armL;
+            shift.makeTranslation(0, HAND, 0);
+            toolMatrix.multiplyMatrices(grip === "right" ? rightArm : leftArm, shift);
+            // A level tool undoes the arm's turn, so it hangs or stands upright.
+            turn.makeRotationFromEuler(
+              LEVEL.has(tool)
+                ? euler.set(-joint.swing, 0, -joint.spread, "ZYX")
+                : euler.set(l.toolTilt, 0, 0, "XYZ"),
+            );
+            toolMatrix.multiply(turn);
+          }
+          const n = used[slot]!;
+          target.setMatrixAt(n, toolMatrix);
+          if (highlighted) target.setColorAt(n, toneOf(walker.figure));
+          used[slot] = n + 1;
+        }
+      });
+      for (const target of meshes) if (target) target.instanceMatrix.needsUpdate = true;
     });
-    target.instanceMatrix.needsUpdate = true;
+    tools.current.forEach((target, slot) => {
+      if (!target) return;
+      const count = used[slot]!;
+      for (let n = count; n < target.count; n += 1) target.setMatrixAt(n, HIDDEN);
+      target.count = count;
+      target.instanceMatrix.needsUpdate = true;
+      if (target.instanceColor) target.instanceColor.needsUpdate = true;
+    });
     settled.current = true;
   });
 
-  if (!source || walkers.length === 0) return null;
+  if (walkers.length === 0) return null;
   return (
-    <instancedMesh
-      ref={mesh}
-      // A new mesh when the number changes: an instanced mesh cannot grow.
-      key={walkers.length}
-      args={[source.geometry, undefined, walkers.length]}
-      frustumCulled={false}
-      castShadow
-      onClick={(event: ThreeEvent<MouseEvent>) => {
-        if (event.delta >= 6 || event.instanceId === undefined) return;
-        const walker = walkers[event.instanceId];
-        if (!walker) return;
-        event.stopPropagation();
-        useView.getState().select({ kind: "lineage", id: walker.figure.id });
-      }}
-    >
-      <meshStandardMaterial vertexColors roughness={1} />
-    </instancedMesh>
+    <>
+      {groups.map((group, variant) => {
+        const set = sets[variant];
+        if (!set || group.length === 0) return null;
+        return PARTS.map((part, partIndex) => (
+          <instancedMesh
+            key={`${variant}-${part}-${group.length}`}
+            ref={(target) => {
+              (parts.current[variant] ??= [])[partIndex] = target;
+            }}
+            args={[set.geometry[part], material, group.length]}
+            frustumCulled={false}
+            castShadow
+            onClick={(event: ThreeEvent<MouseEvent>) => {
+              if (event.delta >= 6 || event.instanceId === undefined) return;
+              const walker = group[event.instanceId];
+              if (!walker) return;
+              event.stopPropagation();
+              useView.getState().select({ kind: "lineage", id: walker.figure.id });
+            }}
+          />
+        ));
+      })}
+      {TOOLS.map((tool, slot) => {
+        const geometry = toolGeometry[slot];
+        if (!geometry) return null;
+        return (
+          <instancedMesh
+            key={`${tool}-${walkers.length}`}
+            ref={(target) => {
+              tools.current[slot] = target;
+            }}
+            args={[geometry, material, walkers.length]}
+            frustumCulled={false}
+            castShadow
+            raycast={() => undefined}
+          />
+        );
+      })}
+    </>
   );
 }
 
@@ -314,30 +467,19 @@ export function FigureLayer({
       }),
     [figures, settings.figures, outer, showActions],
   );
-  const groups = useMemo(
-    () =>
-      Array.from({ length: FIGURE_VARIANTS }, (_, variant) =>
-        walkers.filter(({ figure }) => figure.seed % FIGURE_VARIANTS === variant),
-      ),
-    [walkers],
-  );
   const highlighted = useMemo(() => (filter ? new Set(filter.lineageIds) : null), [filter]);
   const selectedId = selection?.kind === "lineage" ? selection.id : null;
   const style = figureStyle(scene.world.era, scene.mapping);
   return (
     <group position={[placed.x, GROUND, placed.z]}>
-      {groups.map((group, variant) => (
-        <FigureGroup
-          key={`${style}-${variant}`}
-          style={style}
-          variant={variant}
-          walkers={group}
-          grounds={grounds}
-          highlighted={highlighted}
-          selectedId={selectedId}
-          still={still}
-        />
-      ))}
+      <FigureCrowd
+        style={style}
+        walkers={walkers}
+        grounds={grounds}
+        highlighted={highlighted}
+        selectedId={selectedId}
+        still={still}
+      />
       {highlighted && (
         <Beacons
           walkers={walkers.filter(({ figure }) => highlighted.has(figure.id))}

@@ -87,9 +87,8 @@ describe("what people do", () => {
   });
 
   it("sits resters round the fire and faces learners to the teacher", () => {
+    // Sitting itself is the legs' job: see limbs.test.ts.
     const rest = day("rest").find((p) => p.doing === "rest")!;
-    expect(rest.y).toBeLessThan(0);
-    expect(rest.squash).toBeLessThan(1);
     expect(Math.hypot(rest.x, rest.z)).toBeLessThan(10);
     const learn = day("learn").find((p) => p.doing === "learn")!;
     const [cx, cz] = learningSpot(grounds);

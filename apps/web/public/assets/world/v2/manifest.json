@@ -1,8 +1,8 @@
 {
   "version": "v2",
   "unit": "metre",
-  "total_bytes": 13812543,
-  "transferred_bytes": 6842917,
+  "total_bytes": 13969999,
+  "transferred_bytes": 6851655,
   "credits": "Models assembled from the KayKit Medieval Hexagon, City Builder Bits, Space Base Bits and Forest Nature packs by Kay Lousberg (kaylousberg.com), CC0. Campfires, factories, rockets, the dish, the monument and the people are made in code.",
   "sources": [
     "city/base",
@@ -803,12 +803,16 @@
       "category": "figure",
       "file": "figure_stone_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4709,
+      "largest_node_triangles": 182,
+      "bytes": 26632,
+      "gzip_bytes": 4731,
       "style": "stone"
     },
     {
@@ -816,12 +820,16 @@
       "category": "figure",
       "file": "figure_stone_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4734,
+      "largest_node_triangles": 182,
+      "bytes": 26636,
+      "gzip_bytes": 4764,
       "style": "stone"
     },
     {
@@ -829,12 +837,16 @@
       "category": "figure",
       "file": "figure_stone_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23708,
-      "gzip_bytes": 4726,
+      "largest_node_triangles": 182,
+      "bytes": 26660,
+      "gzip_bytes": 4764,
       "style": "stone"
     },
     {
@@ -842,12 +854,16 @@
       "category": "figure",
       "file": "figure_stone_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4722,
+      "largest_node_triangles": 182,
+      "bytes": 26632,
+      "gzip_bytes": 4754,
       "style": "stone"
     },
     {
@@ -855,12 +871,16 @@
       "category": "figure",
       "file": "figure_stone_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23708,
-      "gzip_bytes": 4724,
+      "largest_node_triangles": 182,
+      "bytes": 26660,
+      "gzip_bytes": 4765,
       "style": "stone"
     },
     {
@@ -868,12 +888,16 @@
       "category": "figure",
       "file": "figure_stone_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4705,
+      "largest_node_triangles": 182,
+      "bytes": 26660,
+      "gzip_bytes": 4732,
       "style": "stone"
     },
     {
@@ -881,12 +905,16 @@
       "category": "figure",
       "file": "figure_ancient_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23716,
-      "gzip_bytes": 4682,
+      "largest_node_triangles": 182,
+      "bytes": 26632,
+      "gzip_bytes": 4707,
       "style": "ancient"
     },
     {
@@ -894,12 +922,16 @@
       "category": "figure",
       "file": "figure_ancient_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4696,
+      "largest_node_triangles": 182,
+      "bytes": 26636,
+      "gzip_bytes": 4727,
       "style": "ancient"
     },
     {
@@ -907,12 +939,16 @@
       "category": "figure",
       "file": "figure_ancient_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4692,
+      "largest_node_triangles": 182,
+      "bytes": 26660,
+      "gzip_bytes": 4726,
       "style": "ancient"
     },
     {
@@ -920,12 +956,16 @@
       "category": "figure",
       "file": "figure_ancient_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23716,
-      "gzip_bytes": 4684,
+      "largest_node_triangles": 182,
+      "bytes": 26636,
+      "gzip_bytes": 4719,
       "style": "ancient"
     },
     {
@@ -933,12 +973,16 @@
       "category": "figure",
       "file": "figure_ancient_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4689,
+      "largest_node_triangles": 182,
+      "bytes": 26664,
+      "gzip_bytes": 4726,
       "style": "ancient"
     },
     {
@@ -946,12 +990,16 @@
       "category": "figure",
       "file": "figure_ancient_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 222,
-      "largest_node_triangles": 222,
-      "bytes": 23712,
-      "gzip_bytes": 4691,
+      "largest_node_triangles": 182,
+      "bytes": 26664,
+      "gzip_bytes": 4733,
       "style": "ancient"
     },
     {
@@ -959,12 +1007,16 @@
       "category": "figure",
       "file": "figure_medieval_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22188,
-      "gzip_bytes": 4402,
+      "largest_node_triangles": 167,
+      "bytes": 25104,
+      "gzip_bytes": 4414,
       "style": "medieval"
     },
     {
@@ -972,12 +1024,16 @@
       "category": "figure",
       "file": "figure_medieval_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22184,
-      "gzip_bytes": 4413,
+      "largest_node_triangles": 167,
+      "bytes": 25108,
+      "gzip_bytes": 4427,
       "style": "medieval"
     },
     {
@@ -985,12 +1041,16 @@
       "category": "figure",
       "file": "figure_medieval_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22184,
-      "gzip_bytes": 4417,
+      "largest_node_triangles": 167,
+      "bytes": 25136,
+      "gzip_bytes": 4442,
       "style": "medieval"
     },
     {
@@ -998,12 +1058,16 @@
       "category": "figure",
       "file": "figure_medieval_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22188,
-      "gzip_bytes": 4414,
+      "largest_node_triangles": 167,
+      "bytes": 25108,
+      "gzip_bytes": 4424,
       "style": "medieval"
     },
     {
@@ -1011,12 +1075,16 @@
       "category": "figure",
       "file": "figure_medieval_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22184,
-      "gzip_bytes": 4413,
+      "largest_node_triangles": 167,
+      "bytes": 25136,
+      "gzip_bytes": 4437,
       "style": "medieval"
     },
     {
@@ -1024,12 +1092,16 @@
       "category": "figure",
       "file": "figure_medieval_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 207,
-      "largest_node_triangles": 207,
-      "bytes": 22184,
-      "gzip_bytes": 4416,
+      "largest_node_triangles": 167,
+      "bytes": 25136,
+      "gzip_bytes": 4438,
       "style": "medieval"
     },
     {
@@ -1037,12 +1109,16 @@
       "category": "figure",
       "file": "figure_industrial_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4145,
+      "largest_node_triangles": 156,
+      "bytes": 23984,
+      "gzip_bytes": 4162,
       "style": "industrial"
     },
     {
@@ -1050,12 +1126,16 @@
       "category": "figure",
       "file": "figure_industrial_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4162,
+      "largest_node_triangles": 156,
+      "bytes": 23988,
+      "gzip_bytes": 4178,
       "style": "industrial"
     },
     {
@@ -1063,12 +1143,16 @@
       "category": "figure",
       "file": "figure_industrial_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4158,
+      "largest_node_triangles": 156,
+      "bytes": 24012,
+      "gzip_bytes": 4188,
       "style": "industrial"
     },
     {
@@ -1076,12 +1160,16 @@
       "category": "figure",
       "file": "figure_industrial_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4159,
+      "largest_node_triangles": 156,
+      "bytes": 23988,
+      "gzip_bytes": 4182,
       "style": "industrial"
     },
     {
@@ -1089,12 +1177,16 @@
       "category": "figure",
       "file": "figure_industrial_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4155,
+      "largest_node_triangles": 156,
+      "bytes": 24012,
+      "gzip_bytes": 4181,
       "style": "industrial"
     },
     {
@@ -1102,12 +1194,16 @@
       "category": "figure",
       "file": "figure_industrial_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 196,
-      "largest_node_triangles": 196,
-      "bytes": 21064,
-      "gzip_bytes": 4160,
+      "largest_node_triangles": 156,
+      "bytes": 24012,
+      "gzip_bytes": 4182,
       "style": "industrial"
     },
     {
@@ -1115,12 +1211,16 @@
       "category": "figure",
       "file": "figure_modern_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4289,
+      "largest_node_triangles": 161,
+      "bytes": 24492,
+      "gzip_bytes": 4307,
       "style": "modern"
     },
     {
@@ -1128,12 +1228,16 @@
       "category": "figure",
       "file": "figure_modern_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4304,
+      "largest_node_triangles": 161,
+      "bytes": 24496,
+      "gzip_bytes": 4327,
       "style": "modern"
     },
     {
@@ -1141,12 +1245,16 @@
       "category": "figure",
       "file": "figure_modern_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4303,
+      "largest_node_triangles": 161,
+      "bytes": 24520,
+      "gzip_bytes": 4328,
       "style": "modern"
     },
     {
@@ -1154,12 +1262,16 @@
       "category": "figure",
       "file": "figure_modern_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4279,
+      "largest_node_triangles": 161,
+      "bytes": 24496,
+      "gzip_bytes": 4297,
       "style": "modern"
     },
     {
@@ -1167,12 +1279,16 @@
       "category": "figure",
       "file": "figure_modern_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4304,
+      "largest_node_triangles": 161,
+      "bytes": 24520,
+      "gzip_bytes": 4327,
       "style": "modern"
     },
     {
@@ -1180,12 +1296,16 @@
       "category": "figure",
       "file": "figure_modern_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 201,
-      "largest_node_triangles": 201,
-      "bytes": 21572,
-      "gzip_bytes": 4304,
+      "largest_node_triangles": 161,
+      "bytes": 24520,
+      "gzip_bytes": 4327,
       "style": "modern"
     },
     {
@@ -1193,12 +1313,16 @@
       "category": "figure",
       "file": "figure_space_1.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5468,
+      "largest_node_triangles": 229,
+      "bytes": 31428,
+      "gzip_bytes": 5490,
       "style": "space"
     },
     {
@@ -1206,12 +1330,16 @@
       "category": "figure",
       "file": "figure_space_2.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5487,
+      "largest_node_triangles": 229,
+      "bytes": 31432,
+      "gzip_bytes": 5509,
       "style": "space"
     },
     {
@@ -1219,12 +1347,16 @@
       "category": "figure",
       "file": "figure_space_3.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5482,
+      "largest_node_triangles": 229,
+      "bytes": 31460,
+      "gzip_bytes": 5515,
       "style": "space"
     },
     {
@@ -1232,12 +1364,16 @@
       "category": "figure",
       "file": "figure_space_4.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5481,
+      "largest_node_triangles": 229,
+      "bytes": 31432,
+      "gzip_bytes": 5511,
       "style": "space"
     },
     {
@@ -1245,12 +1381,16 @@
       "category": "figure",
       "file": "figure_space_5.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5481,
+      "largest_node_triangles": 229,
+      "bytes": 31460,
+      "gzip_bytes": 5515,
       "style": "space"
     },
     {
@@ -1258,13 +1398,37 @@
       "category": "figure",
       "file": "figure_space_6.glb",
       "nodes": [
-        "figure"
+        "body",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
       ],
       "triangles": 269,
-      "largest_node_triangles": 269,
-      "bytes": 28508,
-      "gzip_bytes": 5486,
+      "largest_node_triangles": 229,
+      "bytes": 31460,
+      "gzip_bytes": 5521,
       "style": "space"
+    },
+    {
+      "id": "tools",
+      "category": "tool",
+      "file": "tools.glb",
+      "nodes": [
+        "hoe",
+        "hammer",
+        "staff",
+        "basket",
+        "scroll",
+        "bowl",
+        "plank",
+        "pack",
+        "bundle"
+      ],
+      "triangles": 442,
+      "largest_node_triangles": 151,
+      "bytes": 51764,
+      "gzip_bytes": 7797
     },
     {
       "id": "ruins_dead_planet",

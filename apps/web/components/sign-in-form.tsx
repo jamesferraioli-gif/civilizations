@@ -1,7 +1,7 @@
 "use client";
 
 import { AUTH } from "@civ/config";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 type State =
   | { kind: "idle" }
@@ -12,6 +12,44 @@ type State =
 type CodeState = { kind: "idle" } | { kind: "checking" } | { kind: "error"; message: string };
 
 const FAILED = "Something went wrong. Try again in a moment.";
+
+/**
+ * Remembers, for this tab, that a code was sent and to whom. On a phone, going
+ * to the email app and back can reload the page; without this the code box
+ * would be gone and the player would be asked for their email again.
+ */
+const PENDING_KEY = "civ_signin_pending";
+
+function savePending(email: string) {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ email, at: Date.now() }));
+  } catch {
+    // Private browsing can refuse storage; the form still works without it.
+  }
+}
+
+function clearPending() {
+  try {
+    sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    // As above.
+  }
+}
+
+/** The email a code was sent to in this tab, while that code can still work. */
+export function readPending(now = Date.now()): string | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as {
+      email?: unknown;
+      at?: unknown;
+    } | null;
+    if (!saved || typeof saved.email !== "string" || typeof saved.at !== "number") return null;
+    if (now - saved.at > AUTH.magicLinkTtlMinutes * 60_000) return null;
+    return saved.email;
+  } catch {
+    return null;
+  }
+}
 const OFFLINE = "Could not reach the server. Check your connection.";
 
 async function messageOf(response: Response): Promise<string> {
@@ -39,6 +77,7 @@ function CodeForm({ email, onStartOver }: { email: string; onStartOver: () => vo
       });
       if (response.ok) {
         const { next } = (await response.json()) as { next: string };
+        clearPending();
         window.location.assign(next);
         return;
       }
@@ -87,7 +126,8 @@ function CodeForm({ email, onStartOver }: { email: string; onStartOver: () => vo
         )}
       </form>
       <p className="text-sm text-stone-500">
-        On a computer you can tap the link in the email instead.{" "}
+        On a phone, type the code here rather than tapping the email&rsquo;s button: the button can
+        open a different browser, which will not keep you signed in.{" "}
         <button type="button" onClick={onStartOver} className="underline underline-offset-4">
           Use a different email
         </button>
@@ -100,6 +140,13 @@ export function SignInForm() {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
 
+  // Back from the email app: carry on where the player left off.
+  useEffect(() => {
+    const pending = readPending();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring from storage once, after load
+    if (pending) setState({ kind: "sent", email: pending });
+  }, []);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setState({ kind: "sending" });
@@ -110,6 +157,7 @@ export function SignInForm() {
         body: JSON.stringify({ email }),
       });
       if (response.ok) {
+        savePending(email);
         setState({ kind: "sent", email });
         return;
       }
@@ -120,7 +168,15 @@ export function SignInForm() {
   }
 
   if (state.kind === "sent") {
-    return <CodeForm email={state.email} onStartOver={() => setState({ kind: "idle" })} />;
+    return (
+      <CodeForm
+        email={state.email}
+        onStartOver={() => {
+          clearPending();
+          setState({ kind: "idle" });
+        }}
+      />
+    );
   }
 
   return (

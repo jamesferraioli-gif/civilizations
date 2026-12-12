@@ -49,7 +49,10 @@ async function writeModel(id, category, parts, extra = {}) {
   const scene = doc.createScene(id);
   let triangles = 0;
   let largest = 0;
-  for (const [name, shape] of Object.entries(parts)) {
+  for (const [name, value] of Object.entries(parts)) {
+    // A part is a shape, or a shape and where its node sits: a joint, such as a
+    // figure's shoulder, so the scene can turn the part about it.
+    const { shape, at } = value instanceof Shape ? { shape: value, at: null } : value;
     if (shape.triangles === 0) throw new Error(`${id}: part ${name} is empty`);
     triangles += shape.triangles;
     largest = Math.max(largest, shape.triangles);
@@ -99,11 +102,13 @@ async function writeModel(id, category, parts, extra = {}) {
           )
           .setBuffer(buffer),
       );
-    scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(primitive)));
+    const node = doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(primitive));
+    if (at) node.setTranslation(at);
+    scene.addChild(node);
   }
-  // Smaller numbers, then compressed. three.js decodes both itself. People are
-  // left plain: the scene draws them straight from their geometry.
-  if (category !== "figure") {
+  // Smaller numbers, then compressed. three.js decodes both itself. People and
+  // their tools are left plain: the scene draws them straight from their geometry.
+  if (category !== "figure" && category !== "tool") {
     await doc.transform(
       reorder({ encoder: MeshoptEncoder }),
       quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeColor: 12 }),
@@ -1032,6 +1037,14 @@ export const FIGURE_STYLES = {
   },
 };
 
+/** Where a figure's hips are, and how long its legs: the scene seats people on these. */
+export const HIP = { x: 0.13, y: 0.42, z: 0.02 };
+
+/**
+ * A person, in five parts: the body, and two arms and two legs jointed at the
+ * shoulder and the hip. Each limb's node sits at its joint, so the scene can
+ * swing it to walk, dig, hammer or sit.
+ */
 function person(style, variant) {
   const look = FIGURE_STYLES[style];
   const s = new Shape();
@@ -1039,13 +1052,16 @@ function person(style, variant) {
   const top = rgb(look.tops[variant]);
   const legs = rgb(look.legs);
   const build = [1, 0.94, 1.06, 0.97, 1.03, 0.9][variant];
-  // Legs and feet.
-  s.box(-0.13, 0, 0.02, 0.2, 0.42, 0.24, legs).box(0.13, 0, 0.02, 0.2, 0.42, 0.24, legs);
+  const leg = () => new Shape().box(0, -HIP.y, 0, 0.2, HIP.y, 0.24, legs);
+  const arm = () => new Shape().box(0, -0.38, 0, 0.13, 0.4, 0.14, top);
+  const limbs = {
+    arm_l: { shape: arm(), at: [-0.33 * build, 0.86, 0] },
+    arm_r: { shape: arm(), at: [0.33 * build, 0.86, 0] },
+    leg_l: { shape: leg(), at: [-HIP.x, HIP.y, HIP.z] },
+    leg_r: { shape: leg(), at: [HIP.x, HIP.y, HIP.z] },
+  };
   // Body: a rounded drum.
   s.drum(0, 0.38, 0, 0.3 * build, 0.5, top, 7, 0.24 * build);
-  // Arms.
-  s.add(new Shape().box(0, -0.38, 0, 0.13, 0.4, 0.14, top), { x: -0.33 * build, y: 0.86, turn: 0 });
-  s.add(new Shape().box(0, -0.38, 0, 0.13, 0.4, 0.14, top), { x: 0.33 * build, y: 0.86, turn: 0 });
   // Head: big and round.
   s.ball(0, 0.86, 0, 0.3, skin, 7);
   // Eyes.
@@ -1082,7 +1098,62 @@ function person(style, variant) {
     s.dome(0, 1.22, -0.02, 0.29, hair, 6, 2);
   }
   if (look.belt) s.drum(0, 0.52, 0, 0.29 * build, 0.07, rgb(look.belt), 7);
-  return s;
+  return { body: s, ...limbs };
+}
+
+/**
+ * What people carry for their work, one node each. A hand tool is drawn with
+ * the grip at the origin and the arm's line running down -y, as if held in a
+ * hanging hand; the scene puts it in the hand wherever the arm swings. Things
+ * worn on the body (a pack, a bundle, a plank on the shoulder) are drawn where
+ * they sit on a standing figure.
+ */
+function tools() {
+  const wood = rgb(0x8b5e34);
+  const darkWood = rgb(0x6e4a30);
+  const stone = rgb(0x8a8a8a);
+  const cloth = rgb(0xc9a66b);
+  const grain = rgb(0xe0b84a);
+  const parchment = rgb(0xece4d2);
+  return {
+    // Digging hoe: a long handle with a stone blade.
+    hoe: new Shape()
+      .box(0, -0.75, 0, 0.05, 0.95, 0.05, wood)
+      .box(0, -0.8, 0.08, 0.2, 0.07, 0.2, stone),
+    // Hammer: a short handle and a heavy head.
+    hammer: new Shape()
+      .box(0, -0.32, 0, 0.05, 0.4, 0.05, wood)
+      .box(0, -0.4, 0, 0.11, 0.11, 0.26, stone),
+    // Walking staff, as tall as its owner.
+    staff: new Shape()
+      .box(0, -0.85, 0, 0.06, 1.45, 0.06, darkWood)
+      .box(0, 0.6, 0, 0.09, 0.08, 0.09, darkWood),
+    // A basket of the harvest, carried home in the left hand.
+    basket: new Shape()
+      .drum(0, -0.34, 0, 0.17, 0.24, wood, 7, 0.21)
+      .ball(-0.05, -0.12, 0.03, 0.08, grain, 5)
+      .ball(0.06, -0.12, -0.03, 0.08, grain, 5)
+      .box(0, -0.12, 0, 0.03, 0.14, 0.03, darkWood),
+    // A scroll to learn from, held open.
+    scroll: new Shape()
+      .box(0.12, -0.06, 0.1, 0.34, 0.03, 0.24, parchment)
+      .box(-0.05, -0.06, 0.1, 0.05, 0.06, 0.26, wood)
+      .box(0.29, -0.06, 0.1, 0.05, 0.06, 0.26, wood),
+    // A bowl of food by the fire.
+    bowl: new Shape()
+      .drum(0, -0.08, 0.06, 0.1, 0.08, wood, 7, 0.13)
+      .ball(0, -0.01, 0.06, 0.07, grain, 5),
+    // A plank on the left shoulder, on the way to the building site.
+    plank: new Shape().box(-0.33, 0.96, 0.05, 0.16, 0.08, 1.4, wood),
+    // An explorer's pack, with a bedroll on top.
+    pack: new Shape()
+      .box(0, 0.36, -0.32, 0.4, 0.46, 0.2, darkWood)
+      .drum(0, 0.84, -0.32, 0.1, 0.1, cloth, 6),
+    // Everything a migrant owns, tied up in cloth on their back.
+    bundle: new Shape()
+      .ball(0, 0.78, -0.36, 0.3, cloth, 6)
+      .box(0, 0.98, -0.36, 0.06, 0.12, 0.06, darkWood),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1189,14 +1260,12 @@ async function build() {
 
   for (const style of Object.keys(FIGURE_STYLES)) {
     for (let variant = 0; variant < 6; variant += 1) {
-      await writeModel(
-        `figure_${style}_${variant + 1}`,
-        "figure",
-        { figure: person(style, variant) },
-        { style },
-      );
+      await writeModel(`figure_${style}_${variant + 1}`, "figure", person(style, variant), {
+        style,
+      });
     }
   }
+  await writeModel("tools", "tool", tools());
   await writeModel("ruins_dead_planet", "ruins", await deadPlanetRuins());
 
   for (const [id, pixel] of Object.entries(SPRITES))

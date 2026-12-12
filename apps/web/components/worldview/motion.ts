@@ -30,6 +30,12 @@ export interface Pose {
   squash: number;
   /** What the figure is doing at this moment. */
   doing: "walking" | Activity;
+  /** Where in the day: setting out, at it, coming home, or standing at home. */
+  trip: "out" | "at" | "back" | "home";
+  /** The stride's phase in radians while walking, for swinging the legs; 0 otherwise. */
+  step: number;
+  /** Seconds into the activity, for its own rhythm (digging, hammering); 0 while walking. */
+  beat: number;
 }
 
 /** What a region offers people to walk to. Every distance is in metres from its centre. */
@@ -50,6 +56,9 @@ const DAY = {
   migrate: 70,
   idle: 34,
 } as const;
+/** Strokes a second, in radians: the body and the arms keep the same beat. */
+export const DIG_RATE = 2.4;
+export const HAMMER_RATE = 7;
 /** Share of the day spent walking out, then doing, then walking back. */
 const OUT = 0.18;
 const BACK = 0.82;
@@ -149,6 +158,9 @@ export function pose(
     rock: 0,
     squash: 1,
     doing: activity,
+    trip: "home",
+    step: 0,
+    beat: 0,
   };
   if (still) return standing;
 
@@ -160,7 +172,12 @@ export function pose(
   const stride = 2.6 + (seed % 7) * 0.12;
   const step = time * stride * 2.2 + (seed % 13);
 
-  const walking = (from: [number, number], to: [number, number], t: number): Pose => {
+  const walking = (
+    from: [number, number],
+    to: [number, number],
+    t: number,
+    trip: "out" | "back",
+  ): Pose => {
     const e = ease(t);
     return {
       x: from[0] + (to[0] - from[0]) * e,
@@ -171,35 +188,45 @@ export function pose(
       rock: Math.sin(step) * 0.12,
       squash: 1,
       doing: "walking",
+      trip,
+      step,
+      beat: 0,
     };
   };
 
-  if (day < OUT) return walking(home, [tx, tz], day / OUT);
-  if (day > BACK) return walking([tx, tz], home, (day - BACK) / (1 - BACK));
+  if (day < OUT) return walking(home, [tx, tz], day / OUT, "out");
+  if (day > BACK) return walking([tx, tz], home, (day - BACK) / (1 - BACK), "back");
 
   // At the destination, doing the thing.
   const t = time + (seed % 101);
-  const at = { x: tx, z: tz, y: 0, rock: 0, squash: 1, doing: activity } as const;
+  const at = {
+    x: tx,
+    z: tz,
+    y: 0,
+    rock: 0,
+    squash: 1,
+    doing: activity,
+    trip: "at",
+    step: 0,
+    beat: t,
+  } as const;
   const facing = Math.atan2(tx - home[0], tz - home[1]);
   switch (activity) {
     case "work":
       // Bending to dig and straightening, over and over.
-      return { ...at, turn: facing, lean: 0.35 + Math.sin(t * 2.4) * 0.3, squash: 0.9 };
+      return { ...at, turn: facing, lean: 0.3 + Math.sin(t * DIG_RATE) * 0.22 };
     case "build":
       // Quick hammer strokes.
       return {
         ...at,
         turn: facing + Math.PI,
-        y: Math.max(0, Math.sin(t * 7)) * 0.08,
-        lean: 0.1 + Math.max(0, Math.sin(t * 7)) * 0.25,
+        lean: 0.12 + Math.max(0, Math.sin(t * HAMMER_RATE)) * 0.12,
       };
     case "rest": {
       // Sitting by the fire, facing it, gently swaying.
       return {
         ...at,
         turn: Math.atan2(-tx, -tz),
-        y: -0.42,
-        squash: 0.68,
         rock: Math.sin(t * 0.9) * 0.05,
         lean: 0,
       };
@@ -210,7 +237,7 @@ export function pose(
       return {
         ...at,
         turn: Math.atan2(cx - tx, cz - tz),
-        lean: Math.max(0, Math.sin(t * 1.3)) * 0.18,
+        lean: Math.max(0, Math.sin(t * 1.3)) * 0.08,
       };
     }
     case "explore":
