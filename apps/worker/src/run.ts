@@ -6,6 +6,7 @@ import {
   loadActiveRuleset,
   sweepExpiredAuth,
 } from "@civ/db";
+import { sendTestError, startMonitoring } from "./monitoring";
 import { buildRegistry } from "./registry";
 import { resolveYear } from "./resolve-year";
 import { tick } from "./tick";
@@ -17,6 +18,14 @@ async function main(): Promise<number> {
   const { db, sql, close } = createDb(env.databaseUrl, { max: 2 });
   const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
   const registry = buildRegistry();
+  const monitoring = startMonitoring({
+    sentryDsn: env.sentryDsn,
+    heartbeatUrl: env.tickHeartbeatUrl,
+    release: env.gitCommit,
+    environment: env.appEnv,
+    log,
+  });
+  if (env.sentryTest && env.sentryDsn) sendTestError();
   try {
     return await tick({
       env,
@@ -32,8 +41,10 @@ async function main(): Promise<number> {
       resolveYear: (worldId, year) => resolveYear({ db, registry, log }, worldId, year),
       sweepExpiredAuth: () => sweepExpiredAuth(db, new Date()),
       log,
+      report: monitoring.report,
     });
   } finally {
+    await monitoring.flush();
     await close();
   }
 }

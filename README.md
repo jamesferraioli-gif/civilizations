@@ -7,8 +7,9 @@ single shared civilization. One calendar day is one game year, and the year reso
 This repository is the foundation every other part builds on: the monorepo, CI, hosting
 configuration and the scheduled worker trigger. It contains no game logic yet.
 
-- Staging web app: https://civ-staging-web.onrender.com
+- Staging web app: https://civilizations.quest
 - Staging API health: https://civ-staging-api.onrender.com/health
+- Operations (secrets, monitoring, rollback, rerunning a failed year): `docs/runbook.md`
 
 ## Layout
 
@@ -84,6 +85,10 @@ and reports every problem at once, by variable name, never by value.
 | `API_URL`                                  | web         | Base URL of the API. On Render it is derived from the API service.   |
 | `GIT_COMMIT`                               | all         | Reported by `/health`. On Render, `RENDER_GIT_COMMIT` is used.       |
 | `STAGING_YEAR_INTERVAL_MINUTES`            | worker      | Staging only. Ignored everywhere else, including production.         |
+| `SENTRY_DSN`                               | all         | Optional. Sends errors to Sentry. See `docs/runbook.md`.             |
+| `SENTRY_TEST`                              | worker      | `1` sends one test error per run. Remove after checking.             |
+| `OPS_TOKEN`                                | api, web    | Unlocks the deliberate test errors. Unset, they do not exist.        |
+| `TICK_HEARTBEAT_URL`                       | worker      | Optional. Better Stack heartbeat, pinged after each resolved year.   |
 
 Secrets live in the Render dashboard and in GitHub Actions secrets. None are committed, and
 CI scans the full git history with gitleaks on every pull request.
@@ -145,10 +150,10 @@ switched on.
    **repository secret**. There is no hook for the worker.
    - Staging: `RENDER_STAGING_DEPLOY_HOOKS`
    - Production: `RENDER_PRODUCTION_DEPLOY_HOOKS`
-4. **API URL.** Add the public URL of the API service as a GitHub Actions **repository
-   variable**.
-   - Staging: `STAGING_API_URL`
-   - Production: `PRODUCTION_API_URL`
+4. **API and web URLs.** Add the public URL of the API service, and the public address of
+   the web app, as GitHub Actions **repository variables**.
+   - Staging: `STAGING_API_URL`, `STAGING_WEB_URL`
+   - Production: `PRODUCTION_API_URL`, `PRODUCTION_WEB_URL`
 
 If the deploy hooks secret is missing, the deploy job passes with a warning and skips the
 smoke test. GitHub reads secrets when a job starts, so a run that began before a secret was
@@ -156,7 +161,8 @@ saved must be re-run.
 
 ### Switching on production
 
-Production is defined in `render.yaml` but commented out to keep costs down.
+Production is defined in `render.yaml` but commented out to keep costs down. The full
+checklist is in `docs/runbook.md`, "Switching production on".
 
 1. Remove the leading `# ` from every line of the production block in `render.yaml` and merge.
 2. Create the `civ-production` Upstash database and enter its URL in Render when the Blueprint
@@ -172,7 +178,8 @@ the backup retention you want.
 
 ## Rollback
 
-In the Render dashboard, open the affected service, find the last good deploy in its deploy
+See `docs/runbook.md` for rollback, failed migrations and rerunning a failed year. In short:
+in the Render dashboard, open the affected service, find the last good deploy in its deploy
 history and roll back to it. Roll back the API, web app and worker together so they stay on the
 same commit. A rollback does not undo database migrations. In production, migrations are
 forward-only: fix a bad migration with a new one.

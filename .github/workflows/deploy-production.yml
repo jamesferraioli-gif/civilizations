@@ -22,9 +22,13 @@ jobs:
     name: deploy-production
     if: github.ref == 'refs/heads/main' && inputs.confirm == 'production'
     runs-on: ubuntu-latest
+    # The "production" environment in GitHub: add yourself as a required reviewer
+    # there and every production deploy waits for your approval. See docs/runbook.md.
+    environment: production
     env:
       DEPLOY_HOOKS: ${{ secrets.RENDER_PRODUCTION_DEPLOY_HOOKS }}
       API_URL: ${{ vars.PRODUCTION_API_URL }}
+      WEB_URL: ${{ vars.PRODUCTION_WEB_URL }}
       EXPECTED_COMMIT: ${{ github.sha }}
       REQUIRE_CONFIG: "true"
     steps:

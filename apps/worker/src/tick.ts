@@ -1,5 +1,6 @@
 import { type ServerEnv, isYearDue } from "@civ/config";
 import type { ActiveWorld } from "@civ/db";
+import type { YearReport } from "./monitoring";
 import type { ResolveYearResult } from "./resolve-year";
 
 export interface TickDeps {
@@ -20,6 +21,8 @@ export interface TickDeps {
    */
   sweepExpiredAuth: () => Promise<{ sessions: number; magicLinks: number }>;
   log: (entry: Record<string, unknown>) => void;
+  /** Tells monitoring how each year went. Must not throw. */
+  report?: (report: YearReport) => Promise<void>;
 }
 
 /**
@@ -38,8 +41,10 @@ export async function tick(deps: TickDeps): Promise<number> {
     at: deps.now.toISOString(),
   };
 
+  const report = deps.report ?? (async () => undefined);
   if (!(await deps.checkDatabase())) {
     deps.log({ event: "worker.run", ...base, databaseOk: false, rulesetVersion: null });
+    await report({ status: "failed", world: null, year: null, error: "database unreachable" });
     return 1;
   }
 
@@ -67,7 +72,10 @@ export async function tick(deps: TickDeps): Promise<number> {
   // A year cannot be resolved without a valid ruleset.
   const rulesetVersion = await deps.loadRulesetVersion();
   deps.log({ event: "worker.run", ...base, databaseOk: true, rulesetVersion });
-  if (rulesetVersion === null) return 1;
+  if (rulesetVersion === null) {
+    await report({ status: "failed", world: null, year: null, error: "no valid ruleset" });
+    return 1;
+  }
 
   let failed = false;
   for (const { world, decision } of due) {
@@ -84,7 +92,17 @@ export async function tick(deps: TickDeps): Promise<number> {
         : {}),
       ...(result.status === "not_resolvable" ? { detail: result.reason } : {}),
     });
-    if (result.status === "failed" || result.status === "not_resolvable") failed = true;
+    if (result.status === "failed" || result.status === "not_resolvable") {
+      failed = true;
+      await report({
+        status: "failed",
+        world: world.number,
+        year: world.year,
+        error: result.status === "failed" ? result.error.split("\n")[0]! : result.reason,
+      });
+    } else {
+      await report({ status: "finished", world: world.number, year: world.year });
+    }
   }
 
   try {

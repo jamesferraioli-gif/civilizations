@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx --env-file-if-exists=../../.env src/run.ts",
     "run:once": "tsx --env-file-if-exists=../../.env src/run.ts --force",
+    "rerun": "tsx --env-file-if-exists=../../.env src/rerun.ts",
     "build": "tsup",
     "start": "node dist/run.js",
     "typecheck": "tsc --noEmit",
@@ -15,6 +16,7 @@
     "@civ/config": "workspace:*",
     "@civ/db": "workspace:*",
     "@civ/rules": "workspace:*",
+    "@sentry/node": "^11.27.0",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.2.0",
     "zod": "^4.6.7"

@@ -214,3 +214,41 @@ describe(".env.example", () => {
     }
   });
 });
+
+describe("monitoring settings", () => {
+  it("are all off when unset", () => {
+    const env = loadEnv({});
+    expect(env.sentryDsn).toBeNull();
+    expect(env.sentryTest).toBe(false);
+    expect(env.opsToken).toBeNull();
+    expect(env.tickHeartbeatUrl).toBeNull();
+    expect(loadWebEnv({}).sentryDsn).toBeNull();
+    expect(loadWebEnv({}).opsToken).toBeNull();
+  });
+
+  it("read the error tracking address, test switch, ops token and heartbeat address", () => {
+    const env = loadEnv({
+      SENTRY_DSN: "https://key@o1.ingest.sentry.io/2",
+      SENTRY_TEST: "1",
+      OPS_TOKEN: "x".repeat(32),
+      TICK_HEARTBEAT_URL: "https://uptime.betterstack.com/api/v1/heartbeat/abc/",
+    });
+    expect(env.sentryDsn).toBe("https://key@o1.ingest.sentry.io/2");
+    expect(env.sentryTest).toBe(true);
+    expect(env.opsToken).toBe("x".repeat(32));
+    expect(env.tickHeartbeatUrl).toBe("https://uptime.betterstack.com/api/v1/heartbeat/abc");
+  });
+
+  it("refuse an insecure address, except on this machine, and a short ops token", () => {
+    expect(() => loadEnv({ SENTRY_DSN: "http://key@sentry.example.com/2" })).toThrowError(
+      /SENTRY_DSN/,
+    );
+    expect(loadEnv({ SENTRY_DSN: "http://key@127.0.0.1:9000/2" }).sentryDsn).toBe(
+      "http://key@127.0.0.1:9000/2",
+    );
+    expect(() => loadEnv({ TICK_HEARTBEAT_URL: "http://example.com/x" })).toThrowError(
+      /TICK_HEARTBEAT_URL/,
+    );
+    expect(() => loadEnv({ OPS_TOKEN: "short" })).toThrowError(/OPS_TOKEN/);
+  });
+});
