@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SignInForm } from "./sign-in-form";
+import { SignInForm, readPending } from "./sign-in-form";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -9,6 +9,7 @@ const json = (status: number, body: unknown) =>
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 async function requestCode(fetchMock: ReturnType<typeof vi.fn>) {
@@ -69,5 +70,21 @@ describe("sign-in form", () => {
     await requestCode(vi.fn(async () => json(200, { status: "sent" })));
     fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
     expect(screen.getByLabelText("Email address")).toBeTruthy();
+  });
+
+  it("still asks for the code after the page reloads, as phones do on the way back from email", async () => {
+    await requestCode(vi.fn(async () => json(200, { status: "sent" })));
+    cleanup();
+    render(<SignInForm />);
+    expect(await screen.findByLabelText("Sign-in code")).toBeTruthy();
+    expect(screen.getByText(/ash@example.com/)).toBeTruthy();
+  });
+
+  it("forgets the sent code once it has expired, or once the player starts over", async () => {
+    await requestCode(vi.fn(async () => json(200, { status: "sent" })));
+    expect(readPending()).toBe("ash@example.com");
+    expect(readPending(Date.now() + 16 * 60_000)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+    expect(readPending()).toBeNull();
   });
 });

@@ -19,6 +19,18 @@ the link is signed in there and not in the browser they play in. Typing the code
 the browser in front of them. The code works once, expires with the link, and stops working
 after 5 wrong guesses; a wrong guess counts against every live code for that address.
 
+**Staying signed in on a phone.** Three things keep a phone player in the browser they play
+in:
+
+- Asking for an email sets a short-lived `civ_signin_started` cookie in that browser. The
+  page the link opens checks for it. Without it, the link was opened somewhere else (usually
+  an email app's built-in browser), and the page says to go back and type the code, with a
+  "Sign in here instead" button for anyone who means it. Signing in clears the cookie.
+- The sign-in page remembers, for that tab, that a code was sent. A phone that reloads the
+  page on the way back from the email app still shows the code box.
+- After sign-in, redirects are relative, so the player stays on the address they are using
+  (`www.` or not, or the host's own address) and the cookie set there is the one they keep.
+
 **Google.** `/api/auth/google` sends the browser to Google with a one-time `state` value and
 a PKCE challenge, both remembered in a ten-minute cookie. Google sends the browser back to
 `/api/auth/callback`, which checks the `state`, exchanges the code, and starts a session. A
@@ -29,7 +41,7 @@ an account by its email first, so Google and an emailed link with the same addre
 reach the same `users` row.
 
 **Sessions.** A session is a random token in the `civ_session` cookie: HttpOnly, Secure,
-SameSite=Lax, 30 days. Every sign-in makes a new session. Signing out deletes the session row
+SameSite=Lax, a year, renewed on each day's first visit (and by a daily `POST /api/auth/renew` from the browser), so a player who keeps playing is never asked to sign in again. Every sign-in makes a new session. Signing out deletes the session row
 and the cookie.
 
 **After signing in.** A player with no lineage goes to `/lineage/new`. A player with one goes
@@ -67,14 +79,14 @@ app.post("/api/admin/thing", { preHandler: requireUser }, handler); // private, 
 
 ## Limits
 
-| Limit                            | Value         |
-| -------------------------------- | ------------- |
-| Emailed link lifetime            | 15 minutes    |
-| Uses per link                    | 1             |
-| Link requests per email address  | 5 per hour    |
-| Link requests per IP address     | 5 per hour    |
-| Callback requests per IP address | 30 per minute |
-| Session lifetime                 | 30 days       |
+| Limit                            | Value                      |
+| -------------------------------- | -------------------------- |
+| Emailed link lifetime            | 15 minutes                 |
+| Uses per link                    | 1                          |
+| Link requests per email address  | 5 per hour                 |
+| Link requests per IP address     | 5 per hour                 |
+| Callback requests per IP address | 30 per minute              |
+| Session lifetime                 | 1 year from the last visit |
 
 The values live in `packages/config/src/auth.ts`. The sixth link request in an hour gets `429`.
 Link requests are counted in the database, so the limit holds across restarts and deploys.

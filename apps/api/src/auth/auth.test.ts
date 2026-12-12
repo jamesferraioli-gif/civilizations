@@ -234,7 +234,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         secure: true,
         sameSite: "Lax",
         path: "/",
-        maxAge: 30 * 24 * 60 * 60,
+        maxAge: 365 * 24 * 60 * 60,
       });
 
       const me = await app.inject({
@@ -251,7 +251,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
 
       const second = await openLink(token!);
       expect(second.statusCode).toBe(302);
-      expect(second.headers.location).toBe(`${APP_URL}/sign-in?error=expired`);
+      expect(second.headers.location).toBe(`/sign-in?error=expired`);
       expect(sessionCookie(second)).toBeNull();
       expect(await sessionRows()).toHaveLength(1);
     });
@@ -260,13 +260,13 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       const { token } = await requestLink("ash@example.com");
       clock = new Date(clock.getTime() + 15 * MINUTE);
       const response = await openLink(token!);
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=expired`);
+      expect(response.headers.location).toBe(`/sign-in?error=expired`);
       expect(await users()).toHaveLength(0);
     });
 
     it("refuses a made-up token", async () => {
       const response = await openLink("not-a-real-token");
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=expired`);
+      expect(response.headers.location).toBe(`/sign-in?error=expired`);
       expect(sessionCookie(response)).toBeNull();
     });
 
@@ -280,17 +280,17 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
 
     it("sends a first-time player to name their lineage, and a returning one home", async () => {
       const first = await signInByEmail("ash@example.com");
-      expect(first.response.headers.location).toBe(`${APP_URL}/lineage/new`);
+      expect(first.response.headers.location).toBe("/lineage/new");
       expect(await users()).toHaveLength(1);
 
       // Returning, still with no lineage.
       const again = await signInByEmail("ash@example.com");
-      expect(again.response.headers.location).toBe(`${APP_URL}/lineage/new`);
+      expect(again.response.headers.location).toBe("/lineage/new");
 
       const [user] = await users();
       await database.sql`insert into lineages (user_id, name) values (${user!.id}, 'Ash')`;
       const withLineage = await signInByEmail("ash@example.com");
-      expect(withLineage.response.headers.location).toBe(`${APP_URL}/home`);
+      expect(withLineage.response.headers.location).toBe("/home");
       expect(await users()).toHaveLength(1);
 
       const me = await app.inject({ url: "/api/me", headers: { cookie: withLineage.cookie } });
@@ -301,12 +301,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       });
     });
 
-    it("stores only a hash of the session token, for 30 days", async () => {
+    it("stores only a hash of the session token, for a year", async () => {
       const { cookie } = await signInByEmail("ash@example.com");
       const token = cookie.split("=")[1]!;
       const [row] = await sessionRows();
       expect(row!.token_hash).toBe(hashToken(token));
-      expect(new Date(row!.expires_at).getTime() - clock.getTime()).toBe(30 * DAY);
+      expect(new Date(row!.expires_at).getTime() - clock.getTime()).toBe(365 * DAY);
     });
 
     it("replaces the old session when the same browser signs in again", async () => {
@@ -321,10 +321,51 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       ).toBe(401);
     });
 
-    it("stops working when the session has expired", async () => {
+    it("stops working only after a year without a visit", async () => {
       const { cookie } = await signInByEmail("ash@example.com");
-      clock = new Date(clock.getTime() + 30 * DAY);
-      expect((await app.inject({ url: "/api/me", headers: { cookie } })).statusCode).toBe(401);
+      clock = new Date(clock.getTime() + 364 * DAY);
+      expect((await app.inject({ url: "/api/me", headers: { cookie } })).statusCode).toBe(200);
+      const { cookie: other } = await signInByEmail("bea@example.com");
+      clock = new Date(clock.getTime() + 365 * DAY);
+      expect((await app.inject({ url: "/api/me", headers: { cookie: other } })).statusCode).toBe(
+        401,
+      );
+    });
+
+    it("never signs out a player who keeps visiting", async () => {
+      const { cookie } = await signInByEmail("ash@example.com");
+      for (let visit = 0; visit < 6; visit += 1) {
+        clock = new Date(clock.getTime() + 200 * DAY);
+        const me = await app.inject({ url: "/api/me", headers: { cookie } });
+        expect(me.statusCode).toBe(200);
+        // The browser's cookie is renewed with the session.
+        const renewed = me.cookies.find((c) => c.name === AUTH.sessionCookie);
+        expect(renewed).toMatchObject({ httpOnly: true, maxAge: 365 * 24 * 60 * 60 });
+      }
+      const [row] = await sessionRows();
+      expect(new Date(row!.expires_at).getTime() - clock.getTime()).toBe(365 * DAY);
+    });
+
+    it("renews at most once a day, not on every request", async () => {
+      const { cookie } = await signInByEmail("ash@example.com");
+      clock = new Date(clock.getTime() + 60 * 60 * 1000);
+      const soon = await app.inject({ url: "/api/me", headers: { cookie } });
+      expect(soon.cookies.find((c) => c.name === AUTH.sessionCookie)).toBeUndefined();
+    });
+
+    it("renews the browser's cookie when the page asks, and only when signed in", async () => {
+      const { cookie } = await signInByEmail("ash@example.com");
+      const renew = await app.inject({
+        method: "POST",
+        url: "/api/auth/renew",
+        headers: { cookie },
+      });
+      expect(renew.statusCode).toBe(200);
+      expect(renew.cookies.find((c) => c.name === AUTH.sessionCookie)).toMatchObject({
+        maxAge: 365 * 24 * 60 * 60,
+      });
+      const nobody = await app.inject({ method: "POST", url: "/api/auth/renew" });
+      expect(nobody.statusCode).toBe(401);
     });
   });
 
@@ -337,12 +378,22 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         remoteAddress: ip,
       });
 
+    it("marks the browser that asked, and clears the mark once it signs in", async () => {
+      const { response } = await requestLink("ash@example.com");
+      const started = response.cookies.find((c) => c.name === AUTH.startedCookie);
+      expect(started).toMatchObject({ value: "1", httpOnly: true, path: "/", maxAge: 15 * 60 });
+
+      const signedIn = await typeCode("ash@example.com", sent[0]!.code);
+      const cleared = signedIn.cookies.find((c) => c.name === AUTH.startedCookie);
+      expect(cleared?.value).toBe("");
+    });
+
     it("emails a six-digit code with every link", async () => {
       await requestLink("ash@example.com");
       expect(sent[0]!.code).toMatch(/^\d{6}$/);
     });
 
-    it("signs in with the code, with the same 30-day cookie as the link", async () => {
+    it("signs in with the code, with the same year-long cookie as the link", async () => {
       await requestLink("Ash@Example.com");
       const response = await typeCode("ash@example.com", sent[0]!.code);
       expect(response.statusCode).toBe(200);
@@ -352,7 +403,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         httpOnly: true,
         secure: true,
         sameSite: "Lax",
-        maxAge: 30 * 24 * 60 * 60,
+        maxAge: 365 * 24 * 60 * 60,
       });
       const me = await app.inject({
         url: "/api/me",
@@ -372,7 +423,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       const { token } = await requestLink("ash@example.com");
       expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(200);
       expect((await typeCode("ash@example.com", sent[0]!.code)).statusCode).toBe(400);
-      expect((await openLink(token!)).headers.location).toBe(`${APP_URL}/sign-in?error=expired`);
+      expect((await openLink(token!)).headers.location).toBe(`/sign-in?error=expired`);
     });
 
     it("does not work for a different email address", async () => {
@@ -447,7 +498,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         email: "Ash@Example.com",
         emailVerified: true,
       });
-      expect(response.headers.location).toBe(`${APP_URL}/lineage/new`);
+      expect(response.headers.location).toBe("/lineage/new");
       expect(cookie).not.toBeNull();
       expect(googleExchanges[0]).toMatchObject({
         code: "google-code",
@@ -485,7 +536,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         email: "someone-else@example.com",
         emailVerified: false,
       });
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=failed`);
+      expect(response.headers.location).toBe(`/sign-in?error=failed`);
       expect(cookie).toBeNull();
       expect(await users()).toHaveLength(0);
     });
@@ -495,20 +546,20 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         { sub: "google-1", email: "ash@example.com", emailVerified: true },
         true,
       );
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=failed`);
+      expect(response.headers.location).toBe(`/sign-in?error=failed`);
       expect(cookie).toBeNull();
       expect(googleExchanges).toHaveLength(0);
     });
 
     it("refuses a callback with no started sign-in at all", async () => {
       const response = await app.inject({ url: "/api/auth/callback?code=x&state=y" });
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=failed`);
+      expect(response.headers.location).toBe(`/sign-in?error=failed`);
       expect(googleExchanges).toHaveLength(0);
     });
 
     it("shows a failure, not an error page, when Google cannot be reached", async () => {
       const { response, cookie } = await signInWithGoogle(new Error("network"));
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=failed`);
+      expect(response.headers.location).toBe(`/sign-in?error=failed`);
       expect(cookie).toBeNull();
     });
 
@@ -516,7 +567,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       await app.close();
       app = build({ google: null });
       const start = await app.inject({ url: "/api/auth/google" });
-      expect(start.headers.location).toBe(`${APP_URL}/sign-in?error=google_unavailable`);
+      expect(start.headers.location).toBe(`/sign-in?error=google_unavailable`);
       expect((await app.inject({ url: "/api/auth/providers" })).json()).toEqual({
         email: true,
         google: false,
@@ -597,7 +648,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
         email: "new-address@example.com",
         emailVerified: true,
       });
-      expect(response.headers.location).toBe(`${APP_URL}/sign-in?error=failed`);
+      expect(response.headers.location).toBe(`/sign-in?error=failed`);
     });
   });
 
@@ -605,7 +656,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
     it("removes expired sessions and links, and keeps live ones", async () => {
       await signInByEmail("old@example.com");
       await requestLink("old@example.com");
-      clock = new Date(clock.getTime() + 29 * DAY);
+      clock = new Date(clock.getTime() + 364 * DAY);
       const live = await signInByEmail("new@example.com");
       clock = new Date(clock.getTime() + 2 * DAY);
 

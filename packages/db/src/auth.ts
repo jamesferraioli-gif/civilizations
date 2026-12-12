@@ -208,6 +208,31 @@ export async function createSession(
   return token;
 }
 
+/**
+ * Pushes a live session's expiry back to `ttlDays` from now, if it has not been
+ * pushed back in the last day. Returns whether it was, so the caller can renew
+ * the browser's cookie to match.
+ */
+export async function renewSession(
+  db: Database,
+  input: { token: string; now: Date; ttlDays: number },
+): Promise<boolean> {
+  const renewed = new Date(input.now.getTime() + input.ttlDays * DAY_MS);
+  const due = new Date(renewed.getTime() - DAY_MS);
+  const rows = await db
+    .update(sessions)
+    .set({ expiresAt: renewed })
+    .where(
+      and(
+        eq(sessions.tokenHash, hashToken(input.token)),
+        gt(sessions.expiresAt, input.now),
+        lt(sessions.expiresAt, due),
+      ),
+    )
+    .returning({ id: sessions.id });
+  return rows.length > 0;
+}
+
 /** The user a session token belongs to, or null if it is unknown, expired or the account is deleted. */
 export async function findSessionUser(
   db: Database,

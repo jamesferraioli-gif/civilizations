@@ -33,16 +33,23 @@ The rules that turn data into a picture are in two places, and nowhere else:
 
 Up close, every figure acts out what that person did in the **last resolved year**:
 
-| Last year                            | What you see                                                               |
-| ------------------------------------ | -------------------------------------------------------------------------- |
-| Work                                 | Walks out to the fields beyond the houses and bends to dig                 |
-| Build                                | Goes to the region's building site (or the edge of the houses) and hammers |
-| Explore                              | Walks to the edge of the land, looks about, comes back                     |
-| Migrate                              | Heads off down the one road out of the region                              |
-| Rest                                 | Sits by the fire in the middle                                             |
-| Learn                                | Stands in a ring round the teacher's spot, nodding                         |
-| Missed turn                          | Does what the default action did (work, unless changed)                    |
-| Born too recently to have had a turn | Potters about near home                                                    |
+Their tools are always those of that job, carried all day, there and back:
+
+| Last year                            | Carries                       | What you see                                                                                         |
+| ------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Work                                 | Hoe; a basket on the way home | Walks out to the fields with the hoe, swings it up and down into the ground, brings the harvest home |
+| Build                                | Hammer; a plank going out     | Shoulders a plank to the building site, then hammers while the other hand holds the work             |
+| Explore                              | Staff and pack                | Walks to the edge of the land with the staff, then shades their eyes and looks about                 |
+| Migrate                              | Bundle on the back            | Heads down the one road out, hands on the straps, and waves goodbye at the end                       |
+| Rest                                 | Bowl                          | Sits by the fire, legs out, eating now and then                                                      |
+| Learn                                | Scroll                        | Sits cross-legged facing the teacher's spot, and puts a hand up with a question now and then         |
+| Missed turn                          | As the default action         | Does what the default action did (work, unless changed)                                              |
+| Born too recently to have had a turn | Nothing                       | Potters about near home and waves now and then                                                       |
+
+Each figure is five parts (body, arms and legs, jointed at the shoulders and hips), so legs
+swing as people walk and arms move as they work. Poses and tools are worked out in
+`components/worldview/limbs.ts`, with tests; the tools are `tools.glb`, made with the rest of
+the kit by `scripts/build-world-assets.mjs`.
 
 Each person walks out, spends most of the day at it, and walks home, then starts
 again. Everyone's day starts at a different moment, so a crowd is never in step.

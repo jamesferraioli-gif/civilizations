@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { loadWebEnv } from "@civ/config";
 import { ErrorTracking } from "../components/error-tracking";
+import { KeepSignedIn } from "../components/keep-signed-in";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body className="min-h-screen bg-stone-950 text-stone-100 antialiased">
         <ErrorTracking {...errorTrackingSettings()} />
+        <KeepSignedIn />
         {children}
       </body>
     </html>

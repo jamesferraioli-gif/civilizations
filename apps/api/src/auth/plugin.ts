@@ -14,6 +14,7 @@ import {
   findSessionUser,
   newToken,
   normaliseEmail,
+  renewSession,
   userHasLineage,
 } from "@civ/db";
 import cookie from "@fastify/cookie";
@@ -88,24 +89,44 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
   app.after(() => {
     app.decorateRequest("user", null);
 
-    app.addHook("onRequest", async (request, reply) => {
-      const token = request.cookies[AUTH.sessionCookie];
-      request.user = token ? await findSessionUser(db, { token, now: now() }) : null;
-      if (!request.user && isPrivatePath(request.url)) {
-        return reply.code(401).send(NOT_SIGNED_IN);
-      }
-    });
-
     const sessionCookieOptions = {
       httpOnly: true,
       secure,
       sameSite: "lax",
       path: "/",
     } as const;
+    const sessionCookieMaxAge = AUTH.sessionTtlDays * 24 * 60 * 60;
+
+    app.addHook("onRequest", async (request, reply) => {
+      const token = request.cookies[AUTH.sessionCookie];
+      request.user = token ? await findSessionUser(db, { token, now: now() }) : null;
+      if (!request.user && isPrivatePath(request.url)) {
+        return reply.code(401).send(NOT_SIGNED_IN);
+      }
+      // Playing keeps you signed in: each day's first visit pushes the session
+      // back a full term, and the browser's cookie with it.
+      if (request.user && token) {
+        const renewed = await renewSession(db, {
+          token,
+          now: now(),
+          ttlDays: AUTH.sessionTtlDays,
+        });
+        if (renewed) {
+          reply.setCookie(AUTH.sessionCookie, token, {
+            ...sessionCookieOptions,
+            maxAge: sessionCookieMaxAge,
+          });
+        }
+      }
+    });
+
     const oauthCookieOptions = { ...sessionCookieOptions, path: "/api/auth" } as const;
 
+    // Redirects stay on the address the player is using. An absolute one would
+    // send someone on www., or on the host's own address, to a different site
+    // that has no cookie for them, and they would look signed out.
     const toSignIn = (reply: FastifyReply, error: string) =>
-      reply.redirect(`${deps.appUrl}/sign-in?error=${error}`);
+      reply.redirect(`/sign-in?error=${error}`);
 
     /** Replaces any existing session with a new one. Returns where the player goes next. */
     async function startSession(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
@@ -119,15 +140,16 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
       });
       reply.setCookie(AUTH.sessionCookie, token, {
         ...sessionCookieOptions,
-        maxAge: AUTH.sessionTtlDays * 24 * 60 * 60,
+        maxAge: sessionCookieMaxAge,
       });
+      reply.clearCookie(AUTH.startedCookie, sessionCookieOptions);
       return (await userHasLineage(db, user.id)) ? "/home" : "/lineage/new";
     }
 
     /** Signs in and sends the player onward. */
     async function signIn(request: FastifyRequest, reply: FastifyReply, user: SignedInUser) {
       const next = await startSession(request, reply, user);
-      return reply.redirect(`${deps.appUrl}${next}`);
+      return reply.redirect(next);
     }
 
     // Which sign-in methods are switched on, for the sign-in page.
@@ -189,6 +211,10 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         });
       }
 
+      reply.setCookie(AUTH.startedCookie, "1", {
+        ...sessionCookieOptions,
+        maxAge: AUTH.magicLinkTtlMinutes * 60,
+      });
       // The same body whether or not this email has an account, so the form
       // cannot be used to find out who plays.
       return { status: "sent" };
@@ -313,6 +339,19 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         return toSignIn(reply, "failed");
       },
     );
+
+    // Called from the browser about once a day. The pages themselves ask who is
+    // signed in from the web server, where a renewed cookie cannot reach the
+    // browser, so this makes sure the browser's copy is renewed too.
+    app.post("/api/auth/renew", { preHandler: optionalUser }, async (request, reply) => {
+      const token = request.cookies[AUTH.sessionCookie];
+      if (!request.user || !token) return reply.code(401).send(NOT_SIGNED_IN);
+      reply.setCookie(AUTH.sessionCookie, token, {
+        ...sessionCookieOptions,
+        maxAge: sessionCookieMaxAge,
+      });
+      return { status: "renewed" };
+    });
 
     app.post("/api/auth/signout", { preHandler: optionalUser }, async (request, reply) => {
       const token = request.cookies[AUTH.sessionCookie];
