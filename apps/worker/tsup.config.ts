@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: { run: "src/run.ts" },
+  entry: { run: "src/run.ts", rerun: "src/rerun.ts" },
   format: "esm",
   target: "node22",
   platform: "node",

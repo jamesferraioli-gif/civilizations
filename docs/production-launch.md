@@ -1,60 +1,31 @@
-# Production deployment and monitoring
+# Production deployment and monitoring: status
 
-This part cannot be finished by code alone. Switching production on costs money every month
-and needs accounts only the owner can create. This file records what is already in place,
-what was added, and the steps that remain, in order.
+`docs/runbook.md` is the operating manual. This file only tracks what is done and what is
+left for the owner, who has to create the accounts and decide to spend.
 
-## In place
+## Done in code
 
-- **Staging:** web, API and worker on Render, with managed Postgres. Live.
-- **Production:** defined in `render.yaml`, commented out. Same three services and its own
-  database.
-- **Deploys:** CI runs lint, type checks, tests and a secret scan on every push, then
-  deploys staging and runs a smoke test.
-- **Migrations** run before each API deploy; a failed migration stops the deploy.
-- **Sign-in email** through Resend on `civilizations.pro`.
+- Error tracking in the API, web app (server and browser) and worker, each tagged with the
+  release (git commit) and environment. Off until `SENTRY_DSN` is set.
+- Deliberate test errors: `POST /ops/sentry-test` on the API and on the web app (needs
+  `OPS_TOKEN`), and `SENTRY_TEST=1` on the worker.
+- Worker heartbeat: a ping after each resolved year, and an immediate `/fail` ping when a
+  year fails. Off until `TICK_HEARTBEAT_URL` is set.
+- `GET /api/health` (the same as `/health`), reporting database and Redis reachability.
+- The smoke test also checks that the web app serves its home page and passes
+  `/api/health` through.
+- A failing migration provably changes nothing (test) and stops the release.
+- `rerun.js` reruns a failed year from the API service's Shell.
+- Production deploys wait for approval through the GitHub `production` environment.
+- Production in `render.yaml` carries every new setting, with its own secrets.
 
-## Added by this part
+## Left for the owner, in order
 
-- **`GET /health/tick`** on the API: 200 while years resolve on time, 503 when the current
-  year is more than 15 minutes overdue or its last attempt failed. Point an uptime monitor at
-  it and it will alert when the daily resolution stops.
-- **`GET /health`** already answers 503 when the database is unreachable.
-- A failed year makes the worker exit non-zero, so Render records the run as failed.
-
-## Still to do, in order
-
-1. **Decide to spend.** Production roughly doubles the Render bill (staging is about $24.50
-   a month).
-2. **Replace the staging Redis password.** It was pasted into a chat and must be treated as
-   exposed. In Upstash, reset the password for `civ-staging`, then update `REDIS_URL` on
-   `civ-staging-api` and `civ-staging-worker`. Nothing reads Redis yet, so nothing breaks.
-3. **Create the production Redis.** A second Upstash database, with its own password.
-4. **Switch production on.** In `render.yaml`, remove the leading `# ` from the production
-   block, merge, and sync the Blueprint in Render. Enter the secrets when asked:
-   `REDIS_URL`, `APP_URL`, `RESEND_API_KEY`, `EMAIL_FROM`, and the Google pair if used.
-5. **Deploy hooks.** Add the production API and web deploy hooks to GitHub as a second
-   secret, and add a production deploy job to `.github/workflows/ci.yml` that runs only by
-   manual approval.
-6. **Domain.** In Render, add `civilizations.pro` as a custom domain on the production web
-   service and add the DNS records it shows at the registrar. Set `APP_URL` to
-   `https://civilizations.pro`.
-7. **Google sign-in.** Add `https://civilizations.pro/api/auth/callback` to the authorized
-   redirect URIs.
-8. **Monitoring.**
-   - In Render, turn on notifications for failed deploys and failed cron runs.
-   - Create an uptime monitor (UptimeRobot and Better Stack both have free plans) on
-     `https://<production-api>/health` and `https://<production-api>/health/tick`, alerting
-     by email.
-9. **Error tracking.** Not set up. Errors are in the Render logs and in `tick_runs.error`.
-   A service such as Sentry needs an account; with a DSN in hand it is a small change to
-   the API, web and worker.
-10. **Backups.** Turn on point-in-time recovery for the production database in Render and
-    rehearse one restore. This belongs to the backups part but must not be skipped.
-
-## Not done
-
-- Production is not running.
-- No domain points at the game.
-- No error-tracking service.
-- No alert has been sent, because no monitor exists yet.
+1. Replace the staging Redis password (it was exposed in a chat). Upstash, `civ-staging`,
+   reset password; update `REDIS_URL` on `civ-staging-api` and `civ-staging-worker`.
+2. Sentry: create the three projects and set `SENTRY_DSN` on each staging service.
+3. Better Stack: the staging heartbeat and the two monitors, alerting by email and chat.
+4. GitHub variable `STAGING_WEB_URL` = `https://civilizations.quest`.
+5. Run "Checking that alerts work" in the runbook on staging.
+6. When ready to spend: "Switching production on" in the runbook.
+7. Backups: point-in-time recovery for the production database, and one rehearsed restore.

@@ -6,11 +6,22 @@ import {
   createDb,
   getActiveRuleset,
 } from "@civ/db";
+import * as Sentry from "@sentry/node";
 import { buildApp } from "./app";
 import { googleClient } from "./auth/google";
 import { logMailer, resendMailer } from "./auth/mailer";
+import { pingRedis } from "./redis-ping";
 
 const env = loadEnv();
+if (env.sentryDsn) {
+  Sentry.init({
+    dsn: env.sentryDsn,
+    release: env.gitCommit,
+    environment: env.appEnv,
+    tracesSampleRate: 0,
+    initialScope: { tags: { service: "api" } },
+  });
+}
 const { db, sql, close } = createDb(env.databaseUrl);
 
 // Email sign-in uses Resend when it is configured. Local development falls back
@@ -26,6 +37,12 @@ const mailer = env.email
 const app = buildApp({
   commit: env.gitCommit,
   checkDatabase: () => checkConnection(sql),
+  // Locally there is usually no Redis running, and nothing needs one yet.
+  checkRedis: isLocal ? undefined : () => pingRedis(env.redisUrl),
+  reportError: env.sentryDsn
+    ? (error, context) => Sentry.captureException(error, { extra: context })
+    : undefined,
+  opsToken: env.opsToken,
   rulesetVersion: () =>
     getActiveRuleset(db).then(
       (active) => active.version,
@@ -73,6 +90,7 @@ const app = buildApp({
 
 async function shutdown(signal: string) {
   app.log.info({ signal }, "shutting down");
+  if (env.sentryDsn) await Sentry.flush(3000);
   await app.close();
   await close();
   process.exit(0);

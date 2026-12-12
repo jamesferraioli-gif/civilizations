@@ -1,6 +1,7 @@
 import type { ServerEnv } from "@civ/config";
 import type { ActiveWorld } from "@civ/db";
 import { describe, expect, it } from "vitest";
+import type { YearReport } from "./monitoring";
 import type { ResolveYearResult } from "./resolve-year";
 import { tick } from "./tick";
 
@@ -14,6 +15,10 @@ const env = (overrides: Partial<ServerEnv> = {}): ServerEnv => ({
   appUrl: null,
   email: null,
   google: null,
+  sentryDsn: null,
+  sentryTest: false,
+  opsToken: null,
+  tickHeartbeatUrl: null,
   ...overrides,
 });
 
@@ -35,6 +40,7 @@ function run(options: {
 }) {
   const logs: Record<string, unknown>[] = [];
   const resolved: { worldId: number; year: number }[] = [];
+  const reports: YearReport[] = [];
   let sweeps = 0;
   return tick({
     env: options.env ?? env(),
@@ -66,7 +72,10 @@ function run(options: {
       return { sessions: 2, magicLinks: 3 };
     },
     log: (entry) => logs.push(entry),
-  }).then((exitCode) => ({ exitCode, logs, resolved, sweeps }));
+    report: async (report) => {
+      reports.push(report);
+    },
+  }).then((exitCode) => ({ exitCode, logs, resolved, sweeps, reports }));
 }
 
 const events = (logs: Record<string, unknown>[]) => logs.map((entry) => entry.event);
@@ -182,5 +191,49 @@ describe("worker tick", () => {
     const failing = await run({ now: "2026-05-02T00:00:00Z", sweepFails: true });
     expect(failing.exitCode).toBe(0);
     expect(failing.logs[2]).toMatchObject({ event: "worker.auth_sweep_failed" });
+  });
+
+  describe("what monitoring is told", () => {
+    it("a finished year, so the heartbeat pings", async () => {
+      const result = await run({ now: "2026-05-02T00:00:00Z" });
+      expect(result.reports).toEqual([{ status: "finished", world: 1, year: 7 }]);
+    });
+
+    it("a year another worker finished also counts as finished", async () => {
+      const result = await run({
+        now: "2026-05-02T00:00:00Z",
+        result: (worldId, year) => ({ status: "already_finished", worldId, year }),
+      });
+      expect(result.reports).toEqual([{ status: "finished", world: 1, year: 7 }]);
+    });
+
+    it("a failed year, with the first line of the error", async () => {
+      const result = await run({
+        now: "2026-05-02T00:00:00Z",
+        result: (worldId, year) => ({
+          status: "failed",
+          worldId,
+          year,
+          error: "Error: famine broke\n    at somewhere",
+          steps: [],
+        }),
+      });
+      expect(result.reports).toEqual([
+        { status: "failed", world: 1, year: 7, error: "Error: famine broke" },
+      ]);
+    });
+
+    it("an unreachable database or a missing ruleset, as failures", async () => {
+      expect((await run({ now: "2026-05-02T00:00:00Z", databaseOk: false })).reports).toEqual([
+        { status: "failed", world: null, year: null, error: "database unreachable" },
+      ]);
+      expect((await run({ now: "2026-05-02T00:00:00Z", rulesetVersion: null })).reports).toEqual([
+        { status: "failed", world: null, year: null, error: "no valid ruleset" },
+      ]);
+    });
+
+    it("nothing when no year was due: the heartbeat only beats for a resolved year", async () => {
+      expect((await run({ now: "2026-05-01T12:00:00Z" })).reports).toEqual([]);
+    });
   });
 });

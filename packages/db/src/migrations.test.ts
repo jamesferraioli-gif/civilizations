@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -117,5 +117,36 @@ describe.skipIf(!process.env.DATABASE_URL)("migrations", () => {
     await applyMigrations(sql, options());
     expect(await tableExists(widgets)).toBe(true);
     expect(await appliedCount()).toBe(2);
+  });
+
+  it("stops on a failing migration and leaves the database as it was", async () => {
+    // A release whose migration fails must not half-apply: the pre-deploy step
+    // exits non-zero, Render stops the release, and the previous version keeps
+    // serving against an unchanged database.
+    const broken = "civ_test_broken";
+    const journal = join(folder, "meta", "_journal.json");
+    const before = JSON.parse(readFileSync(journal, "utf8"));
+    writeFileSync(
+      journal,
+      JSON.stringify({
+        ...before,
+        entries: [
+          ...before.entries,
+          { idx: 2, version: "7", when: 1765000002000, tag: "0002_broken", breakpoints: true },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(folder, "0002_broken.sql"),
+      `CREATE TABLE "${broken}" ("id" integer PRIMARY KEY);\n--> statement-breakpoint\nALTER TABLE "no_such_table" ADD COLUMN "x" integer;`,
+    );
+    try {
+      await expect(applyMigrations(sql, options())).rejects.toThrow();
+      expect(await tableExists(broken)).toBe(false);
+      expect(await appliedCount()).toBe(2);
+    } finally {
+      writeFileSync(journal, JSON.stringify(before));
+      await sql.unsafe(`drop table if exists "${broken}"`);
+    }
   });
 });

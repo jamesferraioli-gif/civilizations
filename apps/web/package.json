@@ -14,6 +14,7 @@
   "dependencies": {
     "@civ/config": "workspace:*",
     "@react-three/fiber": "^9.8.2",
+    "@sentry/nextjs": "^11.27.0",
     "@tanstack/react-query": "^5.108.7",
     "next": "^16.5.0",
     "react": "^19.3.1",

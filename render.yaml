@@ -9,6 +9,11 @@
 # Redis is Upstash, created outside Render (one database per environment). Its URL is
 # entered in the Render dashboard when the Blueprint is first applied (sync: false).
 #
+# Monitoring (docs/runbook.md): every service reports errors to its own Sentry project
+# (SENTRY_DSN), and the worker pings a Better Stack heartbeat after each resolved year
+# (TICK_HEARTBEAT_URL). Every "sync: false" value is a secret or differs per environment:
+# it is entered in the dashboard, never in this file.
+#
 # Deploys are never triggered by a bare push. The API and web app are deployed by the CI
 # workflow through their deploy hooks, after checks pass on main. Cron jobs have no deploy
 # hook, so Render deploys the worker itself once the commit's CI checks have passed.
@@ -33,13 +38,19 @@ projects:
             region: virginia
             branch: main
             autoDeployTrigger: "off"
-            buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
+            # The worker is built here too, so a failed year can be rerun from this
+            # service's Shell (cron jobs have none). See docs/runbook.md.
+            buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api --filter @civ/worker build
             preDeployCommand: node packages/db/dist/migrate.js && node packages/db/dist/seed.js
             startCommand: node apps/api/dist/server.js
             healthCheckPath: /health
             envVars:
               - key: APP_ENV
                 value: staging
+              - key: SENTRY_DSN
+                sync: false
+              - key: OPS_TOKEN
+                generateValue: true
               - key: DATABASE_URL
                 fromDatabase:
                   name: civ-staging-db
@@ -51,7 +62,7 @@ projects:
               # the dashboard (see docs/auth.md). Until they are, that sign-in method
               # is switched off and everything else runs normally.
               - key: APP_URL
-                value: https://civ-staging-web.onrender.com
+                value: https://civilizations.quest
               - key: RESEND_API_KEY
                 sync: false
               - key: EMAIL_FROM
@@ -72,6 +83,10 @@ projects:
             envVars:
               - key: APP_ENV
                 value: staging
+              - key: SENTRY_DSN
+                sync: false
+              - key: OPS_TOKEN
+                generateValue: true
               - key: API_INTERNAL_HOSTPORT
                 fromService:
                   name: civ-staging-api
@@ -94,6 +109,10 @@ projects:
             envVars:
               - key: APP_ENV
                 value: staging
+              - key: SENTRY_DSN
+                sync: false
+              - key: TICK_HEARTBEAT_URL
+                sync: false
               - key: DATABASE_URL
                 fromDatabase:
                   name: civ-staging-db
@@ -101,8 +120,10 @@ projects:
               - key: REDIS_URL
                 sync: false
 
-      # Production is switched off for now to keep costs down. To switch it on, remove the
-      # leading "# " from every line below this note, then create a second Upstash database.
+      # Production is switched off for now to keep costs down. Switching it on creates
+      # paid services. To switch it on, follow docs/runbook.md, "Switching production on":
+      # remove the leading "# " from every line below this note, and give production its
+      # own Upstash database, Resend key, Sentry address and heartbeat, never staging's.
       #
       # - name: production
       #   databases:
@@ -117,13 +138,17 @@ projects:
       #       region: virginia
       #       branch: main
       #       autoDeployTrigger: "off"
-      #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api build
+      #       buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @civ/db --filter @civ/api --filter @civ/worker build
       #       preDeployCommand: node packages/db/dist/migrate.js && node packages/db/dist/seed.js
       #       startCommand: node apps/api/dist/server.js
       #       healthCheckPath: /health
       #       envVars:
       #         - key: APP_ENV
       #           value: production
+      #         - key: SENTRY_DSN
+      #           sync: false
+      #         - key: OPS_TOKEN
+      #           generateValue: true
       #         - key: DATABASE_URL
       #           fromDatabase:
       #             name: civ-production-db
@@ -132,7 +157,7 @@ projects:
       #           sync: false
       #         # Sign-in: see the staging API above and docs/auth.md.
       #         - key: APP_URL
-      #           sync: false
+      #           value: https://civilizations.quest
       #         - key: RESEND_API_KEY
       #           sync: false
       #         - key: EMAIL_FROM
@@ -153,6 +178,10 @@ projects:
       #       envVars:
       #         - key: APP_ENV
       #           value: production
+      #         - key: SENTRY_DSN
+      #           sync: false
+      #         - key: OPS_TOKEN
+      #           generateValue: true
       #         - key: API_INTERNAL_HOSTPORT
       #           fromService:
       #             name: civ-production-api
@@ -174,6 +203,10 @@ projects:
       #       envVars:
       #         - key: APP_ENV
       #           value: production
+      #         - key: SENTRY_DSN
+      #           sync: false
+      #         - key: TICK_HEARTBEAT_URL
+      #           sync: false
       #         - key: DATABASE_URL
       #           fromDatabase:
       #             name: civ-production-db

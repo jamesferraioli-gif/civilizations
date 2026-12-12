@@ -29,6 +29,10 @@ export const ENV_EXAMPLE_NAMES = [
   "GOOGLE_CLIENT_SECRET",
   "GIT_COMMIT",
   "STAGING_YEAR_INTERVAL_MINUTES",
+  "SENTRY_DSN",
+  "SENTRY_TEST",
+  "OPS_TOKEN",
+  "TICK_HEARTBEAT_URL",
 ] as const;
 
 /** Variables injected by the hosting platform. Read here, never set by hand. */
@@ -70,6 +74,18 @@ const rawSchema = z.object({
   GIT_COMMIT: optional(z.string()),
   RENDER_GIT_COMMIT: optional(z.string()),
   STAGING_YEAR_INTERVAL_MINUTES: optional(z.coerce.number().int().min(1).max(1440)),
+  // http is allowed only on this machine, for trying error tracking locally.
+  SENTRY_DSN: optional(
+    z
+      .string()
+      .regex(
+        /^(https:\/\/|http:\/\/[^@/]*@(localhost|127\.0\.0\.1)[:/])/,
+        "must start with https://",
+      ),
+  ),
+  SENTRY_TEST: optional(z.enum(["0", "1"])),
+  OPS_TOKEN: optional(z.string().min(24, "must be at least 24 characters")),
+  TICK_HEARTBEAT_URL: optional(z.string().regex(/^https:\/\//, "must start with https://")),
 });
 
 type Raw = z.infer<typeof rawSchema>;
@@ -109,6 +125,20 @@ export interface ServerEnv {
   email: { resendApiKey: string; from: string } | null;
   /** Google sign-in. Null until both Google variables are set. */
   google: { clientId: string; clientSecret: string } | null;
+  /** Where errors are reported (Sentry). Null: errors only go to the logs. */
+  sentryDsn: string | null;
+  /** Send one test error to Sentry on every worker run. For checking the setup; turn off after. */
+  sentryTest: boolean;
+  /**
+   * The secret that unlocks the operations endpoints (the deliberate test error).
+   * Null switches them off: they answer 404.
+   */
+  opsToken: string | null;
+  /**
+   * Pinged by the worker each time a year finishes, and at `/fail` when one
+   * fails. A monitor (Better Stack) alerts when the ping does not come.
+   */
+  tickHeartbeatUrl: string | null;
 }
 
 /** Environment for the API and the worker. Throws EnvError naming every problem at once. */
@@ -145,6 +175,10 @@ export function loadEnv(source: EnvSource = process.env): ServerEnv {
       raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET
         ? { clientId: raw.GOOGLE_CLIENT_ID, clientSecret: raw.GOOGLE_CLIENT_SECRET }
         : null,
+    sentryDsn: raw.SENTRY_DSN ?? null,
+    sentryTest: raw.SENTRY_TEST === "1",
+    opsToken: raw.OPS_TOKEN ?? null,
+    tickHeartbeatUrl: raw.TICK_HEARTBEAT_URL?.replace(/\/+$/, "") ?? null,
   });
 }
 
@@ -152,6 +186,10 @@ export interface WebEnv {
   appEnv: AppEnv;
   apiUrl: string;
   gitCommit: string;
+  /** Where the web server reports errors (Sentry). Null: logs only. */
+  sentryDsn: string | null;
+  /** Unlocks the deliberate test error page. Null: the page is not there. */
+  opsToken: string | null;
 }
 
 /** Environment for the web app, which talks to the API and never to the database. */
@@ -169,5 +207,7 @@ export function loadWebEnv(source: EnvSource = process.env): WebEnv {
     appEnv,
     apiUrl: apiUrl.replace(/\/+$/, ""),
     gitCommit: raw.GIT_COMMIT ?? raw.RENDER_GIT_COMMIT ?? "unknown",
+    sentryDsn: raw.SENTRY_DSN ?? null,
+    opsToken: raw.OPS_TOKEN ?? null,
   });
 }
