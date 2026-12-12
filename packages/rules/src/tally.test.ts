@@ -209,8 +209,16 @@ describe("the year's tally", () => {
 
   describe("stability", () => {
     it("rises in a surplus year and falls in a deficit year, between 0 and 100", () => {
-      expect(run(at(doing(10, "work"))).stability).toEqual({ before: 60, after: 65 });
-      expect(run(at(doing(10, "learn"))).stability).toEqual({ before: 60, after: 20 });
+      expect(run(at(doing(10, "work"))).stability).toMatchObject({
+        before: 60,
+        after: 65,
+        changes: { hunger: 0, missedTurns: 0, crowding: 0, surplus: 0, recovery: 5 },
+      });
+      expect(run(at(doing(10, "learn"))).stability).toMatchObject({
+        before: 60,
+        after: 20,
+        changes: { hunger: -40, recovery: 0 },
+      });
 
       expect(nextStability(98, { needed: 10, shortfall: 0 }, ruleset)).toBe(100);
       // Half the food missing: half the penalty of 40.

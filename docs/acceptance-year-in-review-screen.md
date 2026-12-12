@@ -20,3 +20,15 @@ Notes:
 - Gold earned is the year's survivor payment. A gold ledger with other sources is its own
   part; this reads from it when it exists.
 - The review covers the current world only.
+
+## Addition: why the year went as it did
+
+The world section now ends with a **Why** list, written by `explainYear` in
+`packages/db/src/explain.ts` from the year's published totals: food grown against food
+needed and what the store covered, how many starved, why fewer children were born, which
+die-off struck and what brought it on, deaths from sickness, and what moved stability
+("Stability fell from 80 to 42: hunger -30 and missed turns -8"). It never names anyone or
+gives a chance. To make this possible the tally now publishes stability's breakdown
+(`tally.stability.changes`) and births publishes `heldBack` (`famine`, `unrest` or null).
+Years resolved before this change say less. Tested in `packages/db/src/explain.test.ts`,
+the worker's starvation test and the web review tests.

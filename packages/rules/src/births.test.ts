@@ -281,6 +281,7 @@ describe("births", () => {
       waiting: 5,
       populationCap: 1000,
       newAge: false,
+      heldBack: null,
     });
 
     const lost = { ...state(100, 10), regions: [] };

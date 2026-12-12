@@ -14,6 +14,8 @@ export interface YearTotals {
   food_reserve_low: boolean;
   /** The cataclysm that struck that year, if one did. */
   cataclysm: { type: string; name: string; tier: string } | null;
+  /** Why the year went as it did, in plain sentences. Missing from an older API. */
+  reasons?: string[];
 }
 
 const TIER_WORDS: Record<string, string> = {

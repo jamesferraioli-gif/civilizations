@@ -150,11 +150,27 @@ export function ReviewView({
         <p className="mt-3 text-sm text-stone-400">
           {year.deaths > 0 ? `Deaths: ${deathsByCauseText(year.deaths_by_cause)}.` : "Nobody died."}
         </p>
-        {year.food && (
-          <p className="mt-1 text-sm text-stone-400">
-            Food: {foodText(year.food.produced)} gathered, {foodText(year.food.consumed)} eaten
-            {year.food.shortfall > 0 ? `, ${foodText(year.food.shortfall)} short.` : "."}
-          </p>
+        {year.reasons && year.reasons.length > 0 ? (
+          <div className="mt-4 border-t border-stone-800 pt-3">
+            <h3 className="text-sm font-medium text-stone-300">Why</h3>
+            <ul className="mt-2 space-y-1.5 text-sm text-stone-300">
+              {year.reasons.map((reason) => (
+                <li key={reason} className="flex gap-2">
+                  <span aria-hidden="true" className="text-stone-600">
+                    •
+                  </span>
+                  <span>{reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          year.food && (
+            <p className="mt-1 text-sm text-stone-400">
+              Food: {foodText(year.food.produced)} gathered, {foodText(year.food.consumed)} eaten
+              {year.food.shortfall > 0 ? `, ${foodText(year.food.shortfall)} short.` : "."}
+            </p>
+          )
         )}
       </section>
 

@@ -43,6 +43,7 @@ const totals = (year: YearTotals) => ({
   food: year.food,
   food_reserve_low: year.foodReserveLow,
   cataclysm: year.cataclysm,
+  reasons: year.reasons,
 });
 
 /**

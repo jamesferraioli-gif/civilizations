@@ -158,6 +158,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
       waiting: 495,
       populationCap: 1000,
       newAge: false,
+      heldBack: null,
     });
   });
 
