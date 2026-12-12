@@ -345,3 +345,25 @@ describe("quality", () => {
     expect(run(new FrameWatch(), 30, 20)).toBe(0);
   });
 });
+
+describe("the sun's shadow", () => {
+  it("stays attached: the nudge is a pixel or two, never a large fixed amount", async () => {
+    const { shadowLayout } = await import("./scene/effects-layer");
+    for (const distance of [9, 20, 60, 250, 1500]) {
+      for (const size of [1024, 2048]) {
+        const layout = shadowLayout(distance, size);
+        expect(layout.normalBias).toBeLessThanOrEqual(layout.texel * 2);
+        // Close up, a small fraction of a person's height (about 1.6 units).
+        if (distance <= 30) expect(layout.normalBias).toBeLessThan(0.1);
+        // Never the old fixed 0.6 at any zoom where people are drawn.
+        if (distance <= 60) expect(layout.normalBias).toBeLessThan(0.25);
+      }
+    }
+  });
+
+  it("covers less ground close in, so it is sharper where you look", async () => {
+    const { shadowLayout } = await import("./scene/effects-layer");
+    expect(shadowLayout(15, 2048).reach).toBeLessThan(shadowLayout(250, 2048).reach);
+    expect(shadowLayout(15, 2048).texel).toBeLessThan(0.03);
+  });
+});
