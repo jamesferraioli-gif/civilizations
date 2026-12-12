@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LineageForm } from "../../../components/lineage-form";
 import { SignOutButton } from "../../../components/sign-out-button";
-import { getMe } from "../../../lib/api";
+import { getMeOrThrow } from "../../../lib/api";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Name your lineage · Civilizations" };
 
 /** The one-time screen where a new player names their lineage. */
 export default async function NewLineagePage() {
-  const me = await getMe();
+  const me = await getMeOrThrow();
   if (!me) redirect("/sign-in");
   if (me.lineage) redirect("/queue");
 

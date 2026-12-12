@@ -22,8 +22,9 @@ export default function PageError({
       <p className="text-sm text-stone-500">500</p>
       <h1 className="text-3xl font-semibold tracking-tight">Something went wrong</h1>
       <p className="text-stone-400">
-        The page could not be shown. Any action you already saved is still saved. Try again; if it
-        keeps happening, come back in a few minutes.
+        The page could not be shown, often because the game server is starting up after a quiet
+        spell. You are still signed in, and any action you already saved is still saved. Try again
+        in a moment.
       </p>
       {error.digest && (
         <p className="font-mono text-xs text-stone-600">Reference: {error.digest}</p>
