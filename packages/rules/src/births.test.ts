@@ -8,6 +8,7 @@ import {
   births,
   birthsAllowed,
   createStepRegistry,
+  isOpenForBirth,
   killCharacters,
   populationCap,
   projectBirthYears,
@@ -17,6 +18,8 @@ import {
 } from "./index";
 
 const ruleset: Ruleset = RULESET_DEFAULTS;
+/** The rules without the open door for small worlds, as first designed. */
+const closed: Ruleset = { ...ruleset, births: { ...ruleset.births, openBelow: 0 } };
 
 const people = (count: number): YearCharacter[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -105,7 +108,7 @@ describe("births", () => {
 
   it("gives at least the minimum when fewer than 20 live, and is otherwise proportional", () => {
     for (const living of [1, 5, 19]) {
-      expect(birthsAllowed({ living, cap: 1000, queueLength: 50 }, ruleset)).toBe(1);
+      expect(birthsAllowed({ living, cap: 1000, queueLength: 50 }, closed)).toBe(1);
     }
     expect(birthsAllowed({ living: 20, cap: 1000, queueLength: 50 }, ruleset)).toBe(1);
     expect(birthsAllowed({ living: 21, cap: 1000, queueLength: 50 }, ruleset)).toBe(2);
@@ -113,10 +116,30 @@ describe("births", () => {
     expect(birthsAllowed({ living: 400, cap: 1000, queueLength: 50 }, ruleset)).toBe(20);
 
     // The minimum comes from the ruleset.
-    const generous = { ...ruleset, births: { ...ruleset.births, minBirths: 3 } };
+    const generous = { ...closed, births: { ...closed.births, minBirths: 3 } };
     expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 50 }, generous)).toBe(3);
-    const none = { ...ruleset, births: { ...ruleset.births, minBirths: 0 } };
+    const none = { ...closed, births: { ...closed.births, minBirths: 0 } };
     expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 50 }, none)).toBe(0);
+  });
+
+  it("has no waiting in a small world: everyone queued is born, up to 20 living", () => {
+    // 5 living and 12 waiting: all 12 are born at once.
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 12 }, ruleset)).toBe(12);
+    // 5 living and 40 waiting: enough to reach 20, then the yearly rate again.
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 40 }, ruleset)).toBe(15);
+    expect(birthsAllowed({ living: 19, cap: 1000, queueLength: 40 }, ruleset)).toBe(1);
+    // From 20 living, the yearly rate as designed.
+    expect(birthsAllowed({ living: 20, cap: 1000, queueLength: 40 }, ruleset)).toBe(1);
+    // Never past the cap, even when small.
+    expect(birthsAllowed({ living: 5, cap: 8, queueLength: 40 }, ruleset)).toBe(3);
+  });
+
+  it("lets someone be born between years only while fewer than 20 live", () => {
+    expect(isOpenForBirth({ living: 0, cap: 1000 }, ruleset)).toBe(true);
+    expect(isOpenForBirth({ living: 19, cap: 1000 }, ruleset)).toBe(true);
+    expect(isOpenForBirth({ living: 20, cap: 1000 }, ruleset)).toBe(false);
+    expect(isOpenForBirth({ living: 5, cap: 5 }, ruleset)).toBe(false);
+    expect(isOpenForBirth({ living: 5, cap: 1000 }, closed)).toBe(false);
   });
 
   it("admits nobody from an empty queue", () => {
@@ -127,7 +150,7 @@ describe("births", () => {
   it("starts an empty world with a founding band, or the minimum when the band is off", () => {
     expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 500 }, ruleset)).toBe(20);
     expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 3 }, ruleset)).toBe(3);
-    const noBand = { ...ruleset, births: { ...ruleset.births, foundingBand: 0 } };
+    const noBand = { ...closed, births: { ...closed.births, foundingBand: 0 } };
     expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 500 }, noBand)).toBe(1);
   });
 
@@ -188,8 +211,19 @@ describe("births", () => {
       expect(last(100)).toBeLessThan(last(10));
     });
 
-    it("is one a year for a tiny population", () => {
-      expect(project(4, 3)).toEqual([11, 12, 13, 14]);
+    it("is one a year for a tiny population, under the rules as first designed", () => {
+      expect(
+        projectBirthYears({ queueLength: 4, living: 3, cap: 1000, nextYear: 11 }, closed),
+      ).toEqual([11, 12, 13, 14]);
+    });
+
+    it("is this year for everyone, while a small world has room", () => {
+      expect(project(4, 3)).toEqual([11, 11, 11, 11]);
+      // 25 waiting with 3 living: 17 now, to reach 20; then 5% of the living,
+      // rounded up: 1 from 20, then 2 a year from 21.
+      const years = project(25, 3);
+      expect(years.filter((year) => year === 11)).toHaveLength(17);
+      expect(years.slice(17)).toEqual([12, 13, 13, 14, 14, 15, 15, 16]);
     });
 
     it("is null for places the world has no room for", () => {

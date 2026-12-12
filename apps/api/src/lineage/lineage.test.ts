@@ -3,6 +3,7 @@ import { createSession, findOrCreateUser } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { RULESET_DEFAULTS } from "@civ/rules";
 import { buildApp } from "../app";
 
 // Runs against a private database on a local Postgres: CI's service or Docker Compose.
@@ -82,7 +83,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     const response = await submit(ash.cookie, { name: "  Oak   wood " });
 
     expect(response.statusCode).toBe(201);
-    expect(response.json()).toEqual({ lineage: { name: "Oak wood" }, queue: { position: 1 } });
+    expect(response.json()).toEqual({
+      lineage: { name: "Oak wood" },
+      born: false,
+      queue: { position: 1 },
+    });
 
     const rows = await lineages();
     expect(rows).toHaveLength(1);
@@ -249,5 +254,76 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     expect(response.json().code).toBe("NO_ACTIVE_WORLD");
     expect(await lineages()).toHaveLength(0);
     expect(await queue()).toHaveLength(0);
+  });
+
+  describe("while the world is small", () => {
+    let open: FastifyInstance;
+
+    beforeEach(async () => {
+      await database.sql`
+        insert into regions (world_id, name, terrain, capacity, discovered)
+        values (${worldId}, 'Homeland', 'river_valley', 150, true)
+      `;
+      open = buildApp({
+        commit: "test",
+        checkDatabase: async () => true,
+        rulesetVersion: async () => 1,
+        auth: {
+          db: database.db,
+          appUrl: "https://play.example.com",
+          mailer: null,
+          google: null,
+          now: () => clock,
+        },
+        world: { ruleset: async () => RULESET_DEFAULTS, yearDeadline: (start) => start },
+      });
+    });
+
+    afterEach(async () => {
+      await open.close();
+    });
+
+    it("starts a new player at once, with no wait in the queue", async () => {
+      const ash = await signedIn("ash@example.com");
+      const response = await open.inject({
+        method: "POST",
+        url: "/api/lineage",
+        headers: { cookie: ash.cookie },
+        payload: { name: "Ash" },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json()).toEqual({ lineage: { name: "Ash" }, born: true, queue: null });
+      expect(await queue()).toHaveLength(0);
+      const turn = await open.inject({ url: "/api/me/queue", headers: { cookie: ash.cookie } });
+      expect(turn.json()).toMatchObject({ code: "NOT_IN_QUEUE", state: "living" });
+    });
+
+    it("lets a player who is waiting start now, and says when they can", async () => {
+      const ash = await signedIn("ash@example.com");
+      // Named before births were open: waiting in the queue.
+      await submit(ash.cookie, { name: "Ash" });
+      const status = await open.inject({ url: "/api/me/queue", headers: { cookie: ash.cookie } });
+      expect(status.json()).toMatchObject({ can_be_born_now: true });
+
+      const born = await open.inject({
+        method: "POST",
+        url: "/api/me/born",
+        headers: { cookie: ash.cookie },
+      });
+      expect(born.statusCode).toBe(201);
+      expect(born.json()).toMatchObject({ status: "born" });
+      // Only once.
+      const again = await open.inject({
+        method: "POST",
+        url: "/api/me/born",
+        headers: { cookie: ash.cookie },
+      });
+      expect(again.json()).toMatchObject({ code: "NOT_IN_QUEUE" });
+    });
+
+    it("needs a signed-in player", async () => {
+      const response = await open.inject({ method: "POST", url: "/api/me/born" });
+      expect(response.statusCode).toBe(401);
+    });
   });
 });

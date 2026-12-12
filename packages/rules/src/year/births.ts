@@ -32,12 +32,14 @@ export function populationCap(ruleset: Ruleset, era: number): number {
  * the living can bear. What the living can bear is the yearly rate times their
  * number, rounded up. When there are too few for that to reach one, it is the
  * ruleset's minimum; when there is nobody at all, it is the founding band.
+ * Below `openBelow` living, it is at least enough to reach that number: a small
+ * world has no waiting.
  */
 export function birthsAllowed(
   input: { living: number; cap: number; queueLength: number },
   ruleset: Ruleset,
 ): number {
-  const { yearlyRate, minBirths, foundingBand } = ruleset.births;
+  const { yearlyRate, minBirths, foundingBand, openBelow } = ruleset.births;
   const room = Math.max(input.cap - input.living, 0);
 
   let bearable: number;
@@ -49,7 +51,17 @@ export function birthsAllowed(
     bearable = expected < 1 ? minBirths : Math.ceil(expected - input.living * Number.EPSILON);
   }
 
+  if (input.living < openBelow) bearable = Math.max(bearable, openBelow - input.living);
+
   return Math.max(Math.min(room, bearable, input.queueLength), 0);
+}
+
+/**
+ * Whether someone may be born right now, between years, without waiting: only
+ * while fewer than `openBelow` are living, and only under the cap.
+ */
+export function isOpenForBirth(input: { living: number; cap: number }, ruleset: Ruleset): boolean {
+  return input.living < ruleset.births.openBelow && input.living < input.cap;
 }
 
 /** The queue entries to admit this year: the front of the line, in order. */

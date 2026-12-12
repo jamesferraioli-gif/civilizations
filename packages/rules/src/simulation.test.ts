@@ -22,6 +22,9 @@ const QUIET: Ruleset = {
   cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
 };
 
+/** As QUIET, without the open door for small worlds: the slow recovery as first designed. */
+const QUIET_CLOSED: Ruleset = { ...QUIET, births: { ...QUIET.births, openBelow: 0 } };
+
 /** The starting ruleset, with gold paid from the first era and no cataclysms, for the gold test. */
 const PAYING: Ruleset = {
   ...RULESET_DEFAULTS,
@@ -267,7 +270,39 @@ describe("a world played forward", () => {
     expect(world.state.regions[0]!.foodReserve).toBeGreaterThan(0);
   });
 
-  it("recovers slowly from near extinction: one birth a year below twenty living", () => {
+  it("recovers slowly from near extinction under the rules as first designed: one birth a year below twenty", () => {
+    // A plague takes all but three in year 30.
+    let world = play(3, 29, { mortality: 0, ruleset: QUIET_CLOSED });
+    const steps = registry(0);
+    registerStep(steps, "cataclysmAndWindfall", {
+      name: "plague",
+      run: (state) =>
+        killCharacters(
+          state,
+          livingCharacters(state)
+            .slice(3)
+            .map((character) => character.id),
+          "plague",
+        ),
+    });
+    const after = runYearSteps(world.state, steps, QUIET_CLOSED);
+    expect(livingCharacters(after)).toHaveLength(3);
+
+    world = {
+      ...world,
+      state: {
+        ...world.state,
+        world: { ...world.state.world, year: 31 },
+        characters: livingCharacters(after),
+        queue: Array.from({ length: 200 }, (_, index) => ({ lineageId: 5000 + index })),
+      },
+    };
+    for (let year = 0; year < 10; year++) world = advance(world, QUIET_CLOSED, 0);
+    expect(world.history.slice(-10).map((year) => year.births)).toEqual(Array(10).fill(1));
+    expect(world.history.at(-1)!.living).toBe(13);
+  });
+
+  it("refills a near-extinct world at once back to twenty, then grows at the yearly rate", () => {
     // A plague takes all but three in year 30.
     let world = play(3, 29, { mortality: 0, ruleset: QUIET });
     const steps = registry(0);
@@ -294,9 +329,10 @@ describe("a world played forward", () => {
         queue: Array.from({ length: 200 }, (_, index) => ({ lineageId: 5000 + index })),
       },
     };
-    for (let year = 0; year < 10; year++) world = advance(world, QUIET, 0);
-    expect(world.history.slice(-10).map((year) => year.births)).toEqual(Array(10).fill(1));
-    expect(world.history.at(-1)!.living).toBe(13);
+    for (let year = 0; year < 3; year++) world = advance(world, QUIET, 0);
+    // 3 living: 17 born at once to reach 20; then 5% of 20 and of 21, rounded up.
+    expect(world.history.slice(-3).map((year) => year.births)).toEqual([17, 1, 2]);
+    expect(world.history.at(-1)!.living).toBe(23);
   });
 
   it("starts from the founder's numbers", () => {

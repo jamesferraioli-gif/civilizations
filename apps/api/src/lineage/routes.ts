@@ -1,5 +1,6 @@
 import { type LineageNameRule, lineageNameSchema } from "@civ/config";
-import { type Database, createLineage } from "@civ/db";
+import { type Database, bornNow, createLineage } from "@civ/db";
+import type { Ruleset } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireUser } from "../auth/plugin";
@@ -8,6 +9,8 @@ export interface LineageDeps {
   db: Database;
   /** Names no lineage may take, from the active ruleset. */
   blockedNames: () => Promise<readonly string[]>;
+  /** The active ruleset. Without it, a new lineage always waits in the queue. */
+  ruleset?: () => Promise<Ruleset>;
   now?: () => Date;
 }
 
@@ -43,11 +46,22 @@ export function installLineage(app: FastifyInstance, deps: LineageDeps): void {
       });
 
       switch (result.status) {
-        case "created":
+        case "created": {
+          // While the world is small nobody waits: the new player is born now.
+          const birth = deps.ruleset
+            ? await bornNow(deps.db, {
+                lineageId: result.lineage.id,
+                ruleset: await deps.ruleset(),
+                now: now(),
+              })
+            : null;
+          const born = birth?.status === "born";
           return reply.code(201).send({
             lineage: { name: result.lineage.name },
-            queue: { position: result.queuePosition },
+            born,
+            queue: born ? null : { position: result.queuePosition },
           });
+        }
         case "name_taken":
           return reply
             .code(409)

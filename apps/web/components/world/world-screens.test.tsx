@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dashboard, QueueStanding, YearReview } from "../../lib/world";
 import { DashboardScreen } from "./dashboard-screen";
@@ -223,6 +223,46 @@ describe("queue waiting screen", () => {
     // Labelled as an estimate, never a promise.
     expect(screen.getByText(/This is an estimate, worked out again every year/)).toBeTruthy();
     expect(screen.getByText("This will be your first life in this world.")).toBeTruthy();
+  });
+
+  it("lets a dead player start again at once while the world is small, after seeing how they died", async () => {
+    const navigate = vi.fn();
+    const requested = serve({
+      "/api/me/queue": () =>
+        json(200, {
+          ...queue(),
+          can_be_born_now: true,
+          last_life: { born_year: 4, died_year: 11, cause_of_death: "sickness", years_lived: 7 },
+        }),
+      "/api/me/born": () => json(201, { status: "born", year: 12 }),
+    });
+    render(<QueueScreen navigate={navigate} />);
+
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+      "The Oakwood lineage lives on",
+    );
+    // The death is still told before the new life starts.
+    expect(screen.getByText("Lived 7 years")).toBeTruthy();
+    // No place in line: there is no line.
+    expect(screen.queryByText("Your place in line")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start your new life now" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/home"));
+    expect(requested).toContain("/api/me/born");
+  });
+
+  it("says so if a new life could not start, for instance when the world just filled up", async () => {
+    serve({
+      "/api/me/queue": () => json(200, { ...queue(), can_be_born_now: true }),
+      "/api/me/born": () =>
+        json(409, {
+          code: "QUEUE_CLOSED",
+          message: "The world is busy enough that new lives begin with the yearly births.",
+        }),
+    });
+    render(<QueueScreen navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start your new life now" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/yearly births/);
   });
 
   it("words the wait for the front of the line, for next year, and for a full world", async () => {

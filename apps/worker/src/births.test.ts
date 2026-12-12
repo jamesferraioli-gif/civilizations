@@ -1,4 +1,4 @@
-import { clearRulesetCache, publishRuleset } from "@civ/db";
+import { bornNow, clearRulesetCache, publishRuleset } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
 import { RULESET_DEFAULTS, killCharacters, registerStep } from "@civ/rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -264,20 +264,96 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     ]);
   });
 
-  it("recovers a nearly extinct world one birth a year, and starts an empty one with a band", async () => {
+  it("refills a nearly extinct world to twenty at once, and starts an empty one with a band", async () => {
     await living(await lineages("alive", 3));
     await enqueue(await lineages("waiting", 30), "2026-12-01T00:00:00Z");
-    for (const expected of [4, 5, 6]) {
-      expect((await resolve()).living).toBe(expected);
-    }
+    // Below twenty, nobody waits: 17 born at once. Then 5% of the living, rounded up.
+    expect(await resolve()).toMatchObject({ births: 17, living: 20 });
+    expect(await resolve()).toMatchObject({ births: 1, living: 21 });
+    expect(await resolve()).toMatchObject({ births: 2, living: 23 });
 
-    // A brand-new world with nobody living: the founding band, not one person.
+    // A brand-new world with nobody living: twenty at once, not one person.
     await database.sql`truncate actions, characters, queue_entries cascade`;
     await enqueue(await lineages("founder", 30), "2026-12-05T00:00:00Z");
     expect(await resolve()).toMatchObject({ births: 20, living: 20 });
-    // From then on, in proportion to the living.
     expect(await resolve()).toMatchObject({ births: 1, living: 21 });
-    expect(await resolve()).toMatchObject({ births: 2, living: 23 });
+  });
+
+  describe("being born at once, between years", () => {
+    const ruleset = () => ({
+      ...RULESET_DEFAULTS,
+      risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+      cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+    });
+    const born = (lineageId: number) =>
+      bornNow(database.db, { lineageId, ruleset: ruleset(), now: clock });
+
+    it("starts a newcomer playing this year while fewer than twenty live", async () => {
+      await living(await lineages("alive", 3));
+      const [newcomer] = await lineages("new", 1);
+      await enqueue([newcomer!], "2026-12-09T12:00:00Z");
+
+      expect(await born(newcomer!)).toMatchObject({ status: "born", year: YEAR });
+      const [row] = await database.sql`
+        select born_year, learn_from_year, gold, region_id from characters
+        where lineage_id = ${newcomer!} and died_year is null
+      `;
+      // As if born at the last midnight: the same first turn and age as that night's births.
+      expect(row).toMatchObject({
+        born_year: YEAR - 1,
+        learn_from_year: YEAR - 1 + 3,
+        gold: 0,
+        region_id: String(homelandId),
+      });
+      expect(await queueIds()).toEqual([]);
+      const [lineage] = await database.sql`select lives from lineages where id = ${newcomer!}`;
+      expect(lineage!.lives).toBe(1);
+
+      // And they are simply one of the living when the year resolves.
+      expect(await resolve()).toMatchObject({ living: 4 });
+    });
+
+    it("brings a dead player straight back while the world is small", async () => {
+      const alive = await lineages("alive", 5);
+      await living(alive);
+      await resolve({
+        registry: (() => {
+          const steps = buildRegistry();
+          registerStep(steps, "cataclysmAndWindfall", {
+            name: "one death",
+            run: (state) => killCharacters(state, [state.characters[0]!.id], "test"),
+          });
+          return steps;
+        })(),
+      });
+      expect(await queueIds()).toEqual([alive[0]!]);
+      expect(await born(alive[0]!)).toMatchObject({ status: "born" });
+      expect(await livingCount()).toBe(5);
+    });
+
+    it("makes newcomers wait for the yearly births once twenty are living", async () => {
+      await living(await lineages("alive", 20));
+      const [newcomer] = await lineages("new", 1);
+      await enqueue([newcomer!], "2026-12-09T12:00:00Z");
+      expect(await born(newcomer!)).toEqual({ status: "closed" });
+      expect(await queueIds()).toEqual([newcomer!]);
+    });
+
+    it("never lets two people take the last place under twenty", async () => {
+      await living(await lineages("alive", 19));
+      const [a, b] = await lineages("new", 2);
+      await enqueue([a!, b!], "2026-12-09T12:00:00Z");
+      const results = await Promise.all([born(a!), born(b!)]);
+      expect(results.map((result) => result.status).sort()).toEqual(["born", "closed"]);
+      expect(await livingCount()).toBe(20);
+    });
+
+    it("does nothing for someone not in the queue", async () => {
+      const [someone] = await lineages("alive", 1);
+      await living([someone!]);
+      expect(await born(someone!)).toEqual({ status: "not_queued" });
+      expect(await livingCount()).toBe(1);
+    });
   });
 
   it("stores a projected birth year on every queue entry and recalculates it each year", async () => {

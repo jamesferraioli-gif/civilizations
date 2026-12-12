@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { eraName } from "../../lib/turn";
 import { type QueueStanding, causeLabel, plural } from "../../lib/world";
 import { QueryProvider } from "../query-provider";
@@ -31,7 +31,7 @@ function QueueLoader({ navigate }: { navigate: (path: string) => void }) {
     else if (error.state === "no_lineage") navigate("/lineage/new");
   }, [error, navigate]);
 
-  if (query.data) return <QueueView loaded={query.data} />;
+  if (query.data) return <QueueView loaded={query.data} navigate={navigate} />;
 
   if (error && error.state === "not_queued") {
     return (
@@ -73,10 +73,105 @@ function waitText(years: number | null): string {
   return `In about ${years} years: roughly ${years} real days after this year resolves.`;
 }
 
-export function QueueView({ loaded }: { loaded: Loaded<QueueStanding> }) {
+/** The last life, if there was one: how long it lasted and how it ended. */
+function LastLife({ data }: { data: QueueStanding }) {
+  return (
+    <section aria-labelledby="last-life-heading" className="rounded-lg border border-stone-800 p-4">
+      <h2 id="last-life-heading" className="text-sm text-stone-400">
+        Your last life
+      </h2>
+      {data.last_life ? (
+        <>
+          <p className="mt-1 text-lg font-semibold">
+            Lived {plural(data.last_life.years_lived, "year")}
+          </p>
+          <p className="mt-1 text-sm text-stone-400">
+            Born in year {data.last_life.born_year}, died in year {data.last_life.died_year}. Cause:{" "}
+            {causeLabel(data.last_life.cause_of_death)}. Gold does not carry over.
+          </p>
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-stone-400">This will be your first life in this world.</p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * While the world is small nobody waits. The player still sees how their last
+ * life ended, then starts the next one when they are ready.
+ */
+function BornNow({ data, navigate }: { data: QueueStanding; navigate: (path: string) => void }) {
+  const [state, setState] = useState<"idle" | "starting" | { error: string }>("idle");
+
+  const start = async () => {
+    setState("starting");
+    try {
+      const response = await fetch("/api/me/born", { method: "POST" });
+      if (response.ok) {
+        navigate("/home");
+        return;
+      }
+      const body = (await response.json().catch(() => null)) as { message?: string } | null;
+      setState({ error: body?.message ?? "That did not work. Try again in a moment." });
+    } catch {
+      setState({ error: "That did not work. Try again in a moment." });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-semibold tracking-tight">
+          {data.last_life ? (
+            <>
+              The <span className="text-amber-200">{data.lineage.name}</span> lineage lives on
+            </>
+          ) : (
+            <>
+              Welcome, <span className="text-amber-200">{data.lineage.name}</span> lineage
+            </>
+          )}
+        </h1>
+        <p className="text-stone-400">
+          The world is still small, so nobody waits. Your new life can begin right now, in year{" "}
+          {data.world.year}.
+        </p>
+      </header>
+
+      <LastLife data={data} />
+
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => void start()}
+          disabled={state === "starting"}
+          className="w-full rounded-md bg-amber-200 px-4 py-3 text-lg font-semibold text-stone-900 disabled:opacity-60 sm:w-auto"
+        >
+          {state === "starting" ? "Starting…" : "Start your new life now"}
+        </button>
+        {typeof state === "object" && (
+          <p role="alert" className="text-sm text-red-300">
+            {state.error}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function QueueView({
+  loaded,
+  navigate = go,
+}: {
+  loaded: Loaded<QueueStanding>;
+  navigate?: (path: string) => void;
+}) {
   const { data, clockOffsetMs } = loaded;
   const serverNow = useServerNow(clockOffsetMs);
   const { queue } = data;
+
+  if (data.can_be_born_now) return <BornNow data={data} navigate={navigate} />;
 
   return (
     <div className="space-y-6">
@@ -131,29 +226,7 @@ export function QueueView({ loaded }: { loaded: Loaded<QueueStanding> }) {
           resolving={data.resolving}
           label="Next births in"
         />
-        <section
-          aria-labelledby="last-life-heading"
-          className="rounded-lg border border-stone-800 p-4"
-        >
-          <h2 id="last-life-heading" className="text-sm text-stone-400">
-            Your last life
-          </h2>
-          {data.last_life ? (
-            <>
-              <p className="mt-1 text-lg font-semibold">
-                Lived {plural(data.last_life.years_lived, "year")}
-              </p>
-              <p className="mt-1 text-sm text-stone-400">
-                Born in year {data.last_life.born_year}, died in year {data.last_life.died_year}.
-                Cause: {causeLabel(data.last_life.cause_of_death)}. Gold does not carry over.
-              </p>
-            </>
-          ) : (
-            <p className="mt-1 text-sm text-stone-400">
-              This will be your first life in this world.
-            </p>
-          )}
-        </section>
+        <LastLife data={data} />
       </div>
 
       <p className="text-sm text-stone-400">
