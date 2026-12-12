@@ -314,6 +314,24 @@ export function EffectsLayer({
   );
 }
 
+/** Where the sun sits, relative to the point the camera looks at. */
+const SUN = { x: 140, y: 260, z: 90 };
+
+/**
+ * How much ground the sun's shadow covers, how big one shadow pixel is there,
+ * and how far shadows are nudged to stop the ground shading itself.
+ *
+ * The nudge must stay a pixel or two. A fixed large one (it was 0.6 world units,
+ * a third of a person's height) pushes every shadow away from what casts it, so
+ * people and tents seem to float above theirs.
+ */
+export function shadowLayout(distance: number, mapSize: number) {
+  // Up close the shadow covers little ground, so it is sharp where it is seen.
+  const reach = Math.min(420, Math.max(30, distance * 1.2));
+  const texel = (reach * 2) / mapSize;
+  return { reach, texel, normalBias: texel * 1.2 };
+}
+
 /**
  * The light over the whole map: a sun that casts soft shadows around wherever
  * the camera is looking, and light from the sky. A golden age warms both; a
@@ -333,20 +351,24 @@ export function SceneLights({
 
   useFrame(() => {
     const target = light.current;
-    if (!target) return;
+    if (!target || shadows <= 0) return;
     const { x, z, distance } = cameraFocus;
-    target.position.set(x + 140, 260, z + 90);
-    target.target.position.set(x, 0, z);
+    const layout = shadowLayout(distance, shadows);
+    // Move in whole shadow pixels, so shadows stay put while the camera glides
+    // instead of shimmering and sliding over the ground.
+    const sx = Math.round(x / layout.texel) * layout.texel;
+    const sz = Math.round(z / layout.texel) * layout.texel;
+    target.position.set(sx + SUN.x, SUN.y, sz + SUN.z);
+    target.target.position.set(sx, 0, sz);
     target.target.updateMatrixWorld();
-    // The shadow covers what is on screen, and no more: sharper close in.
-    const reach = Math.min(420, Math.max(70, distance * 1.1));
     const camera = target.shadow.camera;
-    if (camera.right !== reach) {
-      camera.left = -reach;
-      camera.right = reach;
-      camera.top = reach;
-      camera.bottom = -reach;
+    if (camera.right !== layout.reach) {
+      camera.left = -layout.reach;
+      camera.right = layout.reach;
+      camera.top = layout.reach;
+      camera.bottom = -layout.reach;
       camera.updateProjectionMatrix();
+      target.shadow.normalBias = layout.normalBias;
     }
   });
 
@@ -365,8 +387,7 @@ export function SceneLights({
         shadow-mapSize-height={shadows || 512}
         shadow-camera-near={10}
         shadow-camera-far={800}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.6}
+        shadow-bias={-0.0002}
       />
     </>
   );
