@@ -173,7 +173,7 @@ describe("dashboard", () => {
     expect(await screen.findByText("The year is resolving")).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Wait on the resolving screen" }).getAttribute("href"),
-    ).toBe("/resolving?next=/dashboard");
+    ).toBe("/resolving?next=%2Fworld%3Fpanel%3Ddashboard");
   });
 
   it("handles a world with no resolved year, and no world at all", async () => {
@@ -306,9 +306,7 @@ describe("resolving screen", () => {
     expect(screen.getByRole("link", { name: "Go to your turn" }).getAttribute("href")).toBe(
       "/home",
     );
-    expect(screen.getByRole("link", { name: "See the world" }).getAttribute("href")).toBe(
-      "/dashboard",
-    );
+    expect(screen.getByRole("link", { name: "See the world" }).getAttribute("href")).toBe("/world");
     // With nowhere to return to, it does not move by itself.
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -359,7 +357,7 @@ describe("landing page", () => {
       "/sign-in",
     );
     expect(screen.getByRole("link", { name: "Watch the world" }).getAttribute("href")).toBe(
-      "/dashboard",
+      "/world",
     );
     expect(screen.getByText(/You do not need an account to watch/)).toBeTruthy();
   });

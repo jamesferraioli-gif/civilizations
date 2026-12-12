@@ -4,19 +4,23 @@
  * results.
  *
  *   one finger, or drag with a mouse or trackpad     move over the land
- *   two fingers on a touch screen                    pinch to zoom, twist to turn,
- *                                                    slide both up or down to tilt
+ *   two fingers on a touch screen                    slide sideways or twist to turn,
+ *                                                    slide up or down to tilt, pinch to zoom
+ *   trackpad: two-finger swipe                       sideways turns, up and down tilts
  *   trackpad: pinch                                  zoom
- *   trackpad: two-finger swipe                       up and down zoom, sideways turns
  *   mouse wheel                                      zoom
  *   Shift-drag, Ctrl-drag or right-drag              turn and tilt
  *   on-screen buttons                                zoom, turn and tilt
+ *
+ * Two fingers never move the land: one finger does that. So two fingers are
+ * always about the view, the same on a phone and on a trackpad.
  */
 
-/** What one wheel event asks for: multiply the distance by `zoom`, add `yaw` radians. */
+/** What one wheel event asks for: multiply the distance by `zoom`, add `yaw` and `pitch` radians. */
 export interface WheelIntent {
   zoom: number;
   yaw: number;
+  pitch: number;
 }
 
 export interface WheelLike {
@@ -35,9 +39,9 @@ const PAGE_PIXELS = 800;
 export const WHEEL_NOTCH_ZOOM = 1.35;
 /** A full trackpad pinch (about 100 px of delta) zooms by about this much. */
 const PINCH_PER_PIXEL = 0.012;
-/** A trackpad swipe: per pixel, zoom and turn. */
-const SWIPE_ZOOM_PER_PIXEL = 0.006;
-const SWIPE_TURN_PER_PIXEL = 0.006;
+/** A trackpad swipe: per pixel, turn and tilt. */
+const SWIPE_TURN_PER_PIXEL = 0.008;
+const SWIPE_TILT_PER_PIXEL = 0.005;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -61,17 +65,21 @@ export function wheelIntent(event: WheelLike): WheelIntent {
   if (event.ctrlKey) {
     // A trackpad pinch (or Ctrl and the wheel): spreading the fingers gives a
     // negative delta and should bring the land closer.
-    return { zoom: Math.exp(clamp(dy, -60, 60) * PINCH_PER_PIXEL), yaw: 0 };
+    return { zoom: Math.exp(clamp(dy, -60, 60) * PINCH_PER_PIXEL), yaw: 0, pitch: 0 };
   }
   if (isTrackpad(event)) {
+    // Two fingers swiping: sideways turns, up and down tilts. Whichever way the
+    // fingers mostly move wins, so a turn does not wobble the tilt.
+    const sideways = Math.abs(dx) >= Math.abs(dy);
     return {
-      zoom: Math.exp(clamp(dy, -80, 80) * SWIPE_ZOOM_PER_PIXEL),
-      yaw: clamp(dx, -80, 80) * SWIPE_TURN_PER_PIXEL,
+      zoom: 1,
+      yaw: sideways ? clamp(dx, -80, 80) * SWIPE_TURN_PER_PIXEL : 0,
+      pitch: sideways ? 0 : -clamp(dy, -80, 80) * SWIPE_TILT_PER_PIXEL,
     };
   }
   // A mouse wheel: a steady step per notch, however the browser counts them.
   const notches = clamp(dy / 100, -3, 3);
-  return { zoom: Math.pow(WHEEL_NOTCH_ZOOM, notches), yaw: 0 };
+  return { zoom: Math.pow(WHEEL_NOTCH_ZOOM, notches), yaw: 0, pitch: 0 };
 }
 
 export interface Point {
@@ -87,12 +95,10 @@ export interface TwoFingerIntent {
   yaw: number;
   /** Radians to tilt; positive looks more from above. */
   pitch: number;
-  /** How far the midpoint moved, in pixels, to move over the land. */
-  panX: number;
-  panY: number;
 }
 
-const TILT_PER_PIXEL = 0.006;
+const TOUCH_TURN_PER_PIXEL = 0.008;
+const TOUCH_TILT_PER_PIXEL = 0.005;
 
 export function twoFingerIntent(
   before: readonly [Point, Point],
@@ -104,28 +110,27 @@ export function twoFingerIntent(
   const spread1 = Math.hypot(a1.x - b1.x, a1.y - b1.y);
   const angle0 = Math.atan2(b0.y - a0.y, b0.x - a0.x);
   const angle1 = Math.atan2(b1.y - a1.y, b1.x - a1.x);
-  let turn = angle1 - angle0;
-  if (turn > Math.PI) turn -= 2 * Math.PI;
-  if (turn < -Math.PI) turn += 2 * Math.PI;
+  let twist = angle1 - angle0;
+  if (twist > Math.PI) twist -= 2 * Math.PI;
+  if (twist < -Math.PI) twist += 2 * Math.PI;
 
-  const moveA = { x: a1.x - a0.x, y: a1.y - a0.y };
-  const moveB = { x: b1.x - b0.x, y: b1.y - b0.y };
-  const midX = (moveA.x + moveB.x) / 2;
-  const midY = (moveA.y + moveB.y) / 2;
+  // How far the pair moved together: the midpoint.
+  const midX = (a1.x - a0.x + b1.x - b0.x) / 2;
+  const midY = (a1.y - a0.y + b1.y - b0.y) / 2;
+  const slide = Math.hypot(midX, midY);
 
-  // Both fingers sliding up or down together is a tilt, as in map apps. Anything
-  // else (a pinch, a twist, a slide sideways) moves the land instead.
-  const together = moveA.y * moveB.y > 0;
-  const vertical = Math.abs(midY) > Math.abs(midX) * 1.5;
-  const steady = Math.abs(spread1 - spread0) < Math.max(4, Math.abs(midY) * 0.5);
-  const tilting = together && vertical && steady;
+  // A pinch changes the spread more than it moves the pair: then it only zooms,
+  // and stray movement of the midpoint is ignored.
+  const pinching = Math.abs(spread1 - spread0) > Math.max(2, slide);
+  const zoom = spread0 > 0 && spread1 > 0 ? spread0 / spread1 : 1;
+  if (pinching) return { zoom, yaw: twist, pitch: 0 };
 
+  // Sliding both fingers: sideways turns, up and down tilts, whichever is more.
+  const sideways = Math.abs(midX) >= Math.abs(midY);
   return {
-    zoom: spread0 > 0 && spread1 > 0 ? spread0 / spread1 : 1,
-    yaw: turn,
-    pitch: tilting ? -midY * TILT_PER_PIXEL : 0,
-    panX: tilting ? 0 : midX,
-    panY: tilting ? 0 : midY,
+    zoom,
+    yaw: twist + (sideways ? -midX * TOUCH_TURN_PER_PIXEL : 0),
+    pitch: sideways ? 0 : midY * TOUCH_TILT_PER_PIXEL,
   };
 }
 

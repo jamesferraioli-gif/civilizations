@@ -11,7 +11,7 @@ full "done when" list was not supplied; check this against the list on the board
 | It contains totals only: no player, lineage, action or gold                                                                                                         | same                                                |
 | The dead are not counted as living; undiscovered regions are not listed                                                                                             | same                                                |
 | `resolving` is true after the deadline and while a tick run is running                                                                                              | same                                                |
-| `/dashboard` shows all of it, with a countdown from server time                                                                                                     | `apps/web/components/world/world-screens.test.tsx`  |
+| The dashboard window in the world view (`/dashboard` redirects there) shows all of it, with a countdown from server time                                            | `apps/web/components/world/world-screens.test.tsx`  |
 | The page reloads when a year resolves                                                                                                                               | same                                                |
 | No resolved year yet, and no world at all, each have their own message                                                                                              | same                                                |
 

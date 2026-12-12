@@ -7,13 +7,9 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
     ? [
         ["/home", "Your turn"],
         ["/world", "World"],
-        ["/dashboard", "Dashboard"],
         ["/review", "Last year"],
       ]
-    : [
-        ["/world", "World"],
-        ["/dashboard", "Dashboard"],
-      ];
+    : [["/world", "World"]];
 
   return (
     <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

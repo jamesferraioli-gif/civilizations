@@ -57,9 +57,9 @@ export function DashboardLoader() {
 
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-lg border border-stone-800 p-4">
+    <div className="rounded-lg border border-stone-800 p-3">
       <dt className="text-sm text-stone-400">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+      <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
       {note && <p className="mt-1 text-xs text-stone-500">{note}</p>}
     </div>
   );
@@ -72,15 +72,15 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
   const recent = [...data.history].reverse().slice(0, 10);
 
   return (
-    <div className="space-y-6">
+    <div className="@container space-y-5">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <h2 className="text-2xl font-semibold tracking-tight">
           Year {data.world.year} of the {eraName(data.world.era)}
-        </h1>
+        </h2>
         <p className="mt-1 text-stone-400">World {data.world.number}</p>
       </header>
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
         <Stat label="Year" value={String(data.world.year)} />
         <Stat label="Era" value={eraName(data.world.era)} note={`Era ${data.world.era}`} />
         <Stat
@@ -134,21 +134,21 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-3">
         <DeadlineCountdown
           deadlineAt={data.deadline_at}
           serverNow={serverNow}
           resolving={data.resolving}
           label="Until this year ends"
-          resolvingHref="/resolving?next=/dashboard"
+          resolvingHref={`/resolving?next=${encodeURIComponent("/world?panel=dashboard")}`}
         />
         <section
           aria-labelledby="last-year-heading"
-          className="rounded-lg border border-stone-800 p-4 md:col-span-2"
+          className="rounded-lg border border-stone-800 p-4 @2xl:col-span-2"
         >
-          <h2 id="last-year-heading" className="text-sm text-stone-400">
+          <h3 id="last-year-heading" className="text-sm text-stone-400">
             Last year
-          </h2>
+          </h3>
           {last ? (
             <>
               <p className="mt-1 text-lg font-semibold">
@@ -175,13 +175,13 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
       </div>
 
       <section aria-labelledby="regions-heading">
-        <h2 id="regions-heading" className="mb-2 text-lg font-semibold">
+        <h3 id="regions-heading" className="mb-2 text-lg font-semibold">
           Regions
-        </h2>
+        </h3>
         {data.regions.length === 0 ? (
           <p className="text-sm text-stone-400">No region has been discovered.</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             {data.regions.map((region) => (
               <li key={region.id} className="rounded-lg border border-stone-800 p-4">
                 <p className="font-medium">{region.name}</p>
@@ -196,9 +196,9 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
 
       {recent.length > 0 && (
         <section aria-labelledby="history-heading">
-          <h2 id="history-heading" className="mb-2 text-lg font-semibold">
+          <h3 id="history-heading" className="mb-2 text-lg font-semibold">
             Recent years
-          </h2>
+          </h3>
           <div className="overflow-x-auto rounded-lg border border-stone-800">
             <table className="w-full text-left text-sm">
               <thead className="text-stone-400">

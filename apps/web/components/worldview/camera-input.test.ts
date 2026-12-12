@@ -39,13 +39,22 @@ describe("the wheel", () => {
     expect(wheelIntent(wheel(10, { ctrlKey: true })).yaw).toBe(0);
   });
 
-  it("turns on a sideways trackpad swipe and zooms on an up-and-down one", () => {
+  it("turns on a sideways trackpad swipe and tilts on an up-and-down one, without zooming", () => {
     const sideways = wheelIntent(wheel(0, { deltaX: 20 }));
     expect(sideways.yaw).not.toBe(0);
+    expect(sideways.pitch).toBe(0);
     expect(sideways.zoom).toBe(1);
     const down = wheelIntent(wheel(20));
     expect(down.yaw).toBe(0);
-    expect(down.zoom).toBeGreaterThan(1);
+    expect(down.pitch).not.toBe(0);
+    expect(down.zoom).toBe(1);
+    // Mostly sideways with a little drift turns only.
+    expect(wheelIntent(wheel(3, { deltaX: 20 })).pitch).toBe(0);
+  });
+
+  it("still zooms with a mouse wheel", () => {
+    expect(wheelIntent(wheel(100)).pitch).toBe(0);
+    expect(wheelIntent(wheel(100)).yaw).toBe(0);
   });
 
   it("never jumps on a huge delta", () => {
@@ -57,9 +66,21 @@ describe("the wheel", () => {
 describe("two fingers", () => {
   const p = (x: number, y: number) => ({ x, y });
 
-  it("zoom in when spread apart and out when pinched together", () => {
-    expect(twoFingerIntent([p(100, 100), p(200, 100)], [p(50, 100), p(250, 100)]).zoom).toBe(0.5);
+  it("zoom in when spread apart and out when pinched together, and nothing else", () => {
+    const apart = twoFingerIntent([p(100, 100), p(200, 100)], [p(50, 100), p(250, 100)]);
+    expect(apart.zoom).toBe(0.5);
+    expect(apart.yaw).toBe(0);
+    expect(apart.pitch).toBe(0);
     expect(twoFingerIntent([p(50, 100), p(250, 100)], [p(100, 100), p(200, 100)]).zoom).toBe(2);
+  });
+
+  it("turn when both slide sideways, one way and the other", () => {
+    const right = twoFingerIntent([p(100, 200), p(200, 200)], [p(130, 200), p(230, 200)]);
+    expect(right.yaw).toBeLessThan(0);
+    expect(right.pitch).toBe(0);
+    expect(right.zoom).toBe(1);
+    const left = twoFingerIntent([p(100, 200), p(200, 200)], [p(70, 200), p(170, 200)]);
+    expect(left.yaw).toBeGreaterThan(0);
   });
 
   it("turn when twisted", () => {
@@ -70,20 +91,14 @@ describe("two fingers", () => {
 
   it("tilt when both slide up or down together", () => {
     const up = twoFingerIntent([p(100, 200), p(200, 200)], [p(100, 170), p(200, 170)]);
-    expect(up.pitch).toBeGreaterThan(0);
-    expect(up.panY).toBe(0);
+    expect(up.pitch).toBeLessThan(0);
+    expect(up.yaw).toBe(0);
     const down = twoFingerIntent([p(100, 200), p(200, 200)], [p(100, 230), p(200, 230)]);
-    expect(down.pitch).toBeLessThan(0);
+    expect(down.pitch).toBeGreaterThan(0);
   });
 
-  it("move over the land when both slide sideways", () => {
-    const side = twoFingerIntent([p(100, 200), p(200, 200)], [p(130, 200), p(230, 200)]);
-    expect(side.pitch).toBe(0);
-    expect(side.panX).toBe(30);
-  });
-
-  it("do not tilt during a pinch", () => {
-    const pinch = twoFingerIntent([p(100, 200), p(200, 200)], [p(80, 190), p(220, 190)]);
+  it("do not tilt or turn from a wobble during a pinch", () => {
+    const pinch = twoFingerIntent([p(100, 200), p(200, 200)], [p(80, 197), p(222, 197)]);
     expect(pinch.pitch).toBe(0);
     expect(pinch.zoom).toBeLessThan(1);
   });
