@@ -93,6 +93,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
         ...RULESET_DEFAULTS,
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+        // The yearly rate on its own: the queue boost has its own test below.
+        births: { ...RULESET_DEFAULTS.births, queueShare: 0 },
       },
       { notes: "test" },
     );
@@ -121,7 +123,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     expect(await queue()).toHaveLength(495);
 
     const [summary] = await database.sql`select summary from year_results where year = ${YEAR}`;
-    expect(summary!.summary.births).toEqual({ born: 5, waiting: 495, populationCap: 1000 });
+    expect(summary!.summary.births).toEqual({
+      born: 5,
+      waiting: 495,
+      populationCap: 1000,
+      newAge: false,
+    });
   });
 
   it("admits strictly in order of joined_at, with ties broken by id", async () => {
@@ -277,6 +284,37 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     await enqueue(await lineages("founder", 30), "2026-12-05T00:00:00Z");
     expect(await resolve()).toMatchObject({ births: 20, living: 20 });
     expect(await resolve()).toMatchObject({ births: 1, living: 21 });
+  });
+
+  it("lets a long queue in faster, with a baby boom in the first year of a new age", async () => {
+    await publishRuleset(
+      database.db,
+      {
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+        cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+      },
+      { notes: "with the queue boost" },
+    );
+    clearRulesetCache();
+    // The world entered era 2 in the year just resolved.
+    await database.sql`update worlds set era = 2 where id = ${worldId}`;
+    await database.sql`
+      insert into year_results (world_id, year, summary) values
+        (${worldId}, ${YEAR - 2}, '{"era": 1}'),
+        (${worldId}, ${YEAR - 1}, '{"era": 2}')
+    `;
+    await living(await lineages("alive", 200));
+    await enqueue(await lineages("waiting", 500), "2026-12-01T00:00:00Z");
+
+    // 10 from the rate and 50 from the queue, tripled: 180, held to the ceiling of
+    // a quarter of the living, tripled: 150.
+    expect(await resolve()).toMatchObject({ births: 150, living: 350 });
+    const [summary] = await database.sql`select summary from year_results where year = ${YEAR}`;
+    expect(summary!.summary.births).toMatchObject({ born: 150, newAge: true });
+
+    // The boom lasts one year: then 18 from the rate and 35 from the queue.
+    expect(await resolve()).toMatchObject({ births: 53, living: 403 });
   });
 
   describe("being born at once, between years", () => {

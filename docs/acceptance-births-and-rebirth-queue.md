@@ -19,6 +19,11 @@ run in CI on every push.
 
 Notes on individual items:
 
+- **Later change.** Items 1, 3 and 4 describe the yearly rate as first designed. Births now
+  also take a share of the queue, multiply in a new age, and have no waiting below 20
+  living (see docs/ruleset.md). The tests for these items run with the queue boost and the
+  open door switched off, so they still check the rate itself.
+
 - **3.** The die-off year itself has 5 births (births come before attrition, from the 100
   then living). The year after has 45 living (40 survivors and 5 newborns), so 3 are born.
 - **4.** Below 20 living, the 5 percent rate gives less than one, so `minBirths` applies. At

@@ -363,7 +363,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           position: 1,
           length: 6,
           joined_at: "2026-12-01T00:00:00.000Z",
-          // 100 living: five are born when this year resolves.
+          // 100 living: five from the yearly rate and one from the queue boost
+          // are born when this year resolves.
           projected_birth_year: YEAR,
           years_to_wait: 0,
           is_estimate: true,
@@ -372,12 +373,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         last_life: null,
       });
 
-      // Sixth in line: one year later.
+      // Sixth in line: the queue boost lets the whole short line in this year.
       expect((await get("/api/me/queue", sixth)).json().queue).toMatchObject({
         position: 6,
         length: 6,
-        projected_birth_year: YEAR + 1,
-        years_to_wait: 1,
+        projected_birth_year: YEAR,
+        years_to_wait: 0,
       });
     });
 

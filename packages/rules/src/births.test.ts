@@ -8,6 +8,7 @@ import {
   births,
   birthsAllowed,
   createStepRegistry,
+  isNewAge,
   isOpenForBirth,
   killCharacters,
   populationCap,
@@ -17,8 +18,12 @@ import {
   stepContext,
 } from "./index";
 
-const ruleset: Ruleset = RULESET_DEFAULTS;
-/** The rules without the open door for small worlds, as first designed. */
+/** The yearly rate on its own, without the queue boost, for the tests of the rate itself. */
+const ruleset: Ruleset = {
+  ...RULESET_DEFAULTS,
+  births: { ...RULESET_DEFAULTS.births, queueShare: 0 },
+};
+/** The rules as first designed: no queue boost and no open door for small worlds. */
 const closed: Ruleset = { ...ruleset, births: { ...ruleset.births, openBelow: 0 } };
 
 const people = (count: number): YearCharacter[] =>
@@ -142,6 +147,63 @@ describe("births", () => {
     expect(isOpenForBirth({ living: 5, cap: 1000 }, closed)).toBe(false);
   });
 
+  describe("at scale", () => {
+    const rules = RULESET_DEFAULTS;
+    const allowed = (living: number, queueLength: number, cap: number, newAge = false) =>
+      birthsAllowed({ living, cap, queueLength, newAge }, rules);
+
+    it("adds a share of the queue to the yearly rate, so a long line clears faster", () => {
+      // 200 living, 500 waiting: 10 from the rate and 50 from the queue.
+      expect(allowed(200, 500, 10_000)).toBe(50);
+      // A short queue barely adds anything.
+      expect(allowed(200, 5, 10_000)).toBe(5);
+    });
+
+    it("never grows the world more than a quarter in a year, but always allows the rate", () => {
+      // 100 living, 5,000 waiting: 5 + 500 wanted, at most 25 allowed.
+      expect(allowed(100, 5_000, 10_000)).toBe(25);
+    });
+
+    it("triples births, and the ceiling, in the first year of a new age", () => {
+      expect(allowed(200, 500, 10_000, true)).toBe(150);
+      expect(allowed(100, 5_000, 10_000, true)).toBe(75);
+    });
+
+    it("handles a million living and three million waiting", () => {
+      // Wanted: 50,000 + 300,000. Ceiling: 250,000. Most a year: 100,000.
+      expect(allowed(1_000_000, 3_000_000, 2_000_000)).toBe(100_000);
+      // Even a new age never passes the most a year.
+      expect(allowed(1_000_000, 3_000_000, 2_000_000, true)).toBe(100_000);
+      // And never the cap: a full world only replaces its dead.
+      expect(allowed(999_990, 3_000_000, 1_000_000)).toBe(10);
+      expect(allowed(1_000_000, 3_000_000, 1_000_000)).toBe(0);
+    });
+
+    it("gets slower in relative terms, never faster, as the queue grows past what a day can take", () => {
+      let last = 0;
+      for (const queue of [1_000, 10_000, 100_000, 1_000_000, 10_000_000]) {
+        const born = allowed(500_000, queue, 5_000_000);
+        expect(born).toBeGreaterThanOrEqual(last);
+        expect(born).toBeLessThanOrEqual(100_000);
+        last = born;
+      }
+    });
+
+    it("knows a new age only for its first year, and never for the first era", () => {
+      const world = (year: number, era: number, eraStartedYear: number | null) => ({
+        year,
+        era,
+        eraStartedYear,
+      });
+      expect(isNewAge(world(40, 2, 40), rules)).toBe(true);
+      expect(isNewAge(world(41, 2, 40), rules)).toBe(false);
+      expect(isNewAge(world(5, 1, 1), rules)).toBe(false);
+      expect(isNewAge(world(40, 2, null), rules)).toBe(false);
+      const off = { ...rules, births: { ...rules.births, newAgeYears: 0 } };
+      expect(isNewAge(world(40, 2, 40), off)).toBe(false);
+    });
+  });
+
   it("admits nobody from an empty queue", () => {
     expect(birthsAllowed({ living: 0, cap: 1000, queueLength: 0 }, ruleset)).toBe(0);
     expect(birthsAllowed({ living: 100, cap: 1000, queueLength: 0 }, ruleset)).toBe(0);
@@ -183,7 +245,12 @@ describe("births", () => {
     expect(after.births).toEqual(
       [1000, 1001, 1002, 1003, 1004].map((lineageId) => ({ lineageId, regionId: 1 })),
     );
-    expect(after.summary.births).toEqual({ born: 5, waiting: 5, populationCap: 1000 });
+    expect(after.summary.births).toEqual({
+      born: 5,
+      waiting: 5,
+      populationCap: 1000,
+      newAge: false,
+    });
 
     const lost = { ...state(100, 10), regions: [] };
     expect(births.run(lost, stepContext(state(100, 10).world, "births", ruleset)).births).toEqual(

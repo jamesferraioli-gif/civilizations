@@ -148,6 +148,26 @@ export const rulesetSchema = z.strictObject({
      */
     openBelow: z.number().int().min(0),
     /**
+     * Share of the queue born each year on top of the yearly rate, so a long
+     * line clears faster than one that is short.
+     */
+    queueShare: fraction,
+    /**
+     * Most births in a year, as a share of the living: the world grows at most
+     * this much in a day, so newcomers never swamp it. The yearly rate is
+     * always allowed in full.
+     */
+    maxGrowthRate: fraction,
+    /** In the first years of a new era, births and the growth ceiling are multiplied by this. */
+    newAgeMultiplier: z.number().min(1),
+    /** How many years a new age's baby boom lasts. 0 switches it off. */
+    newAgeYears: z.number().int().min(0),
+    /**
+     * Most births in any one year, however large the world and its queue: one
+     * midnight never has to create more characters than this.
+     */
+    maxBirthsPerYear: wholePositive,
+    /**
      * Most characters that may be alive at once, by era number. An era with no
      * entry uses the nearest earlier one. The cap never falls when people die.
      */

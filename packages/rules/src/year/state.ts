@@ -83,6 +83,11 @@ export interface YearState {
     outputMultiplier: number;
     /** The last year the output multiplier applies to, or null when none does. */
     outputPenaltyUntilYear: number | null;
+    /**
+     * The first year resolved in the current era, or null if none has been yet.
+     * A new age brings a baby boom for its first years.
+     */
+    eraStartedYear?: number | null;
   };
   regions: readonly YearRegion[];
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */

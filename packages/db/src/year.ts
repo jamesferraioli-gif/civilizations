@@ -269,6 +269,20 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .where(eq(queueEntries.worldId, world.id))
     .orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
 
+  // The first year played in the current era: the year after the first result
+  // that recorded it. A new age's baby boom is counted from there.
+  const [eraStart] = await tx
+    .select({ year: sql<number | null>`min(${yearResults.year})` })
+    .from(yearResults)
+    .where(
+      and(
+        eq(yearResults.worldId, world.id),
+        sql`(${yearResults.summary}->>'era')::int = ${world.era}`,
+      ),
+    );
+  const eraStartedYear =
+    eraStart?.year === null || eraStart?.year === undefined ? null : Number(eraStart.year) + 1;
+
   return {
     world: {
       id: world.id,
@@ -280,6 +294,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       lastCataclysmYear: world.lastCataclysmYear,
       outputMultiplier: world.outputMultiplier,
       outputPenaltyUntilYear: world.outputPenaltyUntilYear,
+      eraStartedYear,
     },
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
