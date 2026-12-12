@@ -464,6 +464,36 @@ describe("year in review", () => {
     );
   });
 
+  it("explains why the year went as it did, when the server says", () => {
+    const base = review(lived);
+    render(
+      <ReviewView
+        review={{
+          ...base,
+          world_year: {
+            ...base.world_year,
+            reasons: [
+              "Food ran out. 25 was grown and 100 was needed, and the store was emptied: 75% of what was needed was missing.",
+              "25 people starved because the food ran out.",
+            ],
+          },
+        }}
+      />,
+    );
+    const world = screen.getByRole("region", { name: "The world that year" });
+    expect(within(world).getByRole("heading", { name: "Why" })).toBeTruthy();
+    expect(
+      within(world)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "•Food ran out. 25 was grown and 100 was needed, and the store was emptied: 75% of what was needed was missing.",
+      "•25 people starved because the food ran out.",
+    ]);
+    // The reasons replace the bare food line.
+    expect(world.textContent).not.toContain("gathered");
+  });
+
   it("says when the default action was played for a missed turn", () => {
     render(
       <ReviewView

@@ -176,7 +176,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
         knowledge: { discoveries: 0, gained: 0, total: 3 },
         // No project exists to take the labour.
         labour: { total: 3, unspent: 3 },
-        stability: { before: 60, after: 65 },
+        stability: {
+          before: 60,
+          after: 65,
+          changes: { hunger: 0, missedTurns: 0, crowding: 0, surplus: 0, recovery: 5 },
+        },
         // 11 in store would not feed 20 people for a year.
         indicators: { foodReserveLow: true },
       });
@@ -554,6 +558,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       const summary = await summaryOf();
       expect(summary.starvation).toMatchObject({ deaths: row!.n });
       expect(summary.deathsByCause.starvation).toBe(row!.n);
+      // The year explains itself from these totals.
+      expect(summary.births.heldBack).toBe("famine");
+      expect(summary.tally.stability.changes.hunger).toBeLessThan(0);
     });
   });
 

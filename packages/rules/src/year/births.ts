@@ -215,6 +215,13 @@ export const births: YearStepHandler = {
         waiting: state.queue.length - admitted.length,
         populationCap: populationCap(ruleset, state.world.era),
         newAge: isNewAge(state.world, ruleset),
+        // Why fewer were born than usual, if they were: published so the year can explain itself.
+        heldBack:
+          yearShortfall(state) > 0
+            ? "famine"
+            : state.world.stability < ruleset.attrition.stabilityFloor
+              ? "unrest"
+              : null,
       },
     );
   },

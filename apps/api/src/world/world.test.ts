@@ -218,6 +218,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           food: null,
           food_reserve_low: false,
           cataclysm: null,
+          reasons: expect.any(Array),
         },
         history: [
           { year: YEAR - 2, population_end: 11, births: 1, deaths: 0 },
@@ -511,6 +512,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           food: null,
           food_reserve_low: false,
           cataclysm: null,
+          reasons: expect.any(Array),
         },
         previous_year: YEAR - 2,
         next_year: null,

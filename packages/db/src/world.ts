@@ -1,3 +1,4 @@
+import { explainYear } from "./explain";
 import { type Ruleset, populationCap, projectBirthYears } from "@civ/rules";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database, Executor } from "./client";
@@ -126,6 +127,8 @@ export interface YearTotals {
   foodReserveLow: boolean;
   /** The cataclysm that struck that year, if one did. */
   cataclysm: { type: string; name: string; tier: string } | null;
+  /** Why the year went as it did, in plain sentences. Totals only. */
+  reasons: string[];
 }
 
 function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): YearTotals {
@@ -142,6 +145,7 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
   const food = summary.tally?.food;
   const struck = summary.cataclysm;
   return {
+    reasons: explainYear(row.summary),
     year: row.year,
     resolvedAt: row.resolvedAt,
     populationStart: summary.population?.start ?? 0,

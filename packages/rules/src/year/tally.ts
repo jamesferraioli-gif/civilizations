@@ -75,7 +75,7 @@ export interface TallyResult {
   knowledge: { discoveries: number; gained: number; total: number };
   /** One unit for each Build. With no project to take it, all of it is unspent. */
   labour: { total: number; unspent: number };
-  stability: { before: number; after: number };
+  stability: { before: number; after: number; changes: StabilityChanges };
   indicators: {
     /** True when the food in store would not feed the living for one year. */
     foodReserveLow: boolean;
@@ -102,14 +102,24 @@ export interface StabilityPressures {
  * missed turns, crowding and a hoarded surplus each pull it down instead, by
  * more the worse they are, added together.
  */
-export function nextStability(
-  current: number,
+/**
+ * What moved stability this year, in points: each pressure as a loss (0 or
+ * negative), or the recovery of a calm year. Totals only, so safe to publish.
+ */
+export interface StabilityChanges {
+  hunger: number;
+  missedTurns: number;
+  crowding: number;
+  surplus: number;
+  recovery: number;
+}
+
+export function stabilityChanges(
   food: { needed: number; shortfall: number },
   ruleset: Ruleset,
   pressures: StabilityPressures = {},
-): number {
+): StabilityChanges {
   const {
-    max,
     recoveryPerYear,
     shortfallPenalty,
     missedTurnPenalty,
@@ -120,13 +130,27 @@ export function nextStability(
   const hunger = food.shortfall > 0 && food.needed > 0 ? food.shortfall / food.needed : 0;
   const missed =
     Math.max((pressures.missedShare ?? 0) - missedTurnTolerance, 0) / (1 - missedTurnTolerance);
-  const loss =
-    shortfallPenalty * hunger +
-    missedTurnPenalty * missed +
-    crowdingPenalty * Math.max(pressures.crowding ?? 0, 0) +
-    surplusPenalty * Math.max(pressures.surplus ?? 0, 0);
-  const change = loss > 0 ? -loss : recoveryPerYear;
-  return Math.min(Math.max(current + change, 0), max);
+  // A loss as negative points; never -0, so the published numbers read cleanly.
+  const lose = (points: number) => (points > 0 ? -points : 0);
+  const losses = {
+    hunger: lose(shortfallPenalty * hunger),
+    missedTurns: lose(missedTurnPenalty * missed),
+    crowding: lose(crowdingPenalty * Math.max(pressures.crowding ?? 0, 0)),
+    surplus: lose(surplusPenalty * Math.max(pressures.surplus ?? 0, 0)),
+  };
+  const calm = Object.values(losses).every((loss) => loss === 0);
+  return { ...losses, recovery: calm ? recoveryPerYear : 0 };
+}
+
+export function nextStability(
+  current: number,
+  food: { needed: number; shortfall: number },
+  ruleset: Ruleset,
+  pressures: StabilityPressures = {},
+): number {
+  const changes = stabilityChanges(food, ruleset, pressures);
+  const change = Object.values(changes).reduce((total, points) => total + points, 0);
+  return Math.min(Math.max(current + change, 0), ruleset.stability.max);
 }
 
 /**
@@ -207,6 +231,13 @@ export function tallyYear(
     outputMultiplier: multiplier,
   };
 
+  const stabilityFood = { needed: food.consumed + food.exploreCost, shortfall: food.shortfall };
+  const pressures: StabilityPressures = {
+    missedShare: living.length > 0 ? missed / living.length : 0,
+    crowding,
+    surplus: need > 0 ? (food.reserve / need - foodSurplusYears) / foodSurplusYears : 0,
+  };
+
   return {
     regions,
     food,
@@ -215,16 +246,8 @@ export function tallyYear(
     labour: { total: actionCounts.build, unspent: actionCounts.build },
     stability: {
       before: state.world.stability,
-      after: nextStability(
-        state.world.stability,
-        { needed: food.consumed + food.exploreCost, shortfall: food.shortfall },
-        ruleset,
-        {
-          missedShare: living.length > 0 ? missed / living.length : 0,
-          crowding,
-          surplus: need > 0 ? (food.reserve / need - foodSurplusYears) / foodSurplusYears : 0,
-        },
-      ),
+      after: nextStability(state.world.stability, stabilityFood, ruleset, pressures),
+      changes: stabilityChanges(stabilityFood, ruleset, pressures),
     },
     indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },
     actionCounts,
