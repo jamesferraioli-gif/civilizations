@@ -10,6 +10,7 @@ import {
   createStepRegistry,
   isNewAge,
   isOpenForBirth,
+  isYoungWorld,
   killCharacters,
   populationCap,
   projectBirthYears,
@@ -137,6 +138,36 @@ describe("births", () => {
     expect(birthsAllowed({ living: 20, cap: 1000, queueLength: 40 }, ruleset)).toBe(1);
     // Never past the cap, even when small.
     expect(birthsAllowed({ living: 5, cap: 8, queueLength: 40 }, ruleset)).toBe(3);
+  });
+
+  it("keeps the door open only while the world is young: a grown-up world recovers slowly", () => {
+    // Never had 20 alive: everyone waiting is born, up to 20.
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 40, peakLiving: 12 }, ruleset)).toBe(
+      15,
+    );
+    // Once had 25 alive and fell to 5: a crisis, so the slow rate as designed.
+    expect(birthsAllowed({ living: 5, cap: 1000, queueLength: 40, peakLiving: 25 }, ruleset)).toBe(
+      1,
+    );
+    expect(isOpenForBirth({ living: 5, cap: 1000, peakLiving: 25 }, ruleset)).toBe(false);
+    expect(isOpenForBirth({ living: 5, cap: 1000, peakLiving: 19 }, ruleset)).toBe(true);
+    // Reaching 20 is what grows it up.
+    expect(isYoungWorld(19, 19, 20)).toBe(true);
+    expect(isYoungWorld(20, 0, 20)).toBe(false);
+    expect(isYoungWorld(3, 20, 20)).toBe(false);
+  });
+
+  it("projects a slow recovery for a grown-up world, and a quick one for a young world", () => {
+    const young = projectBirthYears(
+      { queueLength: 10, living: 5, cap: 1000, nextYear: 11 },
+      ruleset,
+    );
+    expect(young).toEqual(Array(10).fill(11));
+    const grown = projectBirthYears(
+      { queueLength: 10, living: 5, cap: 1000, nextYear: 11, peakLiving: 30 },
+      ruleset,
+    );
+    expect(grown).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 
   it("lets someone be born between years only while fewer than 20 live", () => {

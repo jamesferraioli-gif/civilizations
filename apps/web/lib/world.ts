@@ -44,6 +44,8 @@ export interface Dashboard {
   food: { reserve: number };
   /** Risk indicators the civilization can act on. */
   risks: { food_reserve_low: boolean };
+  /** Attrition warning signs from the last year: level and cause, never a date. */
+  warnings?: { trigger: string; level: "low" | "elevated" | "high"; reason: string }[];
   knowledge: number;
   stability: { value: number; max: number };
   previous_world: {
@@ -105,6 +107,7 @@ export interface YearReview {
 
 /** "famine" -> "Famine", "old_age" -> "Old age". */
 export function causeLabel(cause: string): string {
+  if (cause === "attrition") return "A die-off";
   const words = cause.replace(/_/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -116,6 +119,8 @@ export const plural = (count: number, one: string, many = `${one}s`) =>
 export function deathsByCauseText(causes: Record<string, number>): string {
   return Object.entries(causes)
     .sort(([, a], [, b]) => b - a)
-    .map(([cause, count]) => `${count} of ${cause.replace(/_/g, " ")}`)
+    .map(([cause, count]) =>
+      cause === "attrition" ? `${count} in a die-off` : `${count} of ${cause.replace(/_/g, " ")}`,
+    )
     .join(", ");
 }

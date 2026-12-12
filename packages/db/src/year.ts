@@ -13,9 +13,11 @@ import {
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database, Executor, Transaction } from "./client";
 import { type ActiveRuleset, stampYearSummary } from "./ruleset";
+import { peakLiving } from "./world";
 import {
   type ActionType,
   actions,
+  attritionEvents,
   cataclysms,
   characters,
   lineages,
@@ -280,6 +282,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         sql`(${yearResults.summary}->>'era')::int = ${world.era}`,
       ),
     );
+  const peak = await peakLiving(tx, world.id);
   const eraStartedYear =
     eraStart?.year === null || eraStart?.year === undefined ? null : Number(eraStart.year) + 1;
 
@@ -295,6 +298,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       outputMultiplier: world.outputMultiplier,
       outputPenaltyUntilYear: world.outputPenaltyUntilYear,
       eraStartedYear,
+      peakLiving: peak,
     },
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
@@ -485,6 +489,13 @@ export async function saveYear(
     outputPenaltyUntilYear: after.world.outputPenaltyUntilYear,
   };
 
+  // Attrition comes before a cataclysm in the year, and is saved first.
+  if (after.attrition) {
+    const { triggers, expectedToll, luck, finalToll, factors } = after.attrition;
+    await tx
+      .insert(attritionEvents)
+      .values({ worldId, year, triggers, expectedToll, luck, finalToll, factors });
+  }
   if (after.cataclysm) {
     await tx.insert(cataclysms).values({ worldId, year, ...after.cataclysm });
   }
@@ -626,6 +637,7 @@ export async function refreshProjectedBirthYears(
       living: input.living,
       cap: populationCap(input.ruleset.ruleset, input.era),
       nextYear: input.nextYear,
+      peakLiving: await peakLiving(tx, input.worldId),
     },
     input.ruleset.ruleset,
   );

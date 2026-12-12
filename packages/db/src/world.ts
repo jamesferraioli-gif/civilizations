@@ -1,6 +1,6 @@
 import { type Ruleset, populationCap, projectBirthYears } from "@civ/rules";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
-import type { Database } from "./client";
+import type { Database, Executor } from "./client";
 import {
   type ActionType,
   actions,
@@ -55,6 +55,25 @@ async function livingCount(db: Database, worldId: number): Promise<number> {
     .from(characters)
     .where(and(eq(characters.worldId, worldId), isNull(characters.diedYear)));
   return row?.count ?? 0;
+}
+
+/**
+ * The most ever alive at once in a world, by the end of any resolved year, or
+ * now if more are alive now. A world that has reached the open-door number is
+ * grown up: see isYoungWorld in the rules.
+ */
+export async function peakLiving(db: Executor, worldId: number): Promise<number> {
+  const [row] = await db
+    .select({
+      peak: sql<number>`greatest(
+        coalesce(max((${yearResults.summary}->'population'->>'end')::int), 0),
+        (select count(*)::int from characters as alive
+         where alive.world_id = ${worldId} and alive.died_year is null)
+      )`,
+    })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, worldId));
+  return Number(row?.peak ?? 0);
 }
 
 async function queueLength(db: Database, worldId: number): Promise<number> {
@@ -151,6 +170,11 @@ export interface Dashboard {
   /** Food in store across every discovered region. */
   foodReserve: number;
   /** Risk indicators, worked out from the present. Never anything about cataclysms. */
+  /**
+   * Attrition warning signs from the last resolved year: each active trigger's
+   * level and cause. Never a chance and never a date.
+   */
+  warnings: { trigger: string; level: "low" | "elevated" | "high"; reason: string }[];
   risks: {
     /** True when the food in store would not feed the living for one year. */
     foodReserveLow: boolean;
@@ -230,6 +254,12 @@ export async function loadDashboard(
     world: { id: world.id, number: world.number, year: world.year, era: world.era },
     foodReserve,
     risks: { foodReserveLow: foodReserve < living * ruleset.stoneAge.foodPerPerson },
+    warnings:
+      (
+        recent[0]?.summary as {
+          attrition?: { risks?: Dashboard["warnings"] };
+        } | null
+      )?.attrition?.risks ?? [],
     knowledge: world.knowledge,
     stability: { value: world.stability, max: ruleset.stability.max },
     previousWorld:
@@ -267,6 +297,8 @@ export type QueueStanding =
        */
       projectedBirthYear: number | null;
       population: { living: number; cap: number };
+      /** The most ever alive at once. */
+      peakLiving: number;
       /** The lineage's most recent life in this world, if it has had one. */
       lastLife: { bornYear: number; diedYear: number; causeOfDeath: string } | null;
     }
@@ -328,8 +360,9 @@ export async function loadQueueStanding(
   // Worked out now, from the present, so it is right for someone who joined a
   // moment ago as well as after a resolution. The next births are born in the
   // world's current year, when it resolves.
+  const peak = await peakLiving(db, world.id);
   const projected = projectBirthYears(
-    { queueLength: position, living, cap, nextYear: world.year },
+    { queueLength: position, living, cap, nextYear: world.year, peakLiving: peak },
     ruleset,
   );
 
@@ -355,6 +388,7 @@ export async function loadQueueStanding(
     joinedAt: entry.joinedAt,
     projectedBirthYear: projected[position - 1] ?? null,
     population: { living, cap },
+    peakLiving: peak,
     lastLife:
       last && last.diedYear !== null
         ? {

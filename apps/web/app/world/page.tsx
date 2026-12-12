@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { QueryProvider } from "../../components/query-provider";
 import { SiteHeader } from "../../components/site-header";
 import { WorldView } from "../../components/worldview/ui/world-view";
-import { getMe } from "../../lib/api";
+import { getMe, hasLivingCharacter } from "../../lib/api";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "The world · Civilizations" };
@@ -11,14 +11,20 @@ export const metadata: Metadata = { title: "The world · Civilizations" };
 /** The world in 3D. Open to everyone: spectators, the queued and the living see the same. */
 export default async function WorldPage() {
   const me = await getMe();
+  // Which windows to offer: the turn for the living, the line for everyone else.
+  const viewer = {
+    signedIn: !!me,
+    living: !!me?.hasLineage && (await hasLivingCharacter({ whenUnsure: true })),
+  };
   return (
-    <main className="mx-auto min-h-screen max-w-[1500px] px-4 py-6 sm:px-6">
+    <main className="mx-auto min-h-screen max-w-[1500px] px-4 pb-20 pt-6 sm:px-6 sm:pb-6">
       <SiteHeader signedIn={!!me} />
       <QueryProvider>
         <WorldView
           worldId={null}
           basePath="/world"
           allowDebug={loadWebEnv().appEnv !== "production"}
+          viewer={viewer}
         />
       </QueryProvider>
     </main>

@@ -150,6 +150,33 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
   });
 
   describe("GET /api/world/dashboard", () => {
+    it("shows last year's attrition warning signs: a level and a cause, never a chance or date", async () => {
+      await database.sql`delete from year_results where world_id = ${worldId}`;
+      await result(YEAR - 1, "2026-12-09T00:00:30Z", {
+        attrition: {
+          risks: [
+            {
+              trigger: "food_shortage_or_surplus",
+              level: "elevated",
+              reason: "Food in store covers 40% of a year's eating, famine risk elevated",
+            },
+          ],
+          fired: [],
+          toll: 0,
+          deaths: 0,
+        },
+      });
+      const body = (await get("/api/world/dashboard")).json();
+      expect(body.warnings).toEqual([
+        {
+          trigger: "food_shortage_or_surplus",
+          level: "elevated",
+          reason: "Food in store covers 40% of a year's eating, famine risk elevated",
+        },
+      ]);
+      expect(JSON.stringify(body.warnings)).not.toMatch(/chance|roll/);
+    });
+
     it("shows era, year, world number, living population and queue length to anyone", async () => {
       await crowd(40);
       const queued = await user("Waiting");
@@ -166,6 +193,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         queue: { length: 1 },
         food: { reserve: 0 },
         risks: { food_reserve_low: true },
+        warnings: [],
         knowledge: 0,
         stability: { value: 100, max: 100 },
         previous_world: null,
@@ -280,6 +308,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         "risks",
         "server_now",
         "stability",
+        "warnings",
         "world",
       ]);
       expect(Object.keys(response.json().risks)).toEqual(["food_reserve_low"]);

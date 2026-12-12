@@ -84,6 +84,8 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         // Risk indicators the civilization can act on. A cataclysm has none: nothing
         // here, or anywhere in this response, says when one may strike.
         risks: { food_reserve_low: dashboard.risks.foodReserveLow },
+        /** Attrition warning signs: level and cause, never a chance or a date. */
+        warnings: dashboard.warnings,
         knowledge: dashboard.knowledge,
         stability: dashboard.stability,
         previous_world: dashboard.previousWorld
@@ -142,7 +144,10 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         },
         population: standing.population,
         /** While the world is small, nobody waits: POST /api/me/born starts a life now. */
-        can_be_born_now: isOpenForBirth(standing.population, ruleset),
+        can_be_born_now: isOpenForBirth(
+          { ...standing.population, peakLiving: standing.peakLiving },
+          ruleset,
+        ),
         last_life: standing.lastLife
           ? {
               born_year: standing.lastLife.bornYear,

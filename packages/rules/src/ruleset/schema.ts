@@ -16,6 +16,13 @@ const fraction = z.number().min(0).max(1);
 const positive = z.number().positive();
 const notNegative = z.number().min(0);
 const wholePositive = z.number().int().positive();
+/** One attrition trigger's yearly chance of firing: base + growth x imbalance, at most max. */
+const triggerChance = z
+  .strictObject({ baseChance: fraction, growth: z.number().min(0), maxChance: fraction })
+  .refine((value) => value.baseChance <= value.maxChance, {
+    path: ["maxChance"],
+    message: "must be at least baseChance",
+  });
 
 const ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 
@@ -60,6 +67,8 @@ export const rulesetSchema = z.strictObject({
     sicknessBaseChance: fraction,
     /** No single chance of death ever rises above this, so death is never certain. */
     probabilityCap: fraction,
+    /** No chance of death in a die-off falls below this, so nobody is safe by rule. */
+    probabilityFloor: fraction,
     /** Multiplies personal risk for a character who rested. 1 means no effect. */
     restRiskModifier: fraction,
     /** Multiplies personal risk for a character who explored. 1 means no effect. */
@@ -111,6 +120,43 @@ export const rulesetSchema = z.strictObject({
       /** Expected toll of any other attrition trigger. */
       otherTollMin: fraction,
       otherTollMax: fraction,
+      /**
+       * An era transition's toll in the space eras. Eras up to earlyErasUntil use
+       * transitionToll*, eras from spaceErasFrom use these, and the eras between
+       * move evenly from one to the other.
+       */
+      spaceTransitionTollMin: fraction,
+      spaceTransitionTollMax: fraction,
+      earlyErasUntil: wholePositive,
+      spaceErasFrom: wholePositive,
+      /**
+       * How imbalance becomes a toll: at this imbalance a trigger's expected toll
+       * is halfway through its range. More imbalance always means more toll, and
+       * the range's top is never quite reached.
+       */
+      severityMidpoint: positive,
+      /**
+       * Each trigger's yearly chance of firing while its condition holds:
+       * base + growth x imbalance, never above max. Nothing fires on a date.
+       */
+      triggers: z.strictObject({
+        era_transition: triggerChance,
+        skill_out_of_band: triggerChance,
+        food_shortage_or_surplus: triggerChance,
+        density: triggerChance,
+        low_stability: triggerChance,
+      }),
+      /** Food in store below this many years of eating is a shortage. */
+      foodShortageYears: positive,
+      /** Food in store above this many years of eating is a surplus that drives a boom. */
+      foodSurplusYears: positive,
+      /** Stability below this is unrest. */
+      stabilityFloor: z.number().min(0),
+      /** A region holding more than this share of what its land can hold is crowded. */
+      densityLimit: positive,
+      /** Imbalance from which the dashboard calls a risk elevated, then high. */
+      elevatedFrom: positive,
+      highFrom: positive,
     })
     .refine((value) => value.luckMin <= value.luckMax, {
       path: ["luckMax"],
@@ -123,6 +169,22 @@ export const rulesetSchema = z.strictObject({
     .refine((value) => value.otherTollMin <= value.otherTollMax, {
       path: ["otherTollMax"],
       message: "must be at least otherTollMin",
+    })
+    .refine((value) => value.spaceTransitionTollMin <= value.spaceTransitionTollMax, {
+      path: ["spaceTransitionTollMax"],
+      message: "must be at least spaceTransitionTollMin",
+    })
+    .refine((value) => value.earlyErasUntil < value.spaceErasFrom, {
+      path: ["spaceErasFrom"],
+      message: "must be after earlyErasUntil",
+    })
+    .refine((value) => value.foodShortageYears < value.foodSurplusYears, {
+      path: ["foodSurplusYears"],
+      message: "must be more than foodShortageYears",
+    })
+    .refine((value) => value.elevatedFrom < value.highFrom, {
+      path: ["highFrom"],
+      message: "must be more than elevatedFrom",
     }),
 
   births: z.strictObject({

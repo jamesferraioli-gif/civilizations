@@ -94,13 +94,27 @@ The point the camera looks at cannot leave the discovered land. Zoom passes thro
 four levels, shown top right on larger screens: World, Region, Settlement, Person.
 People are lights at the first two and figures at the last two.
 
-## The dashboard
+## Windows, not tabs
 
-The world's totals open in a window over the view: the **Dashboard** button, top right
-(bottom right on a phone). On a phone the window covers most of the view; elsewhere it
-sits on the right. × or Escape closes it. The address carries `?panel=dashboard` while it
-is open, and `/dashboard` redirects there, so old links still work. The 2D view has the
-same button and opens the totals in place. An ended world has no dashboard.
+There are no tabs or nav links. Everything opens in a window over the world view, from the
+buttons top right (a bar along the bottom on a phone):
+
+| Button    | Who sees it          | Window                                 | Old address, now a redirect |
+| --------- | -------------------- | -------------------------------------- | --------------------------- |
+| Your turn | Players with a life  | Choose this year's action              | `/home`                     |
+| Waiting   | Players in the queue | Place in line, how the last life ended | `/queue`                    |
+| Last year | Anyone signed in     | Year in review, with earlier years     | `/review?year=N`            |
+| Dashboard | Everyone (not ended) | Totals and warning signs               | `/dashboard`                |
+| Play      | Spectators           | Goes to sign in                        |                             |
+
+The address carries `?panel=` (and `&year=` for Last year) while a window is open, so a
+window can be linked and survives a reload. × or Escape closes it. On a phone a window
+covers the screen above the button bar; elsewhere it sits on the right. The 2D view has the
+same buttons. An ended world shows only Last year.
+
+The dashboard's **Warning signs** list each attrition trigger that is elevated or high,
+with a plain reason ("Food in store covers 40% of a year's eating, famine risk elevated").
+They never give a date or a chance.
 
 ## Public endpoints
 

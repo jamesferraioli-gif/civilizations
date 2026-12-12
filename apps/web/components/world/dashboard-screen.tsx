@@ -125,6 +125,8 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         </p>
       )}
 
+      <Warnings warnings={data.warnings ?? []} />
+
       {data.previous_world && (
         <p className="rounded-lg border border-stone-800 p-4 text-sm text-stone-300">
           World {data.previous_world.number} ended after{" "}
@@ -231,5 +233,45 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         Only totals are shown. What each person chooses is never revealed.
       </p>
     </div>
+  );
+}
+
+const LEVEL_STYLE = {
+  high: "border-red-800 bg-red-950/30 text-red-200",
+  elevated: "border-amber-800 bg-amber-950/30 text-amber-200",
+  low: "border-stone-700 text-stone-300",
+} as const;
+
+/**
+ * What could bring on a die-off, and how close it is. Levels and causes only:
+ * the game never says when, because nothing happens on a date.
+ */
+function Warnings({ warnings }: { warnings: NonNullable<Dashboard["warnings"]> }) {
+  return (
+    <section aria-labelledby="warnings-heading" className="space-y-2">
+      <h3 id="warnings-heading" className="text-sm text-stone-400">
+        Warning signs
+      </h3>
+      {warnings.length === 0 ? (
+        <p className="text-sm text-stone-400">
+          None. The civilization is in balance: no die-off is brewing.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {warnings.map((warning) => (
+            <li
+              key={warning.trigger}
+              className={`rounded-lg border p-3 text-sm ${LEVEL_STYLE[warning.level]}`}
+            >
+              <span className="font-semibold capitalize">{warning.level}</span> · {warning.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-stone-500">
+        While a warning lasts, every year carries a chance of a die-off, growing the further out of
+        balance things are. There is never a date.
+      </p>
+    </section>
   );
 }

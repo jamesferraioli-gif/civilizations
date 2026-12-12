@@ -1,6 +1,6 @@
 import { bornNow, clearRulesetCache, publishRuleset } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
-import { RULESET_DEFAULTS, killCharacters, registerStep } from "@civ/rules";
+import { RULESET_DEFAULTS, type Ruleset, killCharacters, registerStep } from "@civ/rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildRegistry } from "./registry";
 import { type ResolveYearDeps, resolveYear } from "./resolve-year";
@@ -8,6 +8,26 @@ import { type ResolveYearDeps, resolveYear } from "./resolve-year";
 // Runs against a private database on a local Postgres: CI's service or Docker Compose.
 const databaseUrl = process.env.DATABASE_URL;
 const YEAR = 10;
+
+/**
+ * The deployed rules with attrition switched off, for tests of births: a
+ * crowded or hungry test world would otherwise lose people to it. Attrition has
+ * its own tests below, with its triggers on.
+ */
+const NO_TRIGGER = { baseChance: 0, growth: 0, maxChance: 0 };
+const RULES: Ruleset = {
+  ...RULESET_DEFAULTS,
+  attrition: {
+    ...RULESET_DEFAULTS.attrition,
+    triggers: {
+      era_transition: NO_TRIGGER,
+      skill_out_of_band: NO_TRIGGER,
+      food_shortage_or_surplus: NO_TRIGGER,
+      density: NO_TRIGGER,
+      low_stability: NO_TRIGGER,
+    },
+  },
+};
 
 describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", () => {
   let database: TestDatabase;
@@ -90,7 +110,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     await publishRuleset(
       database.db,
       {
-        ...RULESET_DEFAULTS,
+        ...RULES,
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
         // The yearly rate on its own: the queue boost has its own test below.
@@ -290,7 +310,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     await publishRuleset(
       database.db,
       {
-        ...RULESET_DEFAULTS,
+        ...RULES,
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
       },
@@ -319,7 +339,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
 
   describe("being born at once, between years", () => {
     const ruleset = () => ({
-      ...RULESET_DEFAULTS,
+      ...RULES,
       risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
       cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
     });
@@ -375,6 +395,21 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
       await enqueue([newcomer!], "2026-12-09T12:00:00Z");
       expect(await born(newcomer!)).toEqual({ status: "closed" });
       expect(await queueIds()).toEqual([newcomer!]);
+    });
+
+    it("shuts the door for good once the world has had twenty alive: then recovery is slow", async () => {
+      // This world once had 25 alive, and has fallen to 5.
+      await database.sql`
+        insert into year_results (world_id, year, summary)
+        values (${worldId}, ${YEAR - 3}, '{"population": {"end": 25}}')
+      `;
+      await living(await lineages("alive", 5));
+      const waiting = await lineages("waiting", 10);
+      await enqueue(waiting, "2026-12-09T12:00:00Z");
+
+      expect(await born(waiting[0]!)).toEqual({ status: "closed" });
+      // Midnight: the slow rate as first designed, not a refill to twenty.
+      expect(await resolve()).toMatchObject({ births: 1, living: 6 });
     });
 
     it("never lets two people take the last place under twenty", async () => {
