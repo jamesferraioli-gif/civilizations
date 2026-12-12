@@ -41,7 +41,8 @@ async function forward(request: Request): Promise<Response> {
       // Redirects and cookies are for the browser, not for this server.
       redirect: "manual",
       cache: "no-store",
-      signal: isStream ? request.signal : AbortSignal.timeout(15_000),
+      // Long enough for a server that has been idle to start.
+      signal: isStream ? request.signal : AbortSignal.timeout(50_000),
     });
   } catch {
     return Response.json(
