@@ -8,8 +8,43 @@ import {
   plural,
 } from "../../lib/world";
 
+/**
+ * A link to another screen. Inside the world view, `navigate` opens it as a
+ * window instead of loading a new page.
+ */
+function Go({
+  to,
+  navigate,
+  className,
+  children,
+}: {
+  to: string;
+  navigate?: (path: string) => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  if (!navigate) {
+    return (
+      <Link href={to} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" onClick={() => navigate(to)} className={className}>
+      {children}
+    </button>
+  );
+}
+
 /** One resolved year: what it was for this player, then the world's totals. */
-export function ReviewView({ review }: { review: YearReview }) {
+export function ReviewView({
+  review,
+  navigate,
+}: {
+  review: YearReview;
+  navigate?: (path: string) => void;
+}) {
   const { you, world_year: year } = review;
 
   return (
@@ -53,9 +88,9 @@ export function ReviewView({ review }: { review: YearReview }) {
               Your action that year was {you.action.label}. Your gold is gone, and your lineage has
               joined the back of the line to be born again.
             </p>
-            <Link href="/queue" className="mt-3 inline-block text-sm underline">
+            <Go navigate={navigate} to="/queue" className="mt-3 inline-block text-sm underline">
               See your place in line
-            </Link>
+            </Go>
           </>
         )}
 
@@ -80,9 +115,9 @@ export function ReviewView({ review }: { review: YearReview }) {
         {you.outcome === "waiting" && (
           <>
             <p className="mt-1 text-xl font-semibold">You were waiting to be born.</p>
-            <Link href="/queue" className="mt-2 inline-block text-sm underline">
+            <Go navigate={navigate} to="/queue" className="mt-2 inline-block text-sm underline">
               See your place in line
-            </Link>
+            </Go>
           </>
         )}
         {you.outcome === "not_playing" && (
@@ -125,20 +160,20 @@ export function ReviewView({ review }: { review: YearReview }) {
 
       <nav aria-label="Other years" className="flex items-center justify-between gap-4 text-sm">
         {review.previous_year ? (
-          <Link href={`/review?year=${review.previous_year}`} className="underline">
+          <Go navigate={navigate} to={`/review?year=${review.previous_year}`} className="underline">
             ← Year {review.previous_year}
-          </Link>
+          </Go>
         ) : (
           <span />
         )}
         {review.next_year ? (
-          <Link href={`/review?year=${review.next_year}`} className="underline">
+          <Go navigate={navigate} to={`/review?year=${review.next_year}`} className="underline">
             Year {review.next_year} →
-          </Link>
+          </Go>
         ) : (
-          <Link href="/home" className="underline">
+          <Go navigate={navigate} to="/home" className="underline">
             Back to your turn
-          </Link>
+          </Go>
         )}
       </nav>
     </div>

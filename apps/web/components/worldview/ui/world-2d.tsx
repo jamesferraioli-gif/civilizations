@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { label } from "../../../lib/worldview";
 import { plural } from "../../../lib/world";
 import { activeEffects } from "../effects/registry";
@@ -12,8 +12,14 @@ import { FilterBar, SearchBox } from "./controls";
 import { LiveFeed } from "./live-feed";
 import { SelectionPanel } from "./panels";
 import { Scrubber } from "./scrubber";
-import { DashboardLoader } from "../../world/dashboard-screen";
-import { DashboardButton, useDashboardWindow } from "./dashboard-window";
+import {
+  PANEL_TITLES,
+  PanelButtons,
+  PanelContent,
+  type Viewer,
+  panelNavigator,
+  usePanels,
+} from "./windows";
 import { ModeToggle, useWorldAddress } from "./shell";
 import type { WorldViewProps } from "./world-view";
 
@@ -25,7 +31,9 @@ const NAMES_SHOWN = 300;
  * and anyone who would rather read. It reads the same data through the same
  * hooks, so the two never disagree, and everything in it can be opened.
  */
-export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
+const SPECTATOR: Viewer = { signedIn: false, living: false };
+
+export function World2D({ worldId, basePath, allowDebug, viewer = SPECTATOR }: WorldViewProps) {
   const debugEffect = useWorldAddress(String(worldId), allowDebug);
   const source = useScene(worldId, debugEffect);
   const { scene, current } = source;
@@ -33,7 +41,8 @@ export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
   const select = useView((state) => state.select);
   const filter = useView((state) => state.filter);
   const [regionId, setRegionId] = useState<number | null>(null);
-  const [dashboardOpen, setDashboardOpen] = useDashboardWindow();
+  const [panels, openPanel] = usePanels();
+  const navigate = useMemo(() => panelNavigator(openPanel), [openPanel]);
 
   const discovered = scene?.regions.filter((region) => region.discovered) ?? [];
   const hidden = (scene?.regions.length ?? 0) - discovered.length;
@@ -83,24 +92,19 @@ export function World2D({ worldId, basePath, allowDebug }: WorldViewProps) {
               {hidden > 0 && `, ${hidden} still unknown`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            {worldId === null && (
-              <DashboardButton
-                open={dashboardOpen}
-                onToggle={() => setDashboardOpen(!dashboardOpen)}
-              />
-            )}
+          <div className="flex flex-wrap items-center gap-2">
+            <PanelButtons viewer={viewer} live={worldId === null} state={panels} open={openPanel} />
             <ModeToggle basePath={basePath} mode="2d" />
           </div>
         </div>
 
-        {dashboardOpen && worldId === null && (
+        {panels.panel && (
           <section
-            id="dashboard-window"
-            aria-label="Dashboard"
+            id="panel-window"
+            aria-label={PANEL_TITLES[panels.panel]}
             className="rounded-lg border border-stone-800 p-4"
           >
-            <DashboardLoader />
+            <PanelContent state={panels} navigate={navigate} />
           </section>
         )}
 

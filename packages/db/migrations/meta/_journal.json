@@ -57,6 +57,13 @@
       "when": 1797010607785,
       "tag": "0007_sign-in-code",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797107734578,
+      "tag": "0008_attrition-events",
+      "breakpoints": true
     }
   ]
 }

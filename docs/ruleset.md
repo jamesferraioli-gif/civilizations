@@ -78,15 +78,43 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 
 ### attrition
 
-| Parameter           | Default | Unit       | Source | Meaning                                                       |
-| ------------------- | ------- | ---------- | ------ | ------------------------------------------------------------- |
-| `luckMin`           | 0.6     | multiplier | Design | The expected toll is multiplied by a luck roll in this range. |
-| `luckMax`           | 1.4     | multiplier | Design |                                                               |
-| `stackingCap`       | 0.75    | toll       | Design | Most that stacked triggers can remove in one year.            |
-| `transitionTollMin` | 0.15    | toll       | Design | Expected toll of an era transition.                           |
-| `transitionTollMax` | 0.4     | toll       | Design |                                                               |
-| `otherTollMin`      | 0.05    | toll       | Design | Expected toll of any other trigger.                           |
-| `otherTollMax`      | 0.2     | toll       | Design |                                                               |
+| Parameter                       | Default   | Unit       | Source      | Meaning                                                                     |
+| ------------------------------- | --------- | ---------- | ----------- | --------------------------------------------------------------------------- |
+| `luckMin`                       | 0.6       | multiplier | Design      | The expected toll is multiplied by a luck roll in this range.               |
+| `luckMax`                       | 1.4       | multiplier | Design      |                                                                             |
+| `stackingCap`                   | 0.75      | toll       | Design      | Most that stacked triggers can remove in one year.                          |
+| `transitionTollMin`             | 0.15      | toll       | Design      | Expected toll of an era transition.                                         |
+| `transitionTollMax`             | 0.4       | toll       | Design      |                                                                             |
+| `otherTollMin`                  | 0.05      | toll       | Design      | Expected toll of any other trigger.                                         |
+| `otherTollMax`                  | 0.2       | toll       | Design      |                                                                             |
+| `spaceTransitionTollMin`        | 0.3       | toll       | Design      | Expected toll of an era transition from the space eras on.                  |
+| `spaceTransitionTollMax`        | 0.6       | toll       | Design      |                                                                             |
+| `earlyErasUntil`                | 5         | era        | Placeholder | Eras up to this one use the lower transition range.                         |
+| `spaceErasFrom`                 | 12        | era        | Placeholder | Eras from this one use the space range; between, the range is interpolated. |
+| `severityMidpoint`              | 1         | imbalance  | Placeholder | Imbalance at which a trigger's toll is halfway between its min and max.     |
+| `triggers.<trigger>.baseChance` | see below | chance     | Placeholder | Chance a trigger fires in a year when its imbalance is just above zero.     |
+| `triggers.<trigger>.growth`     | see below | chance     | Placeholder | Added chance per unit of imbalance.                                         |
+| `triggers.<trigger>.maxChance`  | see below | chance     | Placeholder | Most chance the trigger can have in a year.                                 |
+| `foodShortageYears`             | 1         | years      | Placeholder | Food in store below this many years of eating is a shortage.                |
+| `foodSurplusYears`              | 4         | years      | Placeholder | Food in store above this many years is a surplus (idle hands, quarrels).    |
+| `stabilityFloor`                | 50        | stability  | Placeholder | Stability below this is unrest.                                             |
+| `densityLimit`                  | 1         | share      | Placeholder | Living above this share of what the land holds is crowding.                 |
+| `elevatedFrom`                  | 0.25      | imbalance  | Placeholder | Imbalance at which a warning sign shows as elevated.                        |
+| `highFrom`                      | 1         | imbalance  | Placeholder | Imbalance at which a warning sign shows as high.                            |
+
+Trigger chances (base, growth, max): `era_transition` 0.1, 0.15, 0.6;
+`skill_out_of_band` 0.05, 0.15, 0.5; `food_shortage_or_surplus` 0.1, 0.3, 0.7; `density`
+0.05, 0.2, 0.5; `low_stability` 0.05, 0.25, 0.6. Every trigger is rolled every year from its
+own seeded stream; a trigger with no imbalance cannot fire. The tolls of fired triggers add
+up, capped at `stackingCap`, then a luck roll between `luckMin` and `luckMax` scales the
+total. Who dies is chosen by the survival scoring with cause `attrition`. The era and skill
+triggers stay at zero until eras (part 43) and skills (parts 22 to 26) exist.
+
+### risk
+
+| Parameter          | Default | Unit   | Source      | Meaning                                                                       |
+| ------------------ | ------- | ------ | ----------- | ----------------------------------------------------------------------------- |
+| `probabilityFloor` | 0.001   | chance | Placeholder | Least chance of death anyone has when a die-off strikes. Nobody is ever safe. |
 
 ### births
 
@@ -139,6 +167,11 @@ shown how their last life ended. Such a birth counts as born at the last midnigh
 has the same age and first turn as that night's births. It takes the resolver's lock, so it
 never crosses a resolution and two players can never both take the last place. From 20
 living, births follow the yearly rate as designed.
+
+**Only while the world is young.** The open door lasts until the world first reaches 20
+living. After that, a fall below 20 is a crisis: births follow the yearly rate (at least
+`minBirths`), the queue waits, and recovery is slow. The peak is the most ever alive at the
+end of a year, or living now if higher.
 
 `foundingBand` is not in the design. Without it a new world would admit one player a day, and
 a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, or set it to 0.

@@ -117,7 +117,12 @@ export function computeSurvivalScores(
   rng: Rng,
   options: SurvivalOptions = {},
 ): SurvivalScores {
-  const { restRiskModifier, exploreRiskModifier, probabilityCap: cap } = ruleset.risk;
+  const {
+    restRiskModifier,
+    exploreRiskModifier,
+    probabilityCap: cap,
+    probabilityFloor: floor,
+  } = ruleset.risk;
   const { resilienceWeight, levelWeight, relevanceBonus, attritionLuckWeight } = ruleset.survival;
   const luckWeight =
     cause === "cataclysm" ? ruleset.cataclysm.indiscriminateShare : attritionLuckWeight;
@@ -192,7 +197,10 @@ export function computeSurvivalScores(
     scores: partial.map((entry, index) => ({
       ...entry,
       weightAfterLuck: weights[index]!,
-      chance: capped[index] ? cap : Math.min(weights[index]! * scale, cap),
+      // Nobody is safe by rule: with any toll at all, everyone has at least the floor.
+      chance: capped[index]
+        ? cap
+        : Math.min(Math.max(weights[index]! * scale, toll > 0 ? floor : 0), cap),
       capped: capped[index]!,
     })),
   };

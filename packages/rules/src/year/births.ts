@@ -36,6 +36,15 @@ export function isNewAge(
 }
 
 /**
+ * A world is young until it has first had `openBelow` people alive at once.
+ * While young, nobody waits. Once grown up, falling below that number is a
+ * crisis: the door stays shut and recovery is slow, so collapse is real.
+ */
+export function isYoungWorld(living: number, peakLiving: number, openBelow: number): boolean {
+  return Math.max(living, peakLiving) < openBelow;
+}
+
+/**
  * How many may be born this year. In order:
  *
  * 1. What the living can bear: the yearly rate times their number, rounded up.
@@ -46,11 +55,19 @@ export function isNewAge(
  * 4. No more than the growth ceiling (a share of the living, also multiplied in
  *    a new age) and never below step 1, so the world grows at most so fast.
  * 5. No more than the ruleset's most for any one year.
- * 6. While fewer than `openBelow` are living, at least enough to reach it.
+ * 6. While fewer than `openBelow` are living, at least enough to reach it, but
+ *    only while the world is young: until it has first had that many alive.
  * 7. Never more than the room under the cap or the length of the queue.
  */
 export function birthsAllowed(
-  input: { living: number; cap: number; queueLength: number; newAge?: boolean },
+  input: {
+    living: number;
+    cap: number;
+    queueLength: number;
+    newAge?: boolean;
+    /** The most ever alive at once. The open door closes for good once it reaches openBelow. */
+    peakLiving?: number;
+  },
   ruleset: Ruleset,
 ): number {
   const {
@@ -82,7 +99,9 @@ export function birthsAllowed(
     bearable = Math.min(wanted, ceiling);
   }
   bearable = Math.min(bearable, maxBirthsPerYear);
-  if (living < openBelow) bearable = Math.max(bearable, openBelow - living);
+  if (isYoungWorld(living, input.peakLiving ?? 0, openBelow) && living < openBelow) {
+    bearable = Math.max(bearable, openBelow - living);
+  }
 
   return Math.max(Math.min(room, bearable, queueLength), 0);
 }
@@ -91,8 +110,16 @@ export function birthsAllowed(
  * Whether someone may be born right now, between years, without waiting: only
  * while fewer than `openBelow` are living, and only under the cap.
  */
-export function isOpenForBirth(input: { living: number; cap: number }, ruleset: Ruleset): boolean {
-  return input.living < ruleset.births.openBelow && input.living < input.cap;
+export function isOpenForBirth(
+  input: { living: number; cap: number; peakLiving?: number },
+  ruleset: Ruleset,
+): boolean {
+  const { openBelow } = ruleset.births;
+  return (
+    isYoungWorld(input.living, input.peakLiving ?? 0, openBelow) &&
+    input.living < openBelow &&
+    input.living < input.cap
+  );
 }
 
 /** The queue entries to admit this year: the front of the line, in order. */
@@ -103,6 +130,7 @@ export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEnt
       cap: populationCap(ruleset, state.world.era),
       queueLength: state.queue.length,
       newAge: isNewAge(state.world, ruleset),
+      peakLiving: state.world.peakLiving ?? 0,
     },
     ruleset,
   );
@@ -122,21 +150,25 @@ export function projectBirthYears(
     cap: number;
     /** The next year in which births will happen. */
     nextYear: number;
+    /** The most ever alive at once. */
+    peakLiving?: number;
   },
   ruleset: Ruleset,
 ): (number | null)[] {
   const projected: (number | null)[] = [];
   let living = input.living;
+  let peakLiving = Math.max(input.peakLiving ?? 0, living);
   let year = input.nextYear;
 
   while (projected.length < input.queueLength) {
     const births = birthsAllowed(
-      { living, cap: input.cap, queueLength: input.queueLength - projected.length },
+      { living, cap: input.cap, queueLength: input.queueLength - projected.length, peakLiving },
       ruleset,
     );
     if (births === 0) break;
     for (let born = 0; born < births; born++) projected.push(year);
     living += births;
+    peakLiving = Math.max(peakLiving, living);
     year++;
   }
   while (projected.length < input.queueLength) projected.push(null);

@@ -25,6 +25,7 @@ export const RULESET_DEFAULTS = {
     missedTurnMultiplier: 2,
     sicknessBaseChance: 0.01,
     probabilityCap: 0.9,
+    probabilityFloor: 0.001,
     restRiskModifier: 0.6,
     exploreRiskModifier: 1.15,
   },
@@ -74,6 +75,26 @@ export const RULESET_DEFAULTS = {
     transitionTollMax: 0.4,
     otherTollMin: 0.05,
     otherTollMax: 0.2,
+    spaceTransitionTollMin: 0.3,
+    spaceTransitionTollMax: 0.6,
+    earlyErasUntil: 5,
+    spaceErasFrom: 12,
+    severityMidpoint: 1, // placeholder
+    triggers: {
+      // Placeholders, for the balance simulator to tune. An era transition is
+      // likelier to fire, so it lands between its second year and its tenth.
+      era_transition: { baseChance: 0.1, growth: 0.15, maxChance: 0.6 },
+      skill_out_of_band: { baseChance: 0.05, growth: 0.15, maxChance: 0.5 },
+      food_shortage_or_surplus: { baseChance: 0.1, growth: 0.3, maxChance: 0.7 },
+      density: { baseChance: 0.05, growth: 0.2, maxChance: 0.5 },
+      low_stability: { baseChance: 0.05, growth: 0.25, maxChance: 0.6 },
+    },
+    foodShortageYears: 1,
+    foodSurplusYears: 4, // placeholder
+    stabilityFloor: 50, // placeholder
+    densityLimit: 1,
+    elevatedFrom: 0.25, // placeholder
+    highFrom: 1, // placeholder
   },
 
   births: {

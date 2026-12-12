@@ -6,6 +6,8 @@
  * and return a state, so a year can be replayed anywhere from the same inputs.
  */
 
+import type { YearAttrition } from "./attrition";
+
 export const YEAR_ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 export type YearActionType = (typeof YEAR_ACTION_TYPES)[number];
 
@@ -88,6 +90,12 @@ export interface YearState {
      * A new age brings a baby boom for its first years.
      */
     eraStartedYear?: number | null;
+    /**
+     * The most ever alive at once in this world. Once it has reached the
+     * open-door number, the world is grown up: a fall below it is a crisis, not
+     * a fresh start, and recovery takes the ordinary slow way.
+     */
+    peakLiving?: number;
   };
   regions: readonly YearRegion[];
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */
@@ -98,6 +106,8 @@ export interface YearState {
   births: readonly YearBirth[];
   /** The cataclysm that struck this year, if one did. Saved as its own record. */
   cataclysm?: YearCataclysm | null;
+  /** This year's attrition die-off, if there was one. Saved as its own record. */
+  attrition?: YearAttrition | null;
   /**
    * What each step wants recorded in the year's public result, keyed by the
    * step's name. Actions are blind: never put an individual's choice here.

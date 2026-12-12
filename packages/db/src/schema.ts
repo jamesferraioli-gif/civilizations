@@ -412,6 +412,39 @@ export const cataclysms = pgTable(
   ],
 );
 
+/**
+ * One row per attrition die-off, written when its year resolves. `triggers` and
+ * the totals are what the published calculation page reads. `factors` also holds
+ * each character's risk and roll: it is private and never served as it is.
+ */
+export const attritionEvents = pgTable(
+  "attrition_events",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    // Every trigger that year: whether active, its imbalance, chance, and whether it fired.
+    triggers: jsonb("triggers").notNull(),
+    // The fired triggers' tolls added together, held to the stacking cap.
+    expectedToll: doublePrecision("expected_toll").notNull(),
+    luck: doublePrecision("luck").notNull(),
+    // The expected toll times luck, held to the stacking cap.
+    finalToll: doublePrecision("final_toll").notNull(),
+    factors: jsonb("factors").notNull(),
+  },
+  (t) => [
+    unique("attrition_events_world_id_year_key").on(t.worldId, t.year),
+    check("attrition_events_year_positive", sql`${t.year} >= 1`),
+    check(
+      "attrition_events_tolls_valid",
+      sql`${t.expectedToll} >= 0 and ${t.expectedToll} <= 1 and ${t.finalToll} >= 0 and ${t.finalToll} <= 1`,
+    ),
+    check("attrition_events_luck_positive", sql`${t.luck} > 0`),
+  ],
+);
+
 export const TICK_RUN_STATUSES = ["running", "finished", "failed"] as const;
 export type TickRunStatus = (typeof TICK_RUN_STATUSES)[number];
 

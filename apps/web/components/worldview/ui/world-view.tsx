@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   type Capability,
   MIN_CORES,
@@ -16,7 +16,7 @@ import { useBurial, useFigures, useScene } from "../use-scene";
 import { ZOOM_TEXT } from "../zoom";
 import { CameraButtons } from "./camera-buttons";
 import { FilterBar, QualityMenu, SearchBox } from "./controls";
-import { DashboardButton, DashboardWindow, useDashboardWindow } from "./dashboard-window";
+import { PanelButtons, PanelWindow, type Viewer, panelNavigator, usePanels } from "./windows";
 import { FrameReport } from "./frame-report";
 import { LiveFeed } from "./live-feed";
 import { SelectionPanel, TwoDNotice } from "./panels";
@@ -62,14 +62,18 @@ export interface WorldViewProps {
   basePath: string;
   /** Whether the address may ask for an effect preview. Never in production. */
   allowDebug: boolean;
+  /** Who is looking: which windows they can open. Spectators when left out. */
+  viewer?: Viewer;
 }
+
+const SPECTATOR: Viewer = { signedIn: false, living: false };
 
 /**
  * The world in 3D, with its panels: search and filters, whatever is selected,
  * the timeline, the live feed and the dashboard. Open to everyone; it reads
  * public data only and never asks who is looking.
  */
-export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
+export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }: WorldViewProps) {
   const router = useRouter();
   const debugEffect = useWorldAddress(String(worldId), allowDebug);
   const source = useScene(worldId, debugEffect);
@@ -78,8 +82,9 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
   const capability = useCapability();
   const [slow, setSlow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [dashboardOpen, setDashboardOpen] = useDashboardWindow();
-  const closeDashboard = useCallback(() => setDashboardOpen(false), [setDashboardOpen]);
+  const [panels, openPanel] = usePanels();
+  const closePanel = useCallback(() => openPanel({ panel: null, year: null }), [openPanel]);
+  const navigate = useMemo(() => panelNavigator(openPanel), [openPanel]);
   const [feedOpen, setFeedOpen] = useState(true);
   const asked = Number(useAddressParam("measure"));
   const measure = Number.isInteger(asked) && asked >= 1 && asked <= 600 ? asked : 0;
@@ -169,7 +174,9 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
                 {live && !source.replaying && <FilterBar scene={scene} />}
               </div>
               {/* On a phone these sit at the bottom, so the search box has the top to itself. */}
-              <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2 sm:bottom-auto sm:top-3">
+              {/* On a phone a bar along the bottom of the screen, like an app's, always in
+                  reach above any window. On larger screens, top right of the view. */}
+              <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-1.5 border-t border-stone-800 bg-stone-950/95 px-2 py-2 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-3 sm:justify-end sm:gap-2 sm:border-0 sm:bg-transparent sm:p-0">
                 <p
                   data-testid="zoom-level"
                   className="hidden rounded-md bg-stone-950/90 px-2 py-1 text-xs text-stone-200 sm:block"
@@ -177,12 +184,12 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
                 >
                   {ZOOM_TEXT[zoom]}
                 </p>
-                {worldId === null && (
-                  <DashboardButton
-                    open={dashboardOpen}
-                    onToggle={() => setDashboardOpen(!dashboardOpen)}
-                  />
-                )}
+                <PanelButtons
+                  viewer={viewer}
+                  live={worldId === null}
+                  state={panels}
+                  open={openPanel}
+                />
                 <ModeToggle basePath={basePath} mode="3d" />
               </div>
               <CameraButtons />
@@ -201,7 +208,7 @@ export function WorldView({ worldId, basePath, allowDebug }: WorldViewProps) {
             </>
           )}
 
-          {dashboardOpen && worldId === null && <DashboardWindow onClose={closeDashboard} />}
+          <PanelWindow state={panels} navigate={navigate} onClose={closePanel} />
         </div>
 
         {state === "offer_2d" && !dismissed && !slow && (

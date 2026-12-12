@@ -6,3 +6,4 @@ export * from "./extinction";
 export * from "./neglect";
 export * from "./survival";
 export * from "./tally";
+export * from "./attrition";

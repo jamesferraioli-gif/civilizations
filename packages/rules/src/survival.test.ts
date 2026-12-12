@@ -103,7 +103,10 @@ describe("survival scores", () => {
       input(4, { missedTurns: 7 }),
       ...many(9996).map((entry) => ({ ...entry, id: entry.id + 100 })),
     ];
-    const scores = score(people, 0.001);
+    // A toll this small would put the base chance under the floor; the floor
+    // has its own test, so it is off here.
+    const noFloor = { ...ruleset, risk: { ...ruleset.risk, probabilityFloor: 0 } };
+    const scores = score(people, 0.001, "attrition", {}, noFloor);
     const base = chanceOf(scores, 1);
     expect(chanceOf(scores, 2) / base).toBeCloseTo(2, 8);
     expect(chanceOf(scores, 3) / base).toBeCloseTo(8, 8);

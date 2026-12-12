@@ -431,9 +431,69 @@ describe("the 2D view", () => {
     expect(window.location.search).toBe("?panel=dashboard");
     await waitFor(() => expect(requested).toContain("/api/world/dashboard"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Close dashboard" }));
+    // Its button again closes it.
+    fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
     expect(screen.queryByRole("region", { name: "Dashboard" })).toBeNull();
     expect(window.location.search).toBe("");
+  });
+
+  describe("windows instead of tabs", () => {
+    const as = (viewer: { signedIn: boolean; living: boolean }) =>
+      renderWithCache(
+        <World2D worldId={null} basePath="/world" allowDebug={false} viewer={viewer} />,
+      );
+    const buttons = async () => {
+      await screen.findByRole("button", { name: "Dashboard" });
+      return screen
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-controls") === "panel-window")
+        .map((button) => button.textContent);
+    };
+
+    it("offers a spectator the dashboard and a way to play", async () => {
+      as({ signedIn: false, living: false });
+      expect(await buttons()).toEqual(["Dashboard"]);
+      expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/sign-in");
+    });
+
+    it("offers the living their turn, last year and the dashboard", async () => {
+      as({ signedIn: true, living: true });
+      expect(await buttons()).toEqual(["Your turn", "Last year", "Dashboard"]);
+    });
+
+    it("offers someone waiting to be born their place in line", async () => {
+      as({ signedIn: true, living: false });
+      expect(await buttons()).toEqual(["Waiting", "Last year", "Dashboard"]);
+    });
+
+    it("opens last year in place, and moves between years without leaving the world", async () => {
+      const review = (year: number) => ({
+        year,
+        world: { number: 1, current_year: 13 },
+        you: { outcome: "not_playing" },
+        world_year: {
+          population_start: 3,
+          births: 0,
+          deaths: 0,
+          population_end: 3,
+          deaths_by_cause: {},
+          cataclysm: null,
+          food: null,
+        },
+        previous_year: year > 1 ? year - 1 : null,
+        next_year: year < 12 ? year + 1 : null,
+      });
+      serve({
+        "/api/me/review": () => json(200, review(12)),
+        "/api/me/review?year=11": () => json(200, review(11)),
+      });
+      as({ signedIn: true, living: true });
+      fireEvent.click(await screen.findByRole("button", { name: "Last year" }));
+      expect(await screen.findByRole("heading", { name: "Year 12 in review" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Year 11/ }));
+      expect(await screen.findByRole("heading", { name: "Year 11 in review" })).toBeTruthy();
+      expect(window.location.search).toBe("?panel=review&year=11");
+    });
   });
 
   it("starts with the dashboard open when the address asks, as old /dashboard links do", async () => {

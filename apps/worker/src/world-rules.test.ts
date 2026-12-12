@@ -15,9 +15,29 @@ import { type ResolveYearDeps, resolveYear } from "./resolve-year";
 const databaseUrl = process.env.DATABASE_URL;
 const YEAR = 10;
 
+/**
+ * The deployed rules with attrition switched off, for tests of other rules: a
+ * crowded or hungry test world would otherwise lose people to it. Attrition has
+ * its own tests below, with its triggers on.
+ */
+const NO_TRIGGER = { baseChance: 0, growth: 0, maxChance: 0 };
+const RULES: Ruleset = {
+  ...RULESET_DEFAULTS,
+  attrition: {
+    ...RULESET_DEFAULTS.attrition,
+    triggers: {
+      era_transition: NO_TRIGGER,
+      skill_out_of_band: NO_TRIGGER,
+      food_shortage_or_surplus: NO_TRIGGER,
+      density: NO_TRIGGER,
+      low_stability: NO_TRIGGER,
+    },
+  },
+};
+
 /** No sickness and no cataclysms, so a test's year goes exactly as it sets it up. */
 const QUIET: Ruleset = {
-  ...RULESET_DEFAULTS,
+  ...RULES,
   risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
   cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
 };
@@ -228,7 +248,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       const dead: number[][] = [];
       for (let run = 0; run < 2; run++) {
         await setup({
-          ...RULESET_DEFAULTS,
+          ...RULES,
           cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
         });
         await people(300, null, 4, "gone");
@@ -244,7 +264,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
 
     it("never makes a player who acts sick, and takes most of the long neglected", async () => {
       await setup({
-        ...RULESET_DEFAULTS,
+        ...RULES,
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
       });
       const acted = await people(200, "work", 0, "acted");
@@ -277,7 +297,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
 
   describe("cataclysm", () => {
     const CERTAIN: Ruleset = {
-      ...RULESET_DEFAULTS,
+      ...RULES,
       risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
       cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 1 },
     };
@@ -415,6 +435,96 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
     });
   });
 
+  describe("attrition", () => {
+    /** Unrest that always fires, a cataclysm every year, and nothing else. */
+    const UNREST_AND_DISASTER: Ruleset = {
+      ...RULES,
+      risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+      cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 1 },
+      attrition: {
+        ...RULES.attrition,
+        stabilityFloor: 100,
+        triggers: {
+          ...RULES.attrition.triggers,
+          low_stability: { baseChance: 1, growth: 0, maxChance: 1 },
+        },
+      },
+    };
+
+    it("takes its die-off first, then the cataclysm falls on whoever is left", async () => {
+      await setup(UNREST_AND_DISASTER, { reserve: 500 });
+      await people(300, "work");
+      const result = await resolveYear(deps(), worldId, YEAR);
+      expect(result).toMatchObject({ status: "resolved" });
+
+      const [event] =
+        await database.sql`select * from attrition_events where world_id = ${worldId}`;
+      expect(event).toMatchObject({ year: YEAR });
+      expect(event!.final_toll).toBeLessThanOrEqual(0.75);
+      expect(event!.luck).toBeGreaterThanOrEqual(0.6);
+      expect(event!.luck).toBeLessThanOrEqual(1.4);
+      const fired = (event!.triggers as { trigger: string; fired: boolean }[]).filter(
+        (t) => t.fired,
+      );
+      expect(fired.map((t) => t.trigger)).toEqual(["low_stability"]);
+
+      const byCause = await database.sql`
+        select cause_of_death, count(*)::int as n from characters
+        where died_year = ${YEAR} group by cause_of_death
+      `;
+      const attritionDead = byCause.find((row) => row.cause_of_death === "attrition")?.n ?? 0;
+      expect(attritionDead).toBeGreaterThan(0);
+      expect(attritionDead).toBe(event!.factors.deaths);
+
+      // The cataclysm scored only the survivors of attrition.
+      const summary = await summaryOf();
+      expect(summary.cataclysm.living).toBe(300 - attritionDead);
+      expect(summary.attrition).toMatchObject({ fired: ["low_stability"], deaths: attritionDead });
+      // Published: levels and reasons, never a chance or a roll.
+      expect(JSON.stringify(summary.attrition)).not.toMatch(/chance|roll|selections/);
+    });
+
+    it("saves the same die-off, and the same dead, when the world is played again", async () => {
+      const runs: unknown[] = [];
+      for (let run = 0; run < 2; run++) {
+        await setup(UNREST_AND_DISASTER, { reserve: 500, seed: 7 });
+        await people(200, "work");
+        await resolveYear(deps(), worldId, YEAR);
+        const [event] = await database.sql`
+          select triggers, expected_toll, luck, final_toll, factors from attrition_events
+        `;
+        const dead = await database.sql`
+          select lineage_id, cause_of_death from characters where died_year = ${YEAR} order by lineage_id
+        `;
+        runs.push({ event, dead: dead.map((row) => [Number(row.lineage_id), row.cause_of_death]) });
+      }
+      expect(runs[1]).toEqual(runs[0]);
+      // A second run of the same year does nothing at all.
+      expect(await resolveYear(deps(), worldId, YEAR)).toMatchObject({
+        status: "already_finished",
+      });
+      expect(await database.sql`select id from attrition_events`).toHaveLength(1);
+    });
+
+    it("lets a hungry world lose people to famine, with the risk published beforehand", async () => {
+      await setup({
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+        cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+      });
+      // Everyone rests: a quarter of the food they eat. No food in store.
+      await people(100, "rest");
+      const result = await resolveYear(deps(), worldId, YEAR);
+      expect(result).toMatchObject({ status: "resolved" });
+      const summary = await summaryOf();
+      const famine = summary.attrition.risks.find(
+        (risk: { trigger: string }) => risk.trigger === "food_shortage_or_surplus",
+      );
+      expect(famine).toMatchObject({ level: "high" });
+      expect(famine.reason).toMatch(/famine risk high$/);
+    });
+  });
+
   describe("world extinction", () => {
     /** Kills everyone alive at the start of the year. */
     const wipeOut = () => {
@@ -539,7 +649,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
     it("ends a world of five through the same toll as any other: no small-world exception", async () => {
       // A toll of everyone, with the cap lifted so it can take all five.
       const total: Ruleset = {
-        ...RULESET_DEFAULTS,
+        ...RULES,
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0, probabilityCap: 1 },
         cataclysm: {
           ...RULESET_DEFAULTS.cataclysm,
@@ -567,7 +677,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
 
     it("names sickness as the cause when neglect took the last of them", async () => {
       await setup({
-        ...RULESET_DEFAULTS,
+        ...RULES,
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 1, probabilityCap: 1 },
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
       });

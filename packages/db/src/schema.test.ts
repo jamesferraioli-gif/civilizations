@@ -21,6 +21,16 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "updated_at",
     "year",
   ],
+  attrition_events: [
+    "expected_toll",
+    "factors",
+    "final_toll",
+    "id",
+    "luck",
+    "triggers",
+    "world_id",
+    "year",
+  ],
   cataclysms: ["effect_years", "id", "region_ids", "tier", "toll_pct", "type", "world_id", "year"],
   characters: [
     "born_year",
@@ -359,6 +369,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0008_attrition-events");
+    expect(Object.keys(await publicColumns())).not.toContain("attrition_events");
     expect(await rollbackLatest(sql)).toBe("0007_sign-in-code");
     expect((await publicColumns()).magic_link_tokens).not.toContain("code_hash");
     expect(await rollbackLatest(sql)).toBe("0006_neglect-and-cataclysms");

@@ -2,6 +2,7 @@ import { type Ruleset, isOpenForBirth, populationCap } from "@civ/rules";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "./client";
 import { characters, lineages, queueEntries, regions, worlds } from "./schema";
+import { peakLiving } from "./world";
 import { takeResolverLock } from "./year";
 
 export type BornNowResult =
@@ -16,7 +17,7 @@ export type BornNowResult =
 
 /**
  * Births a queued lineage now, without waiting for midnight, while the world is
- * small (fewer living than `births.openBelow`). New players and players whose
+ * young: it has never had `births.openBelow` alive at once, and has fewer now. New players and players whose
  * character died both come through here.
  *
  * The newborn counts as born at the last midnight, exactly like that night's
@@ -57,7 +58,11 @@ export async function bornNow(
       .from(characters)
       .where(and(eq(characters.worldId, world.id), isNull(characters.diedYear)));
     const open = isOpenForBirth(
-      { living: living?.count ?? 0, cap: populationCap(input.ruleset, world.era) },
+      {
+        living: living?.count ?? 0,
+        cap: populationCap(input.ruleset, world.era),
+        peakLiving: await peakLiving(tx, world.id),
+      },
       input.ruleset,
     );
     if (!open) return { status: "closed" as const };
