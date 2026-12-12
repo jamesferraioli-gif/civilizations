@@ -147,14 +147,28 @@ function firstMesh(node: Object3D | undefined): Mesh | null {
   return found;
 }
 
-/** The five parts of one figure model, and the joints they turn about. */
+const NO_LIMB = new BufferGeometry();
+
+/**
+ * The five parts of one figure model, and the joints they turn about. A model
+ * in one piece (an older kit) is drawn whole as the body, with no limbs, so
+ * people never vanish because of the art.
+ */
 function partsOf(model: Object3D): PartSet | null {
   const geometry = {} as Record<Part, BufferGeometry>;
   const pivot = {} as Record<Part, Vector3>;
   for (const part of PARTS) {
     const node = model.getObjectByName(part);
     const mesh = firstMesh(node);
-    if (!node || !mesh) return null;
+    if (!node || !mesh) {
+      const whole = firstMesh(model);
+      if (!whole) return null;
+      for (const each of PARTS) {
+        geometry[each] = each === "body" ? whole.geometry : NO_LIMB;
+        pivot[each] = new Vector3();
+      }
+      return { geometry, pivot };
+    }
     geometry[part] = mesh.geometry;
     pivot[part] = node.position.clone();
   }
@@ -431,6 +445,8 @@ function Beacons({
  * drawn as six instanced meshes however many people there are, and picked only
  * on a click.
  */
+export { partsOf };
+
 export function FigureLayer({
   placed,
   scene,
