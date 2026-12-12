@@ -45,3 +45,26 @@ and the deaths.
 The cards suggest fast-check and Testcontainers. The same properties are checked with
 seeded loops over many seeds, and the database tests use the project's existing Postgres
 test setup, so no new test dependencies were added.
+
+## Hard times (after review)
+
+Added after playtesting showed a world could barely fail. Tested in
+`packages/rules/src/hard-times.test.ts` and, through the database, in
+`apps/worker/src/world-rules.test.ts`.
+
+- **Hunger kills directly.** A shortfall always costs lives: a third of the missing share
+  starves (30% short, a tenth die), the exposed first by weighted lot. Cause `starvation`.
+- **No children in a famine,** and half the usual births while stability is below 50.
+- **Stability answers to more than food:** missed turns above 10% of players, crowding and a
+  hoarded surplus pull it down. Crowding counts only where there is somewhere to move.
+- **Famine risk is proportional:** lean stores are a mild warning; real hunger strikes most
+  years.
+
+Balance, from seeded worlds of 300 (the tests check these):
+
+| Play                                       | Result                                                   |
+| ------------------------------------------ | -------------------------------------------------------- |
+| Good: 55% work, 5% miss                    | Grows to about 440 in 10 days                            |
+| Three hungry years (25% work), empty store | Loses about a third, then recovers                       |
+| Neglect: 10% work, 30% miss                | Lives off its stores a week, then collapses within weeks |
+| Nobody works                               | Under 20 within about 10 days                            |

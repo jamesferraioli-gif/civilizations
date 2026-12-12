@@ -5,6 +5,7 @@ import {
   cataclysm,
   createStepRegistry,
   neglectSickness,
+  starvation,
   registerStep,
   tally,
 } from "@civ/rules";
@@ -25,7 +26,8 @@ export function buildRegistry(): YearStepRegistry {
   const registry = createStepRegistry();
   registerStep(registry, "tally", tally);
   registerStep(registry, "births", births);
-  // The die-off first, then sickness among whoever it left.
+  // Hunger first, then the die-off, then sickness among whoever they left.
+  registerStep(registry, "attrition", starvation);
   registerStep(registry, "attrition", attrition);
   registerStep(registry, "attrition", neglectSickness);
   registerStep(registry, "cataclysmAndWindfall", cataclysm);

@@ -1,5 +1,6 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
+import { crowdingCapacity } from "./attrition";
 import type { YearStepHandler } from "./pipeline";
 import {
   YEAR_ACTION_TYPES,
@@ -86,20 +87,45 @@ export interface TallyResult {
   actionCounts: Record<YearActionType, number>;
 }
 
+/** What pulls stability down in a year. Each is 0 when it does not apply. */
+export interface StabilityPressures {
+  /** Share of living players who submitted nothing this year. */
+  missedShare?: number;
+  /** How far the most crowded region is over what its land holds: 1 is twice. */
+  crowding?: number;
+  /** How far food in store is over the surplus line: 1 is twice the line. */
+  surplus?: number;
+}
+
 /**
- * Stability after a year. It climbs back a little in a year with enough food,
- * and falls in a year without, by more the larger the share that was missing.
+ * Stability after a year. It climbs back a little in a calm year. Hunger, many
+ * missed turns, crowding and a hoarded surplus each pull it down instead, by
+ * more the worse they are, added together.
  */
 export function nextStability(
   current: number,
   food: { needed: number; shortfall: number },
   ruleset: Ruleset,
+  pressures: StabilityPressures = {},
 ): number {
-  const { max, recoveryPerYear, shortfallPenalty } = ruleset.stability;
-  const change =
-    food.shortfall > 0 && food.needed > 0
-      ? -shortfallPenalty * (food.shortfall / food.needed)
-      : recoveryPerYear;
+  const {
+    max,
+    recoveryPerYear,
+    shortfallPenalty,
+    missedTurnPenalty,
+    missedTurnTolerance,
+    crowdingPenalty,
+    surplusPenalty,
+  } = ruleset.stability;
+  const hunger = food.shortfall > 0 && food.needed > 0 ? food.shortfall / food.needed : 0;
+  const missed =
+    Math.max((pressures.missedShare ?? 0) - missedTurnTolerance, 0) / (1 - missedTurnTolerance);
+  const loss =
+    shortfallPenalty * hunger +
+    missedTurnPenalty * missed +
+    crowdingPenalty * Math.max(pressures.crowding ?? 0, 0) +
+    surplusPenalty * Math.max(pressures.surplus ?? 0, 0);
+  const change = loss > 0 ? -loss : recoveryPerYear;
   return Math.min(Math.max(current + change, 0), max);
 }
 
@@ -157,6 +183,18 @@ export function tallyYear(
   ).length;
   const gained = discoveries * knowledgePerDiscovery;
 
+  const need = living.length * foodPerPerson;
+  const capacities = new Map(
+    state.regions.map((region) => [region.id, crowdingCapacity(state, region, ruleset)]),
+  );
+  const { densityLimit, foodSurplusYears } = ruleset.attrition;
+  let crowding = 0;
+  for (const region of regions) {
+    const capacity = capacities.get(region.regionId) ?? 0;
+    if (capacity > 0) crowding = Math.max(crowding, region.people / capacity / densityLimit - 1);
+  }
+  const missed = living.filter((character) => !character.submitted).length;
+
   const sum = (pick: (region: RegionTally) => number) =>
     roundFood(regions.reduce((total, region) => total + pick(region), 0));
   const food = {
@@ -181,6 +219,11 @@ export function tallyYear(
         state.world.stability,
         { needed: food.consumed + food.exploreCost, shortfall: food.shortfall },
         ruleset,
+        {
+          missedShare: living.length > 0 ? missed / living.length : 0,
+          crowding,
+          surplus: need > 0 ? (food.reserve / need - foodSurplusYears) / foodSurplusYears : 0,
+        },
       ),
     },
     indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },

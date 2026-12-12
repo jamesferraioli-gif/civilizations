@@ -7,3 +7,4 @@ export * from "./neglect";
 export * from "./survival";
 export * from "./tally";
 export * from "./attrition";
+export * from "./starvation";

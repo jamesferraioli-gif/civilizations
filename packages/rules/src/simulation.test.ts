@@ -295,7 +295,8 @@ describe("a world played forward", () => {
       ...world,
       state: {
         ...world.state,
-        world: { ...world.state.world, year: 31 },
+        // Calm again: these check the birth rules, not unrest (births.test.ts).
+        world: { ...world.state.world, year: 31, stability: 100 },
         characters: livingCharacters(after),
         queue: Array.from({ length: 200 }, (_, index) => ({ lineageId: 5000 + index })),
       },
@@ -327,7 +328,8 @@ describe("a world played forward", () => {
       ...world,
       state: {
         ...world.state,
-        world: { ...world.state.world, year: 31 },
+        // Calm again: these check the birth rules, not unrest (births.test.ts).
+        world: { ...world.state.world, year: 31, stability: 100 },
         characters: livingCharacters(after),
         queue: Array.from({ length: 200 }, (_, index) => ({ lineageId: 5000 + index })),
       },
