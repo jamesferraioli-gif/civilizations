@@ -32,6 +32,16 @@ const RULES: Ruleset = {
       density: NO_TRIGGER,
       low_stability: NO_TRIGGER,
     },
+    // Hunger kills in its own tests (packages/rules hard-times.test.ts).
+    starvationShare: 0,
+  },
+  // Births and stability in hard times have their own tests in the rules package.
+  births: { ...RULESET_DEFAULTS.births, shortfallBirthShare: 1, unrestBirthShare: 1 },
+  stability: {
+    ...RULESET_DEFAULTS.stability,
+    missedTurnPenalty: 0,
+    crowdingPenalty: 0,
+    surplusPenalty: 0,
   },
 };
 
@@ -522,6 +532,28 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       );
       expect(famine).toMatchObject({ level: "high" });
       expect(famine.reason).toMatch(/famine risk high$/);
+    });
+
+    it("starves a share of a hungry world for certain, and has no births that year", async () => {
+      await setup({
+        ...RULESET_DEFAULTS,
+        risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
+        cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+      });
+      // 100 rest: 25 food grown, 100 eaten, nothing in store. 75% missing: about 25 starve.
+      await people(100, "rest");
+      await queued(10, "2026-12-01T00:00:00Z");
+      const result = await resolveYear(deps(), worldId, YEAR);
+      expect(result).toMatchObject({ status: "resolved", births: 0 });
+      const [row] = await database.sql`
+        select count(*)::int as n from characters
+        where died_year = ${YEAR} and cause_of_death = 'starvation'
+      `;
+      expect(row!.n).toBeGreaterThanOrEqual(24);
+      expect(row!.n).toBeLessThanOrEqual(25);
+      const summary = await summaryOf();
+      expect(summary.starvation).toMatchObject({ deaths: row!.n });
+      expect(summary.deathsByCause.starvation).toBe(row!.n);
     });
   });
 

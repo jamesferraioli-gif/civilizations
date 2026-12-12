@@ -85,13 +85,17 @@ export const RULESET_DEFAULTS = {
       // likelier to fire, so it lands between its second year and its tenth.
       era_transition: { baseChance: 0.1, growth: 0.15, maxChance: 0.6 },
       skill_out_of_band: { baseChance: 0.05, growth: 0.15, maxChance: 0.5 },
-      food_shortage_or_surplus: { baseChance: 0.1, growth: 0.3, maxChance: 0.7 },
+      food_shortage_or_surplus: { baseChance: 0.05, growth: 0.5, maxChance: 0.9 },
       density: { baseChance: 0.05, growth: 0.2, maxChance: 0.5 },
       low_stability: { baseChance: 0.05, growth: 0.25, maxChance: 0.6 },
     },
     foodShortageYears: 1,
     foodSurplusYears: 4, // placeholder
     stabilityFloor: 50, // placeholder
+    starvationShare: 0.33, // placeholder
+    leanStoreWeight: 0.25, // placeholder
+    famineWeight: 3, // placeholder
+    starvationCap: 0.5, // placeholder
     densityLimit: 1,
     elevatedFrom: 0.25, // placeholder
     highFrom: 1, // placeholder
@@ -105,6 +109,8 @@ export const RULESET_DEFAULTS = {
     openBelow: 20,
     queueShare: 0.1,
     maxGrowthRate: 0.25,
+    shortfallBirthShare: 0, // placeholder
+    unrestBirthShare: 0.5, // placeholder
     newAgeMultiplier: 3,
     newAgeYears: 1,
     maxBirthsPerYear: 100_000,
@@ -134,6 +140,10 @@ export const RULESET_DEFAULTS = {
     max: 100, // placeholder
     recoveryPerYear: 5, // placeholder
     shortfallPenalty: 40, // placeholder
+    missedTurnPenalty: 40, // placeholder
+    missedTurnTolerance: 0.1, // placeholder
+    crowdingPenalty: 20, // placeholder
+    surplusPenalty: 10, // placeholder
   },
 
   lineage: {

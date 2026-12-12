@@ -112,7 +112,7 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         <Stat
           label="Stability"
           value={`${Math.round(data.stability.value)}`}
-          note={`Out of ${data.stability.max}. Falls in hungry years`}
+          note={`Out of ${data.stability.max}. Falls with hunger, missed turns and hoarding. Below 50, fewer births`}
         />
       </dl>
 
@@ -120,7 +120,8 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
         <p role="alert" className="rounded-lg border border-amber-800 bg-amber-950/30 p-4 text-sm">
           <strong className="text-amber-200">Food is running low.</strong>{" "}
           <span className="text-stone-300">
-            There is less in store than everyone eats in a year. A bad year now means hunger.
+            There is less in store than everyone eats in a year. If a year falls short, people
+            starve and no children are born.
           </span>
         </p>
       )}

@@ -55,6 +55,9 @@ export function isYoungWorld(living: number, peakLiving: number, openBelow: numb
  * 4. No more than the growth ceiling (a share of the living, also multiplied in
  *    a new age) and never below step 1, so the world grows at most so fast.
  * 5. No more than the ruleset's most for any one year.
+ * 5a. Times shortfallBirthShare in a year the food ran short, and times
+ *    unrestBirthShare while stability is below the floor: hard years have few
+ *    children. Rounded up, so unrest still lets one through; a share of 0 lets none.
  * 6. While fewer than `openBelow` are living, at least enough to reach it, but
  *    only while the world is young: until it has first had that many alive.
  * 7. Never more than the room under the cap or the length of the queue.
@@ -67,6 +70,10 @@ export function birthsAllowed(
     newAge?: boolean;
     /** The most ever alive at once. The open door closes for good once it reaches openBelow. */
     peakLiving?: number;
+    /** The food ran short this year. */
+    shortfall?: boolean;
+    /** Stability is below the floor. */
+    unrest?: boolean;
   },
   ruleset: Ruleset,
 ): number {
@@ -97,6 +104,8 @@ export function birthsAllowed(
     const wanted = Math.floor((base + shareOf(queueLength, queueShare)) * boom);
     const ceiling = Math.max(base, shareOf(living, maxGrowthRate * boom));
     bearable = Math.min(wanted, ceiling);
+    if (input.shortfall) bearable = shareOf(bearable, ruleset.births.shortfallBirthShare);
+    if (input.unrest) bearable = shareOf(bearable, ruleset.births.unrestBirthShare);
   }
   bearable = Math.min(bearable, maxBirthsPerYear);
   if (isYoungWorld(living, input.peakLiving ?? 0, openBelow) && living < openBelow) {
@@ -122,6 +131,12 @@ export function isOpenForBirth(
   );
 }
 
+/** Food that could not be found this year, from the tally. 0 before the tally runs. */
+export function yearShortfall(state: YearState): number {
+  const tally = state.summary.tally as { food?: { shortfall?: number } } | undefined;
+  return tally?.food?.shortfall ?? 0;
+}
+
 /** The queue entries to admit this year: the front of the line, in order. */
 export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEntry[] {
   const allowed = birthsAllowed(
@@ -131,6 +146,8 @@ export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEnt
       queueLength: state.queue.length,
       newAge: isNewAge(state.world, ruleset),
       peakLiving: state.world.peakLiving ?? 0,
+      shortfall: yearShortfall(state) > 0,
+      unrest: state.world.stability < ruleset.attrition.stabilityFloor,
     },
     ruleset,
   );

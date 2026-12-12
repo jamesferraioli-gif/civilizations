@@ -26,6 +26,16 @@ const RULES: Ruleset = {
       density: NO_TRIGGER,
       low_stability: NO_TRIGGER,
     },
+    // Hunger kills in its own tests (packages/rules hard-times.test.ts).
+    starvationShare: 0,
+  },
+  // Births and stability in hard times have their own tests in the rules package.
+  births: { ...RULESET_DEFAULTS.births, shortfallBirthShare: 1, unrestBirthShare: 1 },
+  stability: {
+    ...RULESET_DEFAULTS.stability,
+    missedTurnPenalty: 0,
+    crowdingPenalty: 0,
+    surplusPenalty: 0,
   },
 };
 
@@ -114,7 +124,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
         risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
         cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
         // The yearly rate on its own: the queue boost has its own test below.
-        births: { ...RULESET_DEFAULTS.births, queueShare: 0 },
+        births: { ...RULES.births, queueShare: 0 },
       },
       { notes: "test" },
     );

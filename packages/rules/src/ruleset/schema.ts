@@ -152,6 +152,20 @@ export const rulesetSchema = z.strictObject({
       foodSurplusYears: positive,
       /** Stability below this is unrest. */
       stabilityFloor: z.number().min(0),
+      /**
+       * Hunger kills directly: this share of the missing food's share of the
+       * living die of starvation. 0.33 means a 30 percent shortfall starves a tenth.
+       */
+      starvationShare: z.number().min(0),
+      /**
+       * How much lean stores count toward famine risk when nobody went hungry:
+       * an empty store with enough food grown is this much imbalance.
+       */
+      leanStoreWeight: fraction,
+      /** Famine imbalance per share of food missing: 3 makes a 30 percent shortfall 0.9. */
+      famineWeight: z.number().min(0),
+      /** Most of the living that starvation can take in one year. */
+      starvationCap: fraction,
       /** A region holding more than this share of what its land can hold is crowded. */
       densityLimit: positive,
       /** Imbalance from which the dashboard calls a risk elevated, then high. */
@@ -220,6 +234,14 @@ export const rulesetSchema = z.strictObject({
      * always allowed in full.
      */
     maxGrowthRate: fraction,
+    /**
+     * Births in a year with a food shortfall, as a share of what would otherwise
+     * be born. 0: nobody is born into a famine. A world with nobody living, and a
+     * young world below openBelow, are not held back.
+     */
+    shortfallBirthShare: fraction,
+    /** Births while stability is below attrition.stabilityFloor, as a share of normal. */
+    unrestBirthShare: fraction,
     /** In the first years of a new era, births and the growth ceiling are multiplied by this. */
     newAgeMultiplier: z.number().min(1),
     /** How many years a new age's baby boom lasts. 0 switches it off. */
@@ -270,6 +292,20 @@ export const rulesetSchema = z.strictObject({
     recoveryPerYear: z.number().min(0),
     /** Points lost in a year when none of the food needed was there. A part shortfall loses a part. */
     shortfallPenalty: z.number().min(0),
+    /**
+     * Points lost in a year when every living player missed their turn. The
+     * share above missedTurnTolerance counts, scaled so all missing loses all of it.
+     */
+    missedTurnPenalty: z.number().min(0),
+    /** Share of players who may miss a turn in a year without stability suffering. */
+    missedTurnTolerance: fraction.refine((value) => value < 1, "must be below 1"),
+    /** Points lost per unit of crowding: 1 is a region holding twice what its land can. */
+    crowdingPenalty: z.number().min(0),
+    /**
+     * Points lost per unit of surplus: 1 is food in store of twice
+     * attrition.foodSurplusYears. Hoarding breeds quarrels.
+     */
+    surplusPenalty: z.number().min(0),
   }),
 
   lineage: z.strictObject({

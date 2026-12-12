@@ -78,32 +78,36 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 
 ### attrition
 
-| Parameter                       | Default   | Unit       | Source      | Meaning                                                                     |
-| ------------------------------- | --------- | ---------- | ----------- | --------------------------------------------------------------------------- |
-| `luckMin`                       | 0.6       | multiplier | Design      | The expected toll is multiplied by a luck roll in this range.               |
-| `luckMax`                       | 1.4       | multiplier | Design      |                                                                             |
-| `stackingCap`                   | 0.75      | toll       | Design      | Most that stacked triggers can remove in one year.                          |
-| `transitionTollMin`             | 0.15      | toll       | Design      | Expected toll of an era transition.                                         |
-| `transitionTollMax`             | 0.4       | toll       | Design      |                                                                             |
-| `otherTollMin`                  | 0.05      | toll       | Design      | Expected toll of any other trigger.                                         |
-| `otherTollMax`                  | 0.2       | toll       | Design      |                                                                             |
-| `spaceTransitionTollMin`        | 0.3       | toll       | Design      | Expected toll of an era transition from the space eras on.                  |
-| `spaceTransitionTollMax`        | 0.6       | toll       | Design      |                                                                             |
-| `earlyErasUntil`                | 5         | era        | Placeholder | Eras up to this one use the lower transition range.                         |
-| `spaceErasFrom`                 | 12        | era        | Placeholder | Eras from this one use the space range; between, the range is interpolated. |
-| `severityMidpoint`              | 1         | imbalance  | Placeholder | Imbalance at which a trigger's toll is halfway between its min and max.     |
-| `triggers.<trigger>.baseChance` | see below | chance     | Placeholder | Chance a trigger fires in a year when its imbalance is just above zero.     |
-| `triggers.<trigger>.growth`     | see below | chance     | Placeholder | Added chance per unit of imbalance.                                         |
-| `triggers.<trigger>.maxChance`  | see below | chance     | Placeholder | Most chance the trigger can have in a year.                                 |
-| `foodShortageYears`             | 1         | years      | Placeholder | Food in store below this many years of eating is a shortage.                |
-| `foodSurplusYears`              | 4         | years      | Placeholder | Food in store above this many years is a surplus (idle hands, quarrels).    |
-| `stabilityFloor`                | 50        | stability  | Placeholder | Stability below this is unrest.                                             |
-| `densityLimit`                  | 1         | share      | Placeholder | Living above this share of what the land holds is crowding.                 |
-| `elevatedFrom`                  | 0.25      | imbalance  | Placeholder | Imbalance at which a warning sign shows as elevated.                        |
-| `highFrom`                      | 1         | imbalance  | Placeholder | Imbalance at which a warning sign shows as high.                            |
+| Parameter                       | Default   | Unit       | Source      | Meaning                                                                                   |
+| ------------------------------- | --------- | ---------- | ----------- | ----------------------------------------------------------------------------------------- |
+| `luckMin`                       | 0.6       | multiplier | Design      | The expected toll is multiplied by a luck roll in this range.                             |
+| `luckMax`                       | 1.4       | multiplier | Design      |                                                                                           |
+| `stackingCap`                   | 0.75      | toll       | Design      | Most that stacked triggers can remove in one year.                                        |
+| `transitionTollMin`             | 0.15      | toll       | Design      | Expected toll of an era transition.                                                       |
+| `transitionTollMax`             | 0.4       | toll       | Design      |                                                                                           |
+| `otherTollMin`                  | 0.05      | toll       | Design      | Expected toll of any other trigger.                                                       |
+| `otherTollMax`                  | 0.2       | toll       | Design      |                                                                                           |
+| `spaceTransitionTollMin`        | 0.3       | toll       | Design      | Expected toll of an era transition from the space eras on.                                |
+| `spaceTransitionTollMax`        | 0.6       | toll       | Design      |                                                                                           |
+| `earlyErasUntil`                | 5         | era        | Placeholder | Eras up to this one use the lower transition range.                                       |
+| `spaceErasFrom`                 | 12        | era        | Placeholder | Eras from this one use the space range; between, the range is interpolated.               |
+| `severityMidpoint`              | 1         | imbalance  | Placeholder | Imbalance at which a trigger's toll is halfway between its min and max.                   |
+| `triggers.<trigger>.baseChance` | see below | chance     | Placeholder | Chance a trigger fires in a year when its imbalance is just above zero.                   |
+| `triggers.<trigger>.growth`     | see below | chance     | Placeholder | Added chance per unit of imbalance.                                                       |
+| `triggers.<trigger>.maxChance`  | see below | chance     | Placeholder | Most chance the trigger can have in a year.                                               |
+| `foodShortageYears`             | 1         | years      | Placeholder | Food in store below this many years of eating is a shortage.                              |
+| `foodSurplusYears`              | 4         | years      | Placeholder | Food in store above this many years is a surplus (idle hands, quarrels).                  |
+| `stabilityFloor`                | 50        | stability  | Placeholder | Stability below this is unrest.                                                           |
+| `starvationShare`               | 0.33      | share      | Placeholder | Hunger kills: this times the share of food missing is the share of the living who starve. |
+| `starvationCap`                 | 0.5       | share      | Placeholder | Most of the living starvation can take in a year.                                         |
+| `leanStoreWeight`               | 0.25      | imbalance  | Placeholder | Famine risk from an empty store when nobody went hungry. A warning, not a famine.         |
+| `famineWeight`                  | 3         | imbalance  | Placeholder | Famine risk per share of food missing: a 30% shortfall is 0.9.                            |
+| `densityLimit`                  | 1         | share      | Placeholder | Living above this share of what the land holds is crowding.                               |
+| `elevatedFrom`                  | 0.25      | imbalance  | Placeholder | Imbalance at which a warning sign shows as elevated.                                      |
+| `highFrom`                      | 1         | imbalance  | Placeholder | Imbalance at which a warning sign shows as high.                                          |
 
 Trigger chances (base, growth, max): `era_transition` 0.1, 0.15, 0.6;
-`skill_out_of_band` 0.05, 0.15, 0.5; `food_shortage_or_surplus` 0.1, 0.3, 0.7; `density`
+`skill_out_of_band` 0.05, 0.15, 0.5; `food_shortage_or_surplus` 0.05, 0.5, 0.9; `density`
 0.05, 0.2, 0.5; `low_stability` 0.05, 0.25, 0.6. Every trigger is rolled every year from its
 own seeded stream; a trigger with no imbalance cannot fire. The tolls of fired triggers add
 up, capped at `stackingCap`, then a luck roll between `luckMin` and `luckMax` scales the
@@ -118,19 +122,21 @@ triggers stay at zero until eras (part 43) and skills (parts 22 to 26) exist.
 
 ### births
 
-| Parameter            | Default       | Unit       | Source      | Meaning                                                                                       |
-| -------------------- | ------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------- |
-| `yearlyRate`         | 0.05          | share      | Design      | Births per year as a share of the living population, rounded up.                              |
-| `childhoodYears`     | 3             | years      | Design      | Years after birth before a character can learn a skill.                                       |
-| `minBirths`          | 1             | characters | Design      | Births in a year when too few are living for the rate to give even one (fewer than 20).       |
-| `foundingBand`       | 20            | characters | Placeholder | Born at once into a world with nobody living. 0 switches it off, leaving `minBirths`.         |
-| `openBelow`          | 20            | characters | Design      | While fewer than this are living, nobody waits (see below). 0 switches it off.                |
-| `queueShare`         | 0.1           | share      | Design      | Share of the queue born each year on top of the yearly rate. 0 switches it off.               |
-| `maxGrowthRate`      | 0.25          | share      | Design      | Most births in a year as a share of the living. The yearly rate is always allowed in full.    |
-| `newAgeMultiplier`   | 3             | times      | Design      | Births, and the growth ceiling, in the first years of a new era are multiplied by this.       |
-| `newAgeYears`        | 1             | years      | Design      | How long a new age's baby boom lasts. 0 switches it off.                                      |
-| `maxBirthsPerYear`   | 100000        | characters | Placeholder | Most births in any one year, however large the world. Set from load tests.                    |
-| `populationCapByEra` | `{"1": 1000}` | characters | Placeholder | Most that may be alive at once, by era number. An era with no entry uses the nearest earlier. |
+| Parameter             | Default       | Unit       | Source      | Meaning                                                                                       |
+| --------------------- | ------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `yearlyRate`          | 0.05          | share      | Design      | Births per year as a share of the living population, rounded up.                              |
+| `childhoodYears`      | 3             | years      | Design      | Years after birth before a character can learn a skill.                                       |
+| `minBirths`           | 1             | characters | Design      | Births in a year when too few are living for the rate to give even one (fewer than 20).       |
+| `foundingBand`        | 20            | characters | Placeholder | Born at once into a world with nobody living. 0 switches it off, leaving `minBirths`.         |
+| `shortfallBirthShare` | 0             | share      | Placeholder | Births in a year the food ran short, as a share of normal. 0: none.                           |
+| `unrestBirthShare`    | 0.5           | share      | Placeholder | Births while stability is below 50, as a share of normal, rounded up.                         |
+| `openBelow`           | 20            | characters | Design      | While fewer than this are living, nobody waits (see below). 0 switches it off.                |
+| `queueShare`          | 0.1           | share      | Design      | Share of the queue born each year on top of the yearly rate. 0 switches it off.               |
+| `maxGrowthRate`       | 0.25          | share      | Design      | Most births in a year as a share of the living. The yearly rate is always allowed in full.    |
+| `newAgeMultiplier`    | 3             | times      | Design      | Births, and the growth ceiling, in the first years of a new era are multiplied by this.       |
+| `newAgeYears`         | 1             | years      | Design      | How long a new age's baby boom lasts. 0 switches it off.                                      |
+| `maxBirthsPerYear`    | 100000        | characters | Placeholder | Most births in any one year, however large the world. Set from load tests.                    |
+| `populationCapByEra`  | `{"1": 1000}` | characters | Placeholder | Most that may be alive at once, by era number. An era with no entry uses the nearest earlier. |
 
 Births in a year are worked out in this order:
 
@@ -209,11 +215,18 @@ the 0.90 cap are under `risk`, where they already were.
 
 ### stability
 
-| Parameter          | Default | Unit   | Source      | Meaning                                                                     |
-| ------------------ | ------- | ------ | ----------- | --------------------------------------------------------------------------- |
-| `max`              | 100     | points | Placeholder | The highest stability can be, and where a new world starts.                 |
-| `recoveryPerYear`  | 5       | points | Placeholder | Regained in a year with enough food.                                        |
-| `shortfallPenalty` | 40      | points | Placeholder | Lost in a year with none of the food needed. A part shortfall loses a part. |
+| Parameter             | Default | Unit   | Source      | Meaning                                                                                                        |
+| --------------------- | ------- | ------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `max`                 | 100     | points | Placeholder | The highest stability can be, and where a new world starts.                                                    |
+| `recoveryPerYear`     | 5       | points | Placeholder | Regained in a year with enough food.                                                                           |
+| `shortfallPenalty`    | 40      | points | Placeholder | Lost in a year with none of the food needed. A part shortfall loses a part.                                    |
+| `missedTurnPenalty`   | 40      | points | Placeholder | Lost in a year when every player missed their turn; the share above the tolerance counts.                      |
+| `missedTurnTolerance` | 0.1     | share  | Placeholder | Share of players who may miss a turn without stability suffering.                                              |
+| `crowdingPenalty`     | 20      | points | Placeholder | Lost per unit of crowding (1 is twice what the land holds). A lone homeland is measured against the era's cap. |
+| `surplusPenalty`      | 10      | points | Placeholder | Lost per unit of surplus (1 is twice `foodSurplusYears` in store).                                             |
+
+Stability recovers `recoveryPerYear` only in a year with none of these pressures; otherwise
+it falls by all of them added together.
 
 ### lineage
 

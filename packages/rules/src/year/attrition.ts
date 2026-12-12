@@ -1,5 +1,6 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
+import { populationCap } from "./births";
 import type { YearStepHandler } from "./pipeline";
 import { type YearState, killCharacters, livingCharacters, withSummary } from "./state";
 import { computeSurvivalScores, survivalInputs } from "./survival";
@@ -124,9 +125,11 @@ export function foodImbalance(state: TriggerState, ruleset: Ruleset): Imbalance 
   const { foodShortageYears, foodSurplusYears } = ruleset.attrition;
   const years = reserve / yearlyNeed;
   if (years < foodShortageYears || shortfall > 0) {
+    // Lean stores alone are a warning; going hungry is a famine.
     const short = Math.max(foodShortageYears - years, 0) / foodShortageYears;
+    const famine = (shortfall / yearlyNeed) * ruleset.attrition.famineWeight;
     return {
-      imbalance: short + shortfall / yearlyNeed,
+      imbalance: Math.max(short * ruleset.attrition.leanStoreWeight, famine),
       reason: (level) =>
         shortfall > 0
           ? `Not enough food last year and ${percent(Math.min(years, 1))} of a year in store, famine risk ${level}`
@@ -354,6 +357,22 @@ export interface YearAttrition {
   };
 }
 
+/**
+ * What a region holds before it counts as crowded. While the homeland is the only
+ * land anyone knows, there is nowhere to move to, so it is measured against what
+ * the era allows instead: crowding nobody can escape is not a decision.
+ */
+export function crowdingCapacity(
+  state: YearState,
+  region: { capacity: number },
+  ruleset: Ruleset,
+): number {
+  const known = state.regions.filter((candidate) => candidate.discovered).length;
+  return known > 1
+    ? region.capacity
+    : Math.max(region.capacity, populationCap(ruleset, state.world.era));
+}
+
 /** What the triggers look at, read from the year's state after the tally. */
 export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
   const living = livingCharacters(state);
@@ -380,7 +399,7 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
       .map((region) => ({
         name: region.name,
         people: people.get(region.id) ?? 0,
-        capacity: region.capacity,
+        capacity: crowdingCapacity(state, region, ruleset),
       })),
     stability: state.world.stability,
     stabilityMax: ruleset.stability.max,
