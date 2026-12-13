@@ -444,7 +444,43 @@ describe("what a skill does", () => {
       produced({ skillId: "farming", skillLevel: 1 }),
     );
     expect(produced({ skillId: "farming", skillLevel: 1 })).toBeGreaterThan(produced({}));
-    expect(produced({})).toBe(ruleset.stoneAge.workFood);
+    // Unskilled in the Agricultural era: hunting and gathering, an era out of date.
+    expect(produced({})).toBe(ruleset.stoneAge.workFood * (1 - ruleset.skills.oldEraOutputPenalty));
+  });
+
+  it("keeps hunting and gathering at full output in the Stone Age, and reduced in every era after", () => {
+    const hunter = (era: number) =>
+      (
+        runYearStep(
+          inEra(world([person(1)]), era),
+          "tally",
+          { ...createStepRegistry(), tally: [tally] },
+          ruleset,
+        ).summary.tally as { food: { produced: number } }
+      ).food.produced;
+    expect(hunter(1)).toBe(2);
+    // A quarter less once the world has moved on: still enough to feed themselves.
+    expect(hunter(2)).toBe(1.5);
+    expect(hunter(8)).toBe(1.5);
+    expect(hunter(2)).toBeGreaterThan(ruleset.stoneAge.foodPerPerson);
+    // Less than the basic work of the era: a level 1 farmer grows 4.
+    const farmer = runYearStep(
+      inEra(world([person(1, { skillId: "farming", skillLevel: 1 })]), 2),
+      "tally",
+      { ...createStepRegistry(), tally: [tally] },
+      ruleset,
+    ).summary.tally as { food: { produced: number } };
+    expect(farmer.food.produced).toBe(4);
+    // It gives no protection in a die-off, in any era: only a learned skill does.
+    const [score] = computeSurvivalScores(
+      survivalInputs(inEra(world([person(1), person(2)]), 2), ruleset),
+      0.2,
+      "attrition",
+      ruleset,
+      rngFor(1, 1, "luck"),
+      { causeTags: ["famine"] },
+    ).scores;
+    expect(score!.protection.total).toBe(0);
   });
 
   it("keeps an old era's skill working at reduced output, by the ruleset's penalty, never zero", () => {

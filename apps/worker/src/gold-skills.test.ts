@@ -423,7 +423,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("gold and skills, through the wor
       await crowd(10);
       await resolve();
       expect(withFarmers).toBe(40);
-      expect((await summary()).tally.food.produced).toBe(20);
+      // Unskilled, they are still hunting and gathering: a quarter less in a later era.
+      expect((await summary()).tally.food.produced).toBe(15);
     });
   });
 

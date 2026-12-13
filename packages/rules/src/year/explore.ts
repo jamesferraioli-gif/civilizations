@@ -1,6 +1,6 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { type SkillIndex, outputMultiplier } from "../skills/effects";
+import { type SkillIndex, holdingOf, outputMultiplier, startingSkill } from "../skills/effects";
 import type { YearCharacter, YearDiscovery } from "./state";
 
 /**
@@ -35,9 +35,8 @@ export function discoveryChance(
   input: ExploreInput,
   ruleset: Ruleset,
 ): number {
-  const skill = explorer.skillId ? input.skills.get(explorer.skillId) : undefined;
   const fromSkill = outputMultiplier(
-    { skill, level: explorer.skillLevel ?? 0 },
+    holdingOf(input.skills, startingSkill(input.skills), explorer),
     "discovery",
     input.era,
     ruleset,

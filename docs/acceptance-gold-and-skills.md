@@ -102,6 +102,9 @@ costs nothing. Two more codes exist: `SKILL_ALREADY_HELD` and `SKILL_NOT_HELD`.
 | A reborn character has no skill and no gold and can Work on day one                                         | Verified                                                 |
 | Missed turns, rest and the skill all apply, in a documented and tested order                                | Verified. The order is at the top of `skills/effects.ts` |
 
+Added after review: **a character with no skill is hunting and gathering in every era**,
+and once the Stone Age is over that is an old skill, with the same 25% loss of output.
+
 To reach "half" without also resting, the three protection weights moved from 0.07, 0.05,
 0.05 to 0.2, 0.15, 0.15. A running world picks this up on deploy (see `RULESET_RETUNES`).
 

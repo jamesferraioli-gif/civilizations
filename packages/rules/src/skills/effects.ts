@@ -30,6 +30,28 @@ export function skillUsable(skill: SkillDef, era: number): boolean {
   return skill.era <= era || (skill.isGateway && skill.era === era + 1);
 }
 
+/**
+ * What a character works with: the skill they hold, or, with none, the starting
+ * skill everyone has. So a character who never learns anything is still hunting
+ * and gathering ages later, and it is worth less then, like any old skill.
+ */
+export function holdingOf(
+  skills: SkillIndex,
+  starting: SkillDef | undefined,
+  character: { skillId?: string | null; skillLevel?: number },
+): { skill: SkillDef | undefined; level: number } {
+  if (character.skillId) {
+    return { skill: skills.get(character.skillId), level: character.skillLevel ?? 0 };
+  }
+  return { skill: starting, level: starting ? 1 : 0 };
+}
+
+/** The catalogue's starting skill, if it has one. */
+export function startingSkill(skills: SkillIndex): SkillDef | undefined {
+  for (const skill of skills.values()) if (skill.isStarting) return skill;
+  return undefined;
+}
+
 export type OutputKind = "food" | "labour" | "discovery";
 
 /**

@@ -1,6 +1,11 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { indexSkills, outputMultiplier as skillOutput } from "../skills/effects";
+import {
+  holdingOf,
+  indexSkills,
+  outputMultiplier as skillOutput,
+  startingSkill,
+} from "../skills/effects";
 import { crowdingCapacity } from "./attrition";
 import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
@@ -170,12 +175,11 @@ export function tallyYear(
 ): TallyResult {
   const { exploreFoodCost, foodPerPerson } = ruleset.stoneAge;
   const skills = indexSkills(state.skills);
+  const starting = startingSkill(skills);
   const factor = (character: YearState["characters"][number], kind: "food" | "labour"): number =>
     skillOutput(
-      {
-        skill: character.skillId ? skills.get(character.skillId) : undefined,
-        level: character.skillLevel ?? 0,
-      },
+      // With no skill, the starting skill: worth less once its era has passed.
+      holdingOf(skills, starting, character),
       kind,
       state.world.era,
       ruleset,
