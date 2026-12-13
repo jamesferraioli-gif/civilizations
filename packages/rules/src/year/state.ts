@@ -8,6 +8,7 @@
 
 import type { GoalDef, GoalProgress, GoalUpdate } from "../goals/schema";
 import type { GoldEntry } from "../gold";
+import type { PoliticsState } from "../politics/schema";
 import type { LearnMode } from "../skills/learn";
 import type { SkillDef } from "../skills/schema";
 import type { YearAttrition } from "./attrition";
@@ -136,7 +137,14 @@ export interface YearState {
      * year, by skill id. For "among the first hundred" goals.
      */
     learnedBefore?: Readonly<Record<string, number>>;
+    /**
+     * The political structure and where the three scales sit. Missing or null:
+     * the world has no politics, and nothing political changes any number.
+     */
+    politics?: PoliticsState | null;
   };
+  /** Shared projects open to Build this year. Missing: there are none to build. */
+  projects?: { open: number };
   /** The skill catalogue. Missing or empty: no skill does anything. */
   skills?: readonly SkillDef[];
   /** The goal catalogue, for judging progress. */

@@ -54,6 +54,39 @@ const cataclysmTier = z
   .refine(tollInOrder, tollMessage)
   .refine(effectInOrder, effectMessage);
 
+/** The readings the political scales are worked out from. */
+export const POLITICAL_SIGNALS = [
+  "goldTopShare",
+  "skillGap",
+  "learning",
+  "building",
+  "commonGood",
+  "resting",
+  "hoarding",
+  "orderSkills",
+  "roaming",
+  "variety",
+] as const;
+export type PoliticalSignalId = (typeof POLITICAL_SIGNALS)[number];
+
+const politicalSignal = z.strictObject({
+  neutral: fraction.refine((value) => value > 0 && value < 1, "must be between 0 and 1"),
+  weight: notNegative,
+});
+
+/** How one way a structure can break plays out. */
+const snapOutcome = z
+  .strictObject({
+    tollMin: fraction,
+    tollMax: fraction,
+    /** Stability lost at once. */
+    stabilityCost: notNegative,
+    /** What food output is multiplied by afterwards, and for how many years. */
+    outputMultiplier: fraction,
+    effectYears: wholePositive,
+  })
+  .refine(tollInOrder, tollMessage);
+
 export const rulesetSchema = z.strictObject({
   turn: z.strictObject({
     /** Played for a character whose player submits nothing before the deadline. */
@@ -303,6 +336,124 @@ export const rulesetSchema = z.strictObject({
     aboveWeight: notNegative,
     /** The most risk all skills outside their bands can add together. */
     cap: notNegative,
+  }),
+
+  /** Political structures: how the three scales move, and when a structure breaks. */
+  politics: z.strictObject({
+    /** The first era in which strain builds and a structure can break. */
+    snapsFromEra: wholePositive,
+    /** Fewest living for the scales to move at all. */
+    minPeople: wholePositive,
+    /** The share of the way a scale moves toward what players did, each year. */
+    inertia: fraction,
+    /** How strongly the structure's own position pulls, against the signals' weights. */
+    centreWeight: notNegative,
+    /** How far a structure's own rewards push a scale each year. */
+    driftPerYear: notNegative,
+    /** Drift is multiplied by 1 + this x the share who did not turn up. */
+    turnoutDriftWeight: notNegative,
+    /** The most a population-driven drift is multiplied by. */
+    sizeDriftMax: notNegative,
+    /** The population a tribal council holds together comfortably. */
+    comfortSize: wholePositive,
+    /** The least of its recovery a size-strained structure keeps. */
+    sizeRecoveryFloor: fraction,
+    /** The share of the living counted as "the few" when measuring who holds the gold. */
+    topShareOf: fraction.refine((value) => value > 0, "must be above 0"),
+    /** Gold held at or above this counts as hoarded. */
+    hoardGold: positive,
+    /** Each signal: the value that pushes neither way, and how much it counts. */
+    signals: z.strictObject({
+      goldTopShare: politicalSignal,
+      skillGap: politicalSignal,
+      learning: politicalSignal,
+      building: politicalSignal,
+      commonGood: politicalSignal,
+      resting: politicalSignal,
+      hoarding: politicalSignal,
+      orderSkills: politicalSignal,
+      roaming: politicalSignal,
+      variety: politicalSignal,
+    }),
+    /** How much nearer a neighbouring structure must be before the society drifts into it. */
+    switchMargin: notNegative,
+    /** How far a scale may sit from the structure's own position before strain begins. */
+    tolerance: positive,
+    /** How much further takes strain from nothing to full. */
+    strainSpan: positive,
+    /** A scale this close to either end strains any structure. */
+    extremeFrom: fraction.refine((value) => value < 1, "must be below 1"),
+    /** The least strain on a structure the age has left behind. */
+    outdatedStrain: fraction,
+    /** The share of stability's recovery that full strain removes. */
+    strainRecoveryWeight: fraction,
+    /** Strain at or above this is shown as elevated, and as high. */
+    elevatedFrom: fraction,
+    highFrom: fraction,
+    /** Stability lost when one structure drifts gently into another. */
+    gentleStabilityCost: notNegative,
+    ruler: z
+      .strictObject({
+        /** Years one ruler lasts. */
+        generationYears: wholePositive,
+        /** What the worst and best rulers multiply output by. */
+        outputMin: positive,
+        outputMax: positive,
+      })
+      .refine((value) => value.outputMin <= value.outputMax, {
+        path: ["outputMax"],
+        message: "must be at least outputMin",
+      }),
+    /** A strained structure's yearly chance of breaking: base + growth x strain, at most max. */
+    snap: z.strictObject({
+      baseChance: fraction,
+      growth: notNegative,
+      maxChance: fraction,
+      /** How far the scales move to the new structure's position after a break. */
+      resetShare: fraction,
+    }),
+    /** What decides how a break ends. Never which structure is breaking. */
+    severity: z
+      .strictObject({
+        hungerWeight: notNegative,
+        pressureWeight: notNegative,
+        instabilityWeight: notNegative,
+        weaponsWeight: notNegative,
+        timingWeight: notNegative,
+        /** The weighted total that counts as the worst a break can be. */
+        fullAt: positive,
+        /** The share of severity that strong institutions, and full turnout, each remove. */
+        institutionsCalm: fraction,
+        turnoutCalm: fraction,
+        /** How much of the outcome is luck. */
+        luckShare: fraction,
+        /** How much a store of under a year's food counts as hunger when none is missing. */
+        thinStoreWeight: fraction,
+        /** Years under strain that count as full pressure. */
+        pressureYearsFull: wholePositive,
+        /** Share of the living holding weapon skills that counts as fully armed. */
+        weaponsFull: fraction.refine((value) => value > 0, "must be above 0"),
+        /** Share holding institution skills that counts as strong institutions. */
+        institutionsFull: fraction.refine((value) => value > 0, "must be above 0"),
+        /** A break this soon after a cataclysm, or into a new era, is worse. */
+        recentCataclysmYears: wholePositive,
+        newEraYears: wholePositive,
+        /** Severity at or above each line gives that outcome. */
+        unrestFrom: fraction,
+        civilWarFrom: fraction,
+        collapseFrom: fraction,
+      })
+      .refine(
+        (value) =>
+          value.unrestFrom <= value.civilWarFrom && value.civilWarFrom <= value.collapseFrom,
+        { path: ["collapseFrom"], message: "the outcome lines must be in order" },
+      ),
+    outcomes: z.strictObject({
+      peaceful: snapOutcome,
+      unrest: snapOutcome,
+      civil_war: snapOutcome,
+      collapse: snapOutcome,
+    }),
   }),
 
   /** Titles a lineage earns from its record. Each is awarded once, the first time it is met. */

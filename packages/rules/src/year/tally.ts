@@ -6,6 +6,7 @@ import {
   outputMultiplier as skillOutput,
   startingSkill,
 } from "../skills/effects";
+import { politicalEffects } from "../politics/structures";
 import { crowdingCapacity } from "./attrition";
 import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
@@ -128,6 +129,8 @@ export function stabilityChanges(
   food: { needed: number; shortfall: number },
   ruleset: Ruleset,
   pressures: StabilityPressures = {},
+  /** What the political structure multiplies losses and recovery by. */
+  factors: { loss: number; recovery: number } = { loss: 1, recovery: 1 },
 ): StabilityChanges {
   const {
     recoveryPerYear,
@@ -141,7 +144,7 @@ export function stabilityChanges(
   const missed =
     Math.max((pressures.missedShare ?? 0) - missedTurnTolerance, 0) / (1 - missedTurnTolerance);
   // A loss as negative points; never -0, so the published numbers read cleanly.
-  const lose = (points: number) => (points > 0 ? -points : 0);
+  const lose = (points: number) => (points > 0 ? -points * factors.loss : 0);
   const losses = {
     hunger: lose(shortfallPenalty * hunger),
     missedTurns: lose(missedTurnPenalty * missed),
@@ -149,7 +152,7 @@ export function stabilityChanges(
     surplus: lose(surplusPenalty * Math.max(pressures.surplus ?? 0, 0)),
   };
   const calm = Object.values(losses).every((loss) => loss === 0);
-  return { ...losses, recovery: calm ? recoveryPerYear : 0 };
+  return { ...losses, recovery: calm ? recoveryPerYear * factors.recovery : 0 };
 }
 
 export function nextStability(
@@ -157,8 +160,9 @@ export function nextStability(
   food: { needed: number; shortfall: number },
   ruleset: Ruleset,
   pressures: StabilityPressures = {},
+  factors?: { loss: number; recovery: number },
 ): number {
-  const changes = stabilityChanges(food, ruleset, pressures);
+  const changes = stabilityChanges(food, ruleset, pressures, factors);
   const change = Object.values(changes).reduce((total, points) => total + points, 0);
   return Math.min(Math.max(current + change, 0), ruleset.stability.max);
 }
@@ -176,6 +180,8 @@ export function tallyYear(
   const { exploreFoodCost, foodPerPerson } = ruleset.stoneAge;
   const skills = indexSkills(state.skills);
   const starting = startingSkill(skills);
+  // What the political structure changes. Nothing, in a world without one.
+  const politics = politicalEffects(state, ruleset);
   const factor = (character: YearState["characters"][number], kind: "food" | "labour"): number =>
     skillOutput(
       // With no skill, the starting skill: worth less once its era has passed.
@@ -183,6 +189,7 @@ export function tallyYear(
       kind,
       state.world.era,
       ruleset,
+      politics.levelOutput,
     );
   const living = livingCharacters(state);
   const { era, year, outputMultiplier, outputPenaltyUntilYear } = state.world;
@@ -205,11 +212,11 @@ export function tallyYear(
         (character.action === "work" ? factor(character, "food") : 1);
       if (character.action === "explore") explorers++;
     }
-    const produced = roundFood(gathered * multiplier);
+    const produced = roundFood(gathered * multiplier * politics.foodFactor);
     const exploreCost = roundFood(explorers * exploreFoodCost);
     const consumed = roundFood(here.length * foodPerPerson);
     const balance = roundFood(region.foodReserve + produced - exploreCost - consumed);
-    const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears);
+    const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap);
     const kept = Math.min(Math.max(balance, 0), cap);
     return {
       regionId: region.id,
@@ -228,7 +235,7 @@ export function tallyYear(
     {
       era,
       skills,
-      discoveryMultiplier: state.conditions?.discoveryMultiplier ?? 1,
+      discoveryMultiplier: (state.conditions?.discoveryMultiplier ?? 1) * politics.discovery,
       landToFind: state.regions.some((region) => !region.discovered),
     },
     ruleset,
@@ -273,6 +280,8 @@ export function tallyYear(
     surplus: need > 0 ? (food.reserve / need - foodSurplusYears) / foodSurplusYears : 0,
   };
 
+  const stabilityFactors = { loss: politics.stabilityLoss, recovery: politics.recoveryFactor };
+
   return {
     regions,
     food,
@@ -281,8 +290,14 @@ export function tallyYear(
     labour: { total: labour, unspent: labour },
     stability: {
       before: state.world.stability,
-      after: nextStability(state.world.stability, stabilityFood, ruleset, pressures),
-      changes: stabilityChanges(stabilityFood, ruleset, pressures),
+      after: nextStability(
+        state.world.stability,
+        stabilityFood,
+        ruleset,
+        pressures,
+        stabilityFactors,
+      ),
+      changes: stabilityChanges(stabilityFood, ruleset, pressures, stabilityFactors),
     },
     indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },
     actionCounts,

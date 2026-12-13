@@ -196,6 +196,25 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         warnings: [],
         knowledge: 0,
         stability: { value: 100, max: 100 },
+        // A world from before politics reads as the first structure, at its own position.
+        politics: {
+          structure: {
+            id: "tribal_council",
+            name: "Tribal council",
+            since_year: YEAR,
+            strengths: expect.any(Array),
+            costs: expect.any(Array),
+          },
+          scales: [
+            { id: "power", value: -0.6, low: "Dispersed", high: "Concentrated" },
+            { id: "economy", value: 0.6, low: "Individual", high: "Collective" },
+            { id: "rule", value: -0.6, low: "Free", high: "Ordered" },
+          ],
+          turnout: null,
+          strain: { level: "none", reason: null },
+          can_break: false,
+          readings: [],
+        },
         previous_world: null,
         // Only discovered regions.
         regions: [
@@ -301,6 +320,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         "history",
         "knowledge",
         "last_year",
+        "politics",
         "population",
         "previous_world",
         "queue",

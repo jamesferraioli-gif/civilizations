@@ -1,4 +1,5 @@
 import type { Ruleset } from "../ruleset/schema";
+import { politicalEffects } from "../politics/structures";
 import { yearShortfall } from "./births";
 import type { YearStepHandler } from "./pipeline";
 import { killCharacters, livingCharacters, withSummary } from "./state";
@@ -29,7 +30,14 @@ export const starvation: YearStepHandler = {
     const living = livingCharacters(state);
     const shortfall = yearShortfall(state);
     const need = living.length * ruleset.stoneAge.foodPerPerson;
-    const toll = need > 0 ? starvationToll(Math.min(shortfall / need, 1), ruleset) : 0;
+    const politics = politicalEffects(state, ruleset);
+    const toll =
+      need > 0
+        ? Math.min(
+            starvationToll(Math.min(shortfall / need, 1), ruleset) * politics.starvationToll,
+            1,
+          )
+        : 0;
     if (toll <= 0) return withSummary(state, "starvation", { toll: 0, deaths: 0 });
 
     // The count: the toll of the living, with the fraction settled by one roll,
@@ -48,7 +56,7 @@ export const starvation: YearStepHandler = {
       "attrition",
       ruleset,
       stream("starvation-luck-share"),
-      { causeTags: ["famine"] },
+      { causeTags: ["famine"], evenness: politics.evenHunger },
     ).scores;
     const keyed = scores.map((score) => {
       const draw = stream(`starvation-select.${score.id}`).next();

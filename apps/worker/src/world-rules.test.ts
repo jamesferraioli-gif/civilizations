@@ -160,7 +160,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       expect(region!.food_reserve).toBe(11);
       expect(await worldRow()).toMatchObject({
         knowledge: 3,
-        stability: 65,
+        // A small tribal council recovers half as fast again: 60 + 5 x 1.5.
+        stability: 67.5,
         current_year: YEAR + 1,
       });
       expect((await summaryOf()).tally).toEqual({
@@ -178,8 +179,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
         labour: { total: 3, unspent: 3 },
         stability: {
           before: 60,
-          after: 65,
-          changes: { hunger: 0, missedTurns: 0, crowding: 0, surplus: 0, recovery: 5 },
+          after: 67.5,
+          changes: { hunger: 0, missedTurns: 0, crowding: 0, surplus: 0, recovery: 7.5 },
         },
         // 11 in store would not feed 20 people for a year.
         indicators: { foodReserveLow: true },

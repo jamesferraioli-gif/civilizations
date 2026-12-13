@@ -246,6 +246,71 @@ Ancient (60), Witness of ages (3 eras), Survivor (3 die-offs), Unbroken (10), Pu
 (5 goals), Pathfinder (1 discovery), Great discoverer (5), Builder (1 project), Master
 builder (5).
 
+### politics
+
+Political structures: nobody chooses one. Three scales move with what everyone does, the
+structure is wherever they sit, and a strained structure can break. Every value is a
+placeholder. `docs/politics.md` explains the rules and lists the structures themselves,
+which are data in `packages/rules/src/politics/catalogue.ts`.
+
+| Parameter              | Default | Unit   | Meaning                                                                              |
+| ---------------------- | ------- | ------ | ------------------------------------------------------------------------------------ |
+| `snapsFromEra`         | 2       | era    | First era in which strain builds and a structure can break. Before it, nothing does. |
+| `minPeople`            | 2       | people | Fewest living for the scales to move at all.                                         |
+| `inertia`              | 0.1     | share  | How far a scale moves toward what players did, each year.                            |
+| `centreWeight`         | 0.5     | weight | How strongly the structure's own position pulls, against the signals' weights.       |
+| `driftPerYear`         | 0.02    | scale  | How far a structure's own rewards push a scale each year.                            |
+| `turnoutDriftWeight`   | 1       | factor | Drift is multiplied by 1 + this x the share who did not turn up.                     |
+| `sizeDriftMax`         | 2       | factor | The most a population-driven drift is multiplied by.                                 |
+| `comfortSize`          | 150     | people | The population a tribal council holds together comfortably.                          |
+| `sizeRecoveryFloor`    | 0.5     | share  | The least of its recovery a size-strained structure keeps.                           |
+| `topShareOf`           | 0.1     | share  | The share of the living counted as "the few" when measuring who holds the gold.      |
+| `hoardGold`            | 15      | gold   | Gold held at or above this counts as hoarded.                                        |
+| `switchMargin`         | 0.15    | scale  | How much nearer another structure must be before a society drifts into it.           |
+| `tolerance`            | 0.6     | scale  | How far a scale may sit from the structure's position before strain begins.          |
+| `strainSpan`           | 0.6     | scale  | How much further takes strain from nothing to full.                                  |
+| `extremeFrom`          | 0.85    | scale  | A scale this close to either end strains any structure.                              |
+| `outdatedStrain`       | 0.5     | strain | The least strain on a structure the age has left behind.                             |
+| `strainRecoveryWeight` | 1       | share  | The share of stability's recovery that full strain removes.                          |
+| `elevatedFrom`         | 0.2     | strain | Strain shown as elevated from here.                                                  |
+| `highFrom`             | 0.6     | strain | Strain shown as high from here. Also the line for "made worse by" in the review.     |
+| `gentleStabilityCost`  | 10      | points | Stability lost when one structure drifts gently into another.                        |
+
+`signals`: one entry per signal, each `{ neutral, weight }`. `neutral` is the share that
+pushes neither way; above it the signal pushes its scale one way and below it the other.
+
+| Signal         | Scale   | A high share pushes toward | Neutral | Weight | Read when                        |
+| -------------- | ------- | -------------------------- | ------- | ------ | -------------------------------- |
+| `goldTopShare` | power   | concentrated               | 0.4     | 1      | any gold exists                  |
+| `skillGap`     | power   | concentrated               | 0.06    | 1      | a skill can be learned           |
+| `learning`     | power   | dispersed                  | 0.05    | 0.5    | a skill can be learned           |
+| `building`     | economy | collective                 | 0.1     | 1      | a shared project is open         |
+| `commonGood`   | economy | collective                 | 0.5     | 1      | the year had a dilemma           |
+| `resting`      | economy | individual                 | 0.15    | 1      | anyone submitted                 |
+| `hoarding`     | economy | individual                 | 0.3     | 1      | gold is being paid               |
+| `orderSkills`  | rule    | ordered                    | 0.25    | 1      | an organiser or protector exists |
+| `roaming`      | rule    | free                       | 0.2     | 1      | anyone submitted                 |
+| `variety`      | rule    | free                       | 0.5     | 0.5    | there is more than one skill     |
+
+`ruler`: `generationYears` 20, `outputMin` 0.85, `outputMax` 1.1. Where a structure has a
+ruler, one is rolled each generation and output is multiplied by their ability.
+
+`snap`: a strained structure's yearly chance of breaking is `baseChance` (0.01) +
+`growth` (0.2) x strain, at most `maxChance` (0.5). `resetShare` (0.7) is how far the
+scales move to the new structure's position after a break.
+
+`severity`: what decides how a break ends. The weights (`hungerWeight` 1, `pressureWeight`
+1, `instabilityWeight` 1, `weaponsWeight` 1, `timingWeight` 0.5) are added up against
+`fullAt` (2.5); `institutionsCalm` (0.3) and `turnoutCalm` (0.15) are the shares that
+strong institutions and full turnout remove. `luckShare` (0.3) is how much of the outcome
+is luck. `thinStoreWeight` 0.5, `pressureYearsFull` 20, `weaponsFull` 0.2,
+`institutionsFull` 0.15, `recentCataclysmYears` 10, `newEraYears` 10 scale the factors.
+The outcome lines are `unrestFrom` 0.45, `civilWarFrom` 0.6, `collapseFrom` 0.8.
+
+`outcomes`: for each of `peaceful`, `unrest`, `civil_war` and `collapse`: `tollMin` and
+`tollMax` (0; 0.05 to 0.1; 0.15 to 0.3; 0.4 to 0.7), `stabilityCost` (15, 25, 40, 60),
+`outputMultiplier` (1, 0.9, 0.75, 0.5) and `effectYears` (1, 2, 4, 8).
+
 ### survival
 
 | Parameter             | Default | Unit  | Source      | Meaning                                                  |

@@ -71,6 +71,13 @@
       "when": 1797176508025,
       "tag": "0009_gold-and-skills",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797183997212,
+      "tag": "0010_politics",
+      "breakpoints": true
     }
   ]
 }

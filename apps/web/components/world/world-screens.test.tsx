@@ -635,3 +635,86 @@ describe("year in review", () => {
     }
   });
 });
+
+describe("political structure on the dashboard", () => {
+  const politics = (overrides: Partial<NonNullable<Dashboard["politics"]>> = {}) => ({
+    structure: {
+      id: "monarchy",
+      name: "Monarchy",
+      since_year: 30,
+      strengths: ["Stability holds better under pressure"],
+      costs: ["The crown takes a share of gold"],
+    },
+    scales: [
+      { id: "power" as const, value: 0.9, low: "Dispersed", high: "Concentrated" },
+      { id: "economy" as const, value: 0.05, low: "Individual", high: "Collective" },
+      { id: "rule" as const, value: -0.3, low: "Free", high: "Ordered" },
+    ],
+    turnout: 0.62,
+    strain: { level: "none" as const, reason: null },
+    can_break: true,
+    readings: ["The richest 10% hold 62% of the gold."],
+    ...overrides,
+  });
+
+  it("shows the structure, what it does and costs, and that nobody chose it", async () => {
+    serve({ "/api/world/dashboard": () => json(200, dashboard({ politics: politics() })) });
+    render(<DashboardScreen />);
+    expect(await screen.findByText("Monarchy")).toBeTruthy();
+    expect(screen.getByText(/Nobody\s+chooses it/)).toBeTruthy();
+    expect(screen.getByText("Stability holds better under pressure")).toBeTruthy();
+    expect(screen.getByText("The crown takes a share of gold")).toBeTruthy();
+    expect(screen.getByText("The richest 10% hold 62% of the gold.")).toBeTruthy();
+    expect(screen.getByText(/62% of the living submitted a turn/)).toBeTruthy();
+  });
+
+  it("shows each scale in words, with both ends named and neither marked as right", async () => {
+    serve({ "/api/world/dashboard": () => json(200, dashboard({ politics: politics() })) });
+    const { container } = render(<DashboardScreen />);
+    await screen.findByText("Monarchy");
+    const scale = (id: string) => container.querySelector(`[data-scale="${id}"]`)!;
+    expect(scale("power").textContent).toContain("very concentrated");
+    expect(scale("economy").textContent).toContain("balanced");
+    expect(scale("rule").textContent).toContain("leaning free");
+    for (const id of ["power", "economy", "rule"]) {
+      // The same neutral marker whichever end the society is nearer.
+      expect(scale(id).innerHTML).not.toMatch(/emerald|red-|amber/);
+    }
+    expect(screen.getByText(/Neither end of a scale is the right one/)).toBeTruthy();
+  });
+
+  it("says there is no strain when the structure fits", async () => {
+    serve({ "/api/world/dashboard": () => json(200, dashboard({ politics: politics() })) });
+    render(<DashboardScreen />);
+    expect(await screen.findByText(/No strain\. This structure fits/)).toBeTruthy();
+  });
+
+  it("shows strain as a level and a cause, and never a date or a number", async () => {
+    const strained = politics({
+      strain: { level: "high", reason: "Power is gathering in very few hands." },
+    });
+    serve({ "/api/world/dashboard": () => json(200, dashboard({ politics: strained })) });
+    const { container } = render(<DashboardScreen />);
+    await screen.findByText("Monarchy");
+    const warning = container.querySelector('[data-strain="high"]')!;
+    expect(warning.textContent).toContain("High strain");
+    expect(warning.textContent).toContain("Power is gathering in very few hands.");
+    expect(warning.textContent).toContain("There is never a date");
+    expect(warning.textContent).not.toMatch(/\d/);
+  });
+
+  it("explains that nothing can break in the Stone Age", async () => {
+    const early = politics({ can_break: false, turnout: null, readings: [] });
+    serve({ "/api/world/dashboard": () => json(200, dashboard({ politics: early })) });
+    render(<DashboardScreen />);
+    expect(await screen.findByText(/No structure can break in the Stone Age/)).toBeTruthy();
+    expect(screen.queryByText(/submitted a turn/)).toBeNull();
+  });
+
+  it("is simply absent when the server sends none", async () => {
+    serve({ "/api/world/dashboard": () => json(200, dashboard()) });
+    render(<DashboardScreen />);
+    await screen.findByText("Warning signs");
+    expect(screen.queryByText("Political structure")).toBeNull();
+  });
+});

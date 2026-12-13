@@ -9,6 +9,7 @@
  *
  * docs/schema.md describes every table and which columns are private.
  */
+import type { PoliticsState } from "@civ/rules";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -193,6 +194,9 @@ export const worlds = pgTable(
     // up to and including the year below. Null when no effect is running.
     outputMultiplier: doublePrecision("output_multiplier").notNull().default(1),
     outputPenaltyUntilYear: integer("output_penalty_until_year"),
+    // The political structure and where the three scales sit. Null until the
+    // first year is resolved with politics: read as the era's starting structure.
+    politics: jsonb("politics").$type<PoliticsState>(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.

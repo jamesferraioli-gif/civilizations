@@ -1,4 +1,5 @@
 import type { Ruleset } from "../ruleset/schema";
+import { politicalEffects } from "../politics/structures";
 import type { YearStepHandler } from "../year/pipeline";
 import { withSummary } from "../year/state";
 import type { SkillDef } from "./schema";
@@ -78,6 +79,20 @@ export function computeAdoptionShares(
     });
 }
 
+/**
+ * The catalogue with every safe band made wider or narrower, as a political
+ * structure can do. A wider band has a higher most and a lower least. 1 changes
+ * nothing, and returns the catalogue itself.
+ */
+export function withBandWidth(skills: readonly SkillDef[], width: number): readonly SkillDef[] {
+  if (width === 1 || width <= 0) return skills;
+  return skills.map((skill) => ({
+    ...skill,
+    safeBandMin: skill.safeBandMin / width,
+    safeBandMax: Math.min(skill.safeBandMax * width, 1),
+  }));
+}
+
 /** One skill's part of the added risk. */
 export interface AdoptionContribution {
   skillId: string;
@@ -141,7 +156,7 @@ export function adoptionIndicator(entry: AdoptionShare, ruleset: Ruleset): strin
 export const adoption: YearStepHandler = {
   name: "adoption",
   run(state, { ruleset }) {
-    const skills = state.skills ?? [];
+    const skills = withBandWidth(state.skills ?? [], politicalEffects(state, ruleset).bandWidth);
     if (skills.length === 0) return state;
     const shares = computeAdoptionShares(state.characters, skills, state.world.era);
     const risk = adoptionRiskModifier(shares, ruleset);
@@ -149,6 +164,8 @@ export const adoption: YearStepHandler = {
       shares: shares.map((entry) => ({
         skillId: entry.skillId,
         share: entry.share,
+        bandMin: entry.bandMin,
+        bandMax: entry.bandMax,
         status: entry.status,
         distance: entry.distance,
         judged: entry.judged,

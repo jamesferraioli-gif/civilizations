@@ -550,7 +550,10 @@ export async function loadAdoption(
       latest?.summary as
         | {
             adoption?: {
-              shares?: Omit<AdoptionView, "name" | "role" | "era" | "bandMin" | "bandMax">[];
+              shares?: (Omit<AdoptionView, "name" | "role" | "era" | "bandMin" | "bandMax"> & {
+                bandMin?: number;
+                bandMax?: number;
+              })[];
             };
           }
         | undefined
@@ -572,8 +575,10 @@ export async function loadAdoption(
           role: skill.role,
           era: skill.era,
           share: found?.share ?? 0,
-          bandMin: skill.safeBandMin,
-          bandMax: skill.safeBandMax,
+          // The band the year was judged against: a political structure can
+          // widen or narrow it. Years from before that was recorded use the catalogue's.
+          bandMin: found?.bandMin ?? skill.safeBandMin,
+          bandMax: found?.bandMax ?? skill.safeBandMax,
           status: found?.status ?? "inside",
           judged: found?.judged ?? false,
           indicator: found?.indicator ?? `${skill.name}: no year has been resolved yet`,

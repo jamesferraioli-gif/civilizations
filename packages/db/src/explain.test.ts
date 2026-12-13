@@ -66,4 +66,106 @@ describe("why a year went as it did", () => {
     }).join(" ");
     expect(text).not.toMatch(/chance|probab|year \d|lineage/i);
   });
+
+  it("explains a gentle change of political structure, and that nobody died of it", () => {
+    const reasons = explainYear({
+      politics: {
+        structure: { name: "Chiefdom" },
+        strain: { level: "none", cause: null },
+        change: {
+          kind: "drift",
+          from: { name: "Tribal council" },
+          to: { name: "Chiefdom" },
+          cause: { scale: "power", side: 1 },
+        },
+      },
+    });
+    expect(reasons).toEqual([
+      "The political structure changed without a break: Tribal council gave way to Chiefdom. Nobody died of it. Power had gathered in very few hands.",
+    ]);
+  });
+
+  it("explains a break: what replaced what, how it ended, and what made it worse or eased it", () => {
+    const reasons = explainYear({
+      deathsByCause: { civil_war: 31 },
+      politics: {
+        structure: { name: "Republic" },
+        change: {
+          kind: "snap",
+          from: { name: "Monarchy" },
+          to: { name: "Republic" },
+          outcome: "civil_war",
+          deaths: 31,
+          worsenedBy: ["hunger", "instability"],
+          easedBy: ["turnout"],
+          cause: { scale: "rule", side: -1 },
+        },
+      },
+    });
+    expect(reasons).toEqual([
+      "The political structure broke: Monarchy was replaced by Republic. Civil war followed, and 31 people died. So little was enforced that little could be finished.",
+      "It was made worse by hunger and low stability.",
+      "It was eased by high turnout.",
+    ]);
+  });
+
+  it("says a peaceful handover killed nobody, and gives no list of what made it worse", () => {
+    const reasons = explainYear({
+      politics: {
+        change: {
+          kind: "snap",
+          from: { name: "Chiefdom" },
+          to: { name: "Monarchy" },
+          outcome: "peaceful",
+          deaths: 0,
+          worsenedBy: ["timing"],
+          easedBy: [],
+          cause: null,
+        },
+      },
+    });
+    expect(reasons).toEqual([
+      "The political structure broke: Chiefdom was replaced by Monarchy. It was a peaceful handover, and nobody died of it. The age had left that way of ruling behind.",
+    ]);
+  });
+
+  it("mentions heavy strain, and says nothing of politics in a year without any", () => {
+    expect(
+      explainYear({
+        politics: {
+          structure: { name: "Free market" },
+          strain: { level: "high", cause: { scale: "economy", side: -1 } },
+          change: null,
+        },
+      }),
+    ).toEqual(["The Free market is under heavy strain. Almost nothing is held in common."]);
+    expect(
+      explainYear({
+        politics: {
+          structure: { name: "Republic" },
+          strain: { level: "elevated", cause: { scale: "power", side: 1 } },
+          change: null,
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("uses the same words for both ends of a scale: what is the case, no praise or blame", () => {
+    const ends = [1, -1].flatMap((side) =>
+      ["power", "economy", "rule"].map(
+        (scale) =>
+          explainYear({
+            politics: {
+              structure: { name: "Republic" },
+              strain: { level: "high", cause: { scale, side } },
+              change: null,
+            },
+          })[0]!,
+      ),
+    );
+    expect(new Set(ends).size).toBe(6);
+    for (const line of ends) {
+      expect(line).not.toMatch(/\b(good|bad|greed|tyrann|oppress|fair|unfair|corrupt|deserv)/i);
+    }
+  });
 });

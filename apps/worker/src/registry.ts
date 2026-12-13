@@ -6,6 +6,8 @@ import {
   cataclysm,
   createStepRegistry,
   neglectSickness,
+  politicalChange,
+  politicalScales,
   starvation,
   registerStep,
   tally,
@@ -28,11 +30,15 @@ export function buildRegistry(): YearStepRegistry {
   registerStep(registry, "tally", tally);
   // Each skill's share of the living, against its band, for the dashboard.
   registerStep(registry, "tally", adoption);
+  // The three political scales move with what everyone did this year.
+  registerStep(registry, "tally", politicalScales);
   registerStep(registry, "births", births);
   // Hunger first, then the die-off, then sickness among whoever they left.
   registerStep(registry, "attrition", starvation);
   registerStep(registry, "attrition", attrition);
   registerStep(registry, "attrition", neglectSickness);
+  // Last of the year's own die-offs: a political structure drifts or breaks.
+  registerStep(registry, "attrition", politicalChange);
   registerStep(registry, "cataclysmAndWindfall", cataclysm);
   return registry;
 }
