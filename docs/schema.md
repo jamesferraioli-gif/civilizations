@@ -163,23 +163,24 @@ Public: `name` and the record. Private: `user_id`.
 
 One run of the game, from the Stone Age until its population reaches zero.
 
-| Column                      | Type             | Notes                                                                            |
-| --------------------------- | ---------------- | -------------------------------------------------------------------------------- |
-| `id`                        | bigint           | Primary key.                                                                     |
-| `number`                    | integer          | Unique. World 1, world 2, and so on.                                             |
-| `status`                    | text             | `active` or `ended`.                                                             |
-| `seed`                      | bigint           | Root of every random roll, so any year can be replayed.                          |
-| `current_year`              | integer          | Starts at 1.                                                                     |
-| `era`                       | integer          | Starts at 1, the Stone Age.                                                      |
-| `knowledge`                 | integer          | Knowledge gathered so far, toward the next era.                                  |
-| `stability`                 | double precision | How well the civilization is holding together: 0 to the ruleset's maximum.       |
-| `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                            |
-| `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise. |
-| `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.        |
-| `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.      |
-| `started_at`                | timestamptz      |                                                                                  |
-| `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                            |
-| `final_record`              | jsonb            | Written once when the world ends.                                                |
+| Column                      | Type             | Notes                                                                                    |
+| --------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| `id`                        | bigint           | Primary key.                                                                             |
+| `number`                    | integer          | Unique. World 1, world 2, and so on.                                                     |
+| `status`                    | text             | `active` or `ended`.                                                                     |
+| `seed`                      | bigint           | Root of every random roll, so any year can be replayed.                                  |
+| `current_year`              | integer          | Starts at 1.                                                                             |
+| `era`                       | integer          | Starts at 1, the Stone Age.                                                              |
+| `knowledge`                 | integer          | Knowledge gathered so far, toward the next era.                                          |
+| `stability`                 | double precision | How well the civilization is holding together: 0 to the ruleset's maximum.               |
+| `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                                    |
+| `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise.         |
+| `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.                |
+| `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.              |
+| `sized_for`                 | integer          | The people the world was sized for when it opened after a wipe-out. Null: ordinary size. |
+| `started_at`                | timestamptz      |                                                                                          |
+| `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                                    |
+| `final_record`              | jsonb            | Written once when the world ends.                                                        |
 
 Constraints: only one world can be `active` at a time, since there is one shared civilization.
 

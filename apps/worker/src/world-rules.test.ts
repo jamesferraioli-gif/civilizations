@@ -1,5 +1,6 @@
 import {
   YEAR_RESOLVED_CHANNEL,
+  loadDashboard,
   clearRulesetCache,
   listActiveWorlds,
   publishRuleset,
@@ -580,6 +581,93 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       });
       return registry;
     };
+
+    describe("the size of the world that opens next", () => {
+      /** A small ordinary world, so a test can outgrow it: 10 alive at most, room for 4. */
+      const SMALL: Ruleset = {
+        ...QUIET,
+        births: { ...QUIET.births, populationCapByEra: { "1": 10 } },
+        world: { ...QUIET.world, homelandCapacity: 4 },
+      };
+      const opened = async () => {
+        const [fresh] = await database.sql`
+          select w.id, w.sized_for, r.capacity
+          from worlds w join regions r on r.world_id = w.id
+          where w.status = 'active'
+        `;
+        return fresh!;
+      };
+
+      it("is sized for the people playing when there are more than a world holds", async () => {
+        await setup(SMALL);
+        await people(12, "work");
+        await queued(13, "2026-12-01T00:00:00Z");
+        await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+
+        // 25 people: the cap is 25, not 10, and the land grows by the same ratio.
+        const fresh = await opened();
+        expect(fresh.sized_for).toBe(25);
+        expect(fresh.capacity).toBe(10);
+        const dashboard = await loadDashboard(database.db, SMALL, 3);
+        expect(dashboard!.population.cap).toBe(25);
+      });
+
+      it("lets all of them back in, at the pace a world is first populated", async () => {
+        await setup(SMALL);
+        await people(12, "work");
+        await queued(13, "2026-12-01T00:00:00Z");
+        await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+        const fresh = await opened();
+        const living = async () => {
+          const [row] = await database.sql`
+            select count(*)::int as n from characters
+            where world_id = ${fresh.id} and died_year is null
+          `;
+          return Number(row!.n);
+        };
+        const sizes: number[] = [];
+        for (let year = 1; year <= 12 && (await living()) < 25; year++) {
+          await database.sql`
+            insert into actions (character_id, year, action_type)
+            select id, ${year}, 'work' from characters
+            where world_id = ${fresh.id} and died_year is null
+          `;
+          await database.sql`update regions set food_reserve = 500 where world_id = ${fresh.id}`;
+          await resolveYear(deps(), Number(fresh.id), year);
+          sizes.push(await living());
+        }
+        // Past the ordinary cap of 10, and on to everyone.
+        expect(sizes.at(-1)).toBe(25);
+        // Never all at once: the founding band first, then a share more each year.
+        expect(sizes[0]).toBeLessThan(25);
+        expect(sizes.length).toBeGreaterThan(1);
+      });
+
+      it("stays the ordinary size when fewer people are playing than a world holds", async () => {
+        await setup(SMALL);
+        await people(6, "work");
+        await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+        const fresh = await opened();
+        expect(fresh.sized_for).toBe(6);
+        expect(fresh.capacity).toBe(4);
+        const dashboard = await loadDashboard(database.db, SMALL, 3);
+        expect(dashboard!.population.cap).toBe(10);
+      });
+
+      it("counts people only: computer-run lineages do not make the world larger", async () => {
+        await setup(SMALL);
+        await people(6, "work");
+        await people(30, "work", 0, "bot");
+        await database.sql`
+          update lineages set is_bot = true
+          where user_id in (select id from users where email like 'bot%')
+        `;
+        await resolveYear(deps({ registry: wipeOut() }), worldId, YEAR);
+        const fresh = await opened();
+        expect(fresh.sized_for).toBe(6);
+        expect(fresh.capacity).toBe(4);
+      });
+    });
 
     it("closes the world with a final record and opens the next, with everyone in the queue", async () => {
       await setup(QUIET);

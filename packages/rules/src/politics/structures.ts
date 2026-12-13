@@ -1,5 +1,6 @@
 import type { Ruleset } from "../ruleset/schema";
 import type { YearState } from "../year/state";
+import { worldScale } from "../year/births";
 import { livingCharacters } from "../year/state";
 import { FIRST_STRUCTURE, STRUCTURES } from "./catalogue";
 import {
@@ -248,7 +249,9 @@ export function politicalEffects(
   const politics = state.world.politics;
   if (!politics) return NEUTRAL_POLITICAL;
   const effects = structureEffects(structureOf(politics));
-  const { comfortSize, sizeRecoveryFloor, strainRecoveryWeight } = ruleset.politics;
+  const { sizeRecoveryFloor, strainRecoveryWeight } = ruleset.politics;
+  // The size a tribal council holds together grows with the size of the world.
+  const comfortSize = ruleset.politics.comfortSize * worldScale(ruleset, state.world.sizedFor);
 
   let recovery = effects.stabilityRecovery;
   if (effects.strainsWithSize) {

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { RULESET_DEFAULTS, type Ruleset, botTarget, botsToAdd } from "./index";
+import {
+  RULESET_DEFAULTS,
+  type Ruleset,
+  birthsAllowed,
+  botTarget,
+  botsToAdd,
+  crowdingCapacity,
+  initialPolitics,
+  politicalEffects,
+  populationCap,
+  worldScale,
+} from "./index";
+import { crowd, world } from "./test-support";
 
 const ruleset: Ruleset = RULESET_DEFAULTS;
 const withBots = (bots: Partial<Ruleset["bots"]>): Ruleset => ({
@@ -99,5 +111,68 @@ describe("how fast they arrive", () => {
 
   it("can be made to arrive all at once", () => {
     expect(botsToAdd(5, 0, withBots({ yearlyGrowth: 100 }))).toBe(100);
+  });
+});
+
+describe("a world sized for the people playing", () => {
+  it("has the era's cap when it was not sized, or sized for fewer", () => {
+    expect(populationCap(ruleset, 1)).toBe(1000);
+    expect(populationCap(ruleset, 1, null)).toBe(1000);
+    expect(populationCap(ruleset, 1, 800)).toBe(1000);
+  });
+
+  it("has room for everyone it was sized for, in any era", () => {
+    expect(populationCap(ruleset, 1, 5000)).toBe(5000);
+    expect(populationCap(ruleset, 1, 3_000_000)).toBe(3_000_000);
+    const later: Ruleset = {
+      ...ruleset,
+      births: { ...ruleset.births, populationCapByEra: { "1": 1000, "2": 4000 } },
+    };
+    // Advancing never shrinks it, and a larger era cap still applies.
+    expect(populationCap(later, 2, 5000)).toBe(5000);
+    expect(populationCap(later, 2, 2000)).toBe(4000);
+  });
+
+  it("is that many times larger than an ordinary world, and never smaller", () => {
+    expect(worldScale(ruleset)).toBe(1);
+    expect(worldScale(ruleset, 400)).toBe(1);
+    expect(worldScale(ruleset, 1000)).toBe(1);
+    expect(worldScale(ruleset, 5000)).toBe(5);
+    expect(worldScale(ruleset, 2_500_000)).toBe(2500);
+  });
+
+  it("lets births run up to the larger cap, at the same pace", () => {
+    const born = (living: number, sizedFor: number | null) =>
+      birthsAllowed(
+        {
+          living,
+          cap: populationCap(ruleset, 1, sizedFor),
+          queueLength: 1_000_000,
+          peakLiving: living,
+        },
+        ruleset,
+      );
+    // Full at the ordinary size; still growing by a quarter in a world sized for more.
+    expect(born(1000, null)).toBe(0);
+    expect(born(1000, 5000)).toBe(250);
+    expect(born(4900, 5000)).toBe(100);
+    expect(born(5000, 5000)).toBe(0);
+  });
+
+  it("gives a tribal council the same room for its size: no extra strain in a large world", () => {
+    const tribal = initialPolitics(1, 1);
+    const recovery = (living: number, sizedFor: number | null) =>
+      politicalEffects({ ...world(crowd(living), { politics: tribal, sizedFor }) }, ruleset)
+        .recoveryFactor;
+    // 150 is comfortable in an ordinary world; 750 is in one five times the size.
+    expect(recovery(150, null)).toBe(recovery(750, 5000));
+    expect(recovery(300, null)).toBeLessThan(recovery(150, null));
+    expect(recovery(300, 5000)).toBe(recovery(150, null));
+    expect(recovery(1500, 5000)).toBe(recovery(300, null));
+  });
+
+  it("counts crowding against the larger cap while there is nowhere else to go", () => {
+    const state = world(crowd(10), { sizedFor: 5000 });
+    expect(crowdingCapacity(state, state.regions[0]!, ruleset)).toBe(5000);
   });
 });

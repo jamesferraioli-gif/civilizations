@@ -387,7 +387,7 @@ export function crowdingCapacity(
   const known = state.regions.filter((candidate) => candidate.discovered).length;
   return known > 1
     ? region.capacity
-    : Math.max(region.capacity, populationCap(ruleset, state.world.era));
+    : Math.max(region.capacity, populationCap(ruleset, state.world.era, state.world.sizedFor));
 }
 
 /** What the triggers look at, read from the year's state after the tally. */

@@ -118,6 +118,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "output_penalty_until_year",
     "politics",
     "seed",
+    "sized_for",
     "stability",
     "started_at",
     "status",
@@ -396,6 +397,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0012_world-size");
+    expect((await publicColumns()).worlds).not.toContain("sized_for");
     expect(await rollbackLatest(sql)).toBe("0011_bots");
     expect((await publicColumns()).lineages).not.toContain("is_bot");
     expect(await rollbackLatest(sql)).toBe("0010_politics");

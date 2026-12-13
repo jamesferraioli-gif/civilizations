@@ -142,6 +142,11 @@ export interface YearState {
      * the world has no politics, and nothing political changes any number.
      */
     politics?: PoliticsState | null;
+    /**
+     * The number of people this world was sized for when it opened after a
+     * wipe-out. Missing or null: a world of the ordinary size.
+     */
+    sizedFor?: number | null;
   };
   /** Shared projects open to Build this year. Missing: there are none to build. */
   projects?: { open: number };

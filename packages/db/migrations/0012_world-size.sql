@@ -1,0 +1,1 @@
+ALTER TABLE "worlds" ADD COLUMN "sized_for" integer;
