@@ -55,11 +55,19 @@ interface FakeServer {
   /** Set to make the next PUT /api/me/action answer with this instead. */
   failNextPut: Response | null;
   turnStatus: number;
+  /** What GET /api/world/dashboard answers. Null: it fails. */
+  dashboard: unknown;
 }
 
 /** A stand-in for the API that behaves like it: a PUT replaces the stored action. */
 function fakeServer(turn: Turn): FakeServer {
-  const server: FakeServer = { turn, requests: [], failNextPut: null, turnStatus: 200 };
+  const server: FakeServer = {
+    turn,
+    requests: [],
+    failNextPut: null,
+    turnStatus: 200,
+    dashboard: null,
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -100,6 +108,7 @@ function fakeServer(turn: Turn): FakeServer {
         };
         return json(200, { year: server.turn.world.year, action, missed_turns: 0 });
       }
+      if (url === "/api/world/dashboard" && server.dashboard) return json(200, server.dashboard);
       if (url === "/api/me/briefing-seen" && method === "PUT") {
         server.turn = { ...server.turn, briefing_seen: true };
         return json(200, { briefing_seen: true });
@@ -404,9 +413,11 @@ describe("home turn screen", () => {
   });
 
   describe("situation and goals", () => {
-    it("shows a quiet year, and says so when a life has no goals", async () => {
+    it("says a year has no special conditions, and says so when a life has no goals", async () => {
       await renderLoaded(fakeServer(makeTurn()));
-      expect(screen.getByText("A quiet year")).toBeTruthy();
+      expect(screen.getByText("No special conditions")).toBeTruthy();
+      // It never calls the year quiet: the world may be in trouble all the same.
+      expect(screen.queryByText(/quiet year|Nothing unusual/)).toBeNull();
       expect(screen.getByText("This life has no goals.")).toBeTruthy();
     });
 
@@ -605,13 +616,126 @@ describe("home turn screen", () => {
       expect(closed).toBe(true);
     });
 
-    it("asks the server only for the player's own turn", async () => {
+    it("asks the server only for the player's own turn and the world's public totals", async () => {
       const server = fakeServer(makeTurn());
       await renderLoaded(server);
       fireEvent.click(card("Work"));
       await waitFor(() => expect(puts(server)).toHaveLength(1));
       const urls = new Set(server.requests.map((request) => request.url));
-      expect([...urls].sort()).toEqual(["/api/me/action", "/api/me/turn"]);
+      expect([...urls].sort()).toEqual(["/api/me/action", "/api/me/turn", "/api/world/dashboard"]);
+    });
+  });
+
+  describe("state of the world", () => {
+    const dashboard = (overrides: Record<string, unknown> = {}) => ({
+      server_now: SERVER_NOW,
+      world: { number: 1, year: 12, era: 1 },
+      deadline_at: DEADLINE,
+      resolving: false,
+      population: { living: 100, cap: 1000 },
+      queue: { length: 0 },
+      food: { reserve: 310 },
+      risks: { food_reserve_low: false },
+      warnings: [],
+      knowledge: 0,
+      stability: { value: 85, max: 100 },
+      previous_world: null,
+      regions: [],
+      last_year: {
+        year: 11,
+        food: { produced: 240, consumed: 100, shortfall: 0, reserve: 310 },
+      },
+      history: [],
+      ...overrides,
+    });
+    const shown = async (overrides: Record<string, unknown> = {}, navigate = vi.fn()) => {
+      const server = fakeServer(makeTurn());
+      server.dashboard = dashboard(overrides);
+      await renderLoaded(server, navigate);
+      const heading = await screen.findByRole("heading", { name: "State of the world" });
+      return heading.closest("section")!;
+    };
+
+    it("is one calm line when nothing is wrong", async () => {
+      const section = await shown();
+      expect(section.textContent).toContain("Food in store: 310.");
+      expect(section.textContent).toContain("Last year 240 was gathered and 100 eaten.");
+      expect(section.textContent).toContain("Stability 85 of 100.");
+      expect(section.textContent).toContain("No warning signs.");
+      expect(within(section).queryByRole("alert")).toBeNull();
+    });
+
+    it("warns that food is running low, and says what last year fell short by", async () => {
+      const section = await shown({
+        food: { reserve: 12 },
+        risks: { food_reserve_low: true },
+        last_year: { year: 11, food: { produced: 60, consumed: 100, shortfall: 28, reserve: 12 } },
+      });
+      expect(within(section).getByRole("alert").textContent).toContain("Food is running low.");
+      expect(section.textContent).toContain("Last year fell 28 short.");
+      expect(section.textContent).not.toContain("No warning signs.");
+    });
+
+    it("flags low stability and lists each warning sign with its level and cause", async () => {
+      const section = await shown({
+        stability: { value: 41.6, max: 100 },
+        warnings: [
+          { trigger: "low_stability", level: "high", reason: "Stability at 42, unrest risk high" },
+        ],
+      });
+      expect(section.textContent).toContain(
+        "Stability 42 of 100: below 50, fewer children are born.",
+      );
+      const warning = within(section).getByRole("list", { name: "Warning signs" });
+      expect(warning.textContent).toContain("high");
+      expect(warning.textContent).toContain("Stability at 42, unrest risk high");
+    });
+
+    it("shows political strain only when there is some", async () => {
+      const politics = (level: string, reason: string | null) => ({
+        structure: { id: "monarchy", name: "Monarchy", since_year: 3, strengths: [], costs: [] },
+        scales: [],
+        turnout: 1,
+        strain: { level, reason },
+        can_break: true,
+        readings: [],
+      });
+      const calm = await shown({ politics: politics("none", null) });
+      expect(calm.querySelector("[data-strain]")).toBeNull();
+      expect(calm.textContent).toContain("No warning signs.");
+      cleanup();
+      const strained = await shown({
+        politics: politics("high", "Power is gathering in very few hands."),
+      });
+      const strain = strained.querySelector('[data-strain="high"]')!;
+      expect(strain.textContent).toContain("High strain on the Monarchy");
+      expect(strain.textContent).toContain("Power is gathering in very few hands.");
+      expect(strained.textContent).not.toContain("No warning signs.");
+    });
+
+    it("opens the Dashboard for everything else", async () => {
+      const navigate = vi.fn();
+      const section = await shown({}, navigate);
+      fireEvent.click(within(section).getByRole("button", { name: "See the whole Dashboard" }));
+      expect(navigate).toHaveBeenCalledWith("/dashboard");
+    });
+
+    it("is left out when the totals cannot be loaded, and the turn still works", async () => {
+      const server = fakeServer(makeTurn());
+      await renderLoaded(server);
+      await waitFor(() =>
+        expect(server.requests.some((request) => request.url === "/api/world/dashboard")).toBe(
+          true,
+        ),
+      );
+      expect(screen.queryByText("State of the world")).toBeNull();
+      fireEvent.click(card("Work"));
+      await waitFor(() => expect(puts(server)).toHaveLength(1));
+    });
+
+    it("shows nothing anyone chose: only totals from the last resolved year", async () => {
+      const section = await shown();
+      expect(section.textContent).not.toMatch(/chose|resting|exploring|submitted/i);
     });
   });
 });
