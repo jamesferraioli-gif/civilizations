@@ -459,9 +459,12 @@ export async function loadQueueStanding(
   const [ahead] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(queueEntries)
+    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
     .where(
       and(
         eq(queueEntries.worldId, world.id),
+        // Humans go before computer-run lineages, so only humans are ahead of one.
+        eq(lineages.isBot, false),
         or(
           lt(queueEntries.joinedAt, entry.joinedAt),
           and(eq(queueEntries.joinedAt, entry.joinedAt), lt(queueEntries.id, entry.id)),

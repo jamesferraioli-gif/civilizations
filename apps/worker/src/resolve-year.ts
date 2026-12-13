@@ -12,8 +12,10 @@ import {
   markTickFailed,
   markTickFinished,
   markTickRunning,
+  playBotTurns,
   saveYear,
   setYearSummaryEntry,
+  syncBots,
   takeResolverLock,
 } from "@civ/db";
 import { YEAR_STEP_ORDER, type YearStepRegistry, runYearStep } from "@civ/rules";
@@ -42,6 +44,12 @@ export interface ResolveYearDeps {
     tx: Transaction,
     next: { worldId: number; year: number; seed: number },
   ) => Promise<unknown>;
+  /**
+   * True to run computer-run lineages: keep their number to what the ruleset
+   * asks, and have each play a human's turn. The deployed worker does. Left
+   * out, a year is resolved with whoever is already there and nothing added.
+   */
+  bots?: boolean;
   now?: () => Date;
   /** Milliseconds from a steady clock, for timing steps. */
   clock?: () => number;
@@ -113,6 +121,17 @@ export async function resolveYear(
       await takeResolverLock(tx, worldId);
       const standing = await lockWorldForYear(tx, worldId, year);
       if (standing.status !== "open") return null;
+
+      // Computer-run lineages: bring their number to what the humans now in
+      // the game call for, then have the living ones play a human's turn each.
+      // Both happen here, after the deadline, so they follow turns as finally
+      // submitted, and inside this transaction, so a failed year leaves no trace.
+      if (deps.bots) {
+        const bots = { worldId, seed: standing.world.seed, year };
+        const sync = await syncBots(tx, { ...bots, ruleset: active.ruleset, now: now() });
+        const played = await playBotTurns(tx, bots);
+        deps.log?.({ event: "bots.synced", worldId, year, ...sync, ...played });
+      }
 
       const before = await loadYearState(tx, standing.world);
       let state = before;

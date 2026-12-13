@@ -456,6 +456,22 @@ export const rulesetSchema = z.strictObject({
     }),
   }),
 
+  /** Computer-run lineages that fill out a world while few people are playing. */
+  bots: z.strictObject({
+    /** False: none are created, and any that exist are removed at the next year. */
+    enabled: z.boolean(),
+    /** How many are added for each human lineage. */
+    perHuman: notNegative,
+    /** The smallest a world with at least one human is filled out to, humans included. */
+    minTotal: wholePositive,
+    /** Humans and computer-run lineages together never exceed this. Past it, each new human replaces one. */
+    maxTotal: wholePositive,
+    /** The most that may be added in one year, as a share of every lineage already in the game. */
+    yearlyGrowth: notNegative,
+    /** Added in a year regardless, while more are wanted. */
+    minPerYear: wholePositive,
+  }),
+
   /** Titles a lineage earns from its record. Each is awarded once, the first time it is met. */
   titles: z.array(
     z.strictObject({
@@ -572,6 +588,36 @@ export function parseRuleset(candidate: unknown): Ruleset {
     }
   }
   throw new RulesetValidationError(issues);
+}
+
+/**
+ * Reads a ruleset that was stored by this release or a newer one.
+ *
+ * During a deploy the database is updated first, so for a minute or two the old
+ * release reads a ruleset the new one has just published. Values it has never
+ * heard of belong to rules it does not have, so it leaves them out and carries
+ * on. Everything else is as strict as parseRuleset: a value this release needs
+ * that is missing or wrong is still refused.
+ *
+ * Only for reading what is stored. Publishing uses parseRuleset, where an
+ * unknown name is a typo and must be refused.
+ */
+export function parseStoredRuleset(candidate: unknown): Ruleset {
+  const result = rulesetSchema.safeParse(candidate);
+  if (result.success) return result.data;
+  const unknown = result.error.issues.filter((issue) => issue.code === "unrecognized_keys");
+  if (unknown.length === 0) return parseRuleset(candidate);
+
+  const copy = structuredClone(candidate) as Record<string, unknown>;
+  for (const issue of unknown) {
+    let holder: unknown = copy;
+    for (const step of issue.path) holder = (holder as Record<PropertyKey, unknown>)?.[step];
+    if (holder && typeof holder === "object") {
+      for (const key of issue.keys) delete (holder as Record<string, unknown>)[key];
+    }
+  }
+  // Whatever is still wrong is wrong for this release too.
+  return parseRuleset(copy);
 }
 
 /** The chance of each cataclysm tier. Extinction-level takes the remainder. */

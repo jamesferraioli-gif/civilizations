@@ -148,6 +148,20 @@ export const RULESET_DEFAULTS = {
     cap: 3, // placeholder
   },
 
+  // Computer-run lineages that fill out a world while few people are playing.
+  // With 20 for each human: 1 human makes a world of 100, 10 make 210, 100 make
+  // 2,100, and from 477 humans the total stays at 10,000 while they make room.
+  bots: {
+    enabled: true,
+    perHuman: 20,
+    minTotal: 100,
+    maxTotal: 10_000,
+    // They arrive a few at a time: each year at most a tenth more lineages than
+    // the game already has, and never fewer than 2 while more are wanted.
+    yearlyGrowth: 0.1,
+    minPerYear: 2,
+  },
+
   // Placeholders: the names and thresholds are for the founder to review.
   titles: [
     { title: "Returning", field: "lives", threshold: 5 },

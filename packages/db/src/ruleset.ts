@@ -7,6 +7,7 @@ import {
   diffRulesets,
   fillMissingParameters,
   parseRuleset,
+  parseStoredRuleset,
 } from "@civ/rules";
 import { eq, max } from "drizzle-orm";
 import type { Database } from "./client";
@@ -63,7 +64,8 @@ export async function loadActiveRuleset(db: Database): Promise<ActiveRuleset> {
   const row = await readActiveRow(db);
   if (!row) throw new NoActiveRulesetError();
   try {
-    return { id: row.id, version: row.version, ruleset: parseRuleset(row.config) };
+    // Tolerant of values a newer release has added: see parseStoredRuleset.
+    return { id: row.id, version: row.version, ruleset: parseStoredRuleset(row.config) };
   } catch (error) {
     if (error instanceof RulesetValidationError) {
       throw new StoredRulesetInvalidError(row.version, error);

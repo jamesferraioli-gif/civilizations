@@ -43,6 +43,7 @@ export function installLineage(app: FastifyInstance, deps: LineageDeps): void {
         userId: request.user!.id,
         name: body.data.name,
         now: now(),
+        ruleset: deps.ruleset ? await deps.ruleset() : undefined,
       });
 
       switch (result.status) {

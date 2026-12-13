@@ -311,6 +311,20 @@ The outcome lines are `unrestFrom` 0.45, `civilWarFrom` 0.6, `collapseFrom` 0.8.
 `tollMax` (0; 0.05 to 0.1; 0.15 to 0.3; 0.4 to 0.7), `stabilityCost` (15, 25, 40, 60),
 `outputMultiplier` (1, 0.9, 0.75, 0.5) and `effectYears` (1, 2, 4, 8).
 
+### bots
+
+Computer-run lineages that fill out a world while few people are playing. They make no
+decisions: each year each one plays a living human's turn. See `docs/bots.md`.
+
+| Parameter      | Default | Unit     | Meaning                                                                              |
+| -------------- | ------- | -------- | ------------------------------------------------------------------------------------ |
+| `enabled`      | true    | yes/no   | False: none are created, and any that exist are removed when the next year resolves. |
+| `perHuman`     | 20      | lineages | How many are added for each human lineage.                                           |
+| `minTotal`     | 100     | lineages | The smallest a world with at least one human is filled out to, humans included.      |
+| `maxTotal`     | 10000   | lineages | Humans and computer-run lineages together never exceed this.                         |
+| `yearlyGrowth` | 0.1     | share    | The most added in one year, as a share of every lineage already in the game.         |
+| `minPerYear`   | 2       | lineages | Added in a year regardless, while more are wanted.                                   |
+
 ### survival
 
 | Parameter             | Default | Unit  | Source      | Meaning                                                  |

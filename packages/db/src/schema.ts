@@ -158,10 +158,20 @@ export const lineages = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    // True for a computer-run lineage. Never sent to a player: nothing a player
+    // can see tells one from a human lineage.
+    isBot: boolean("is_bot").notNull().default(false),
+    // Set when a computer-run lineage has made room for a human. It is out of
+    // the game from then on: never queued, never born, never listed.
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     unique("lineages_user_id_key").on(t.userId),
+    index("lineages_is_bot_idx")
+      .on(t.isBot)
+      .where(sql`${t.isBot}`),
+    check("lineages_only_bots_retire", sql`${t.retiredAt} is null or ${t.isBot}`),
     // Case-insensitive, so 'Oakwood' and 'oakwood' cannot both exist.
     uniqueIndex("lineages_name_lower_key").on(sql`lower(${t.name})`),
     check("lineages_name_not_blank", sql`length(trim(${t.name})) > 0`),

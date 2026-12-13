@@ -329,7 +329,8 @@ export async function awardTitles(
         projectsContributed: lineages.projectsContributed,
       })
       .from(lineages)
-      .where(inArray(lineages.id, batch));
+      // Titles are for people: a computer-run lineage never earns one.
+      .where(and(inArray(lineages.id, batch), eq(lineages.isBot, false)));
     const held = await tx
       .select({ lineageId: lineageTitles.lineageId, title: lineageTitles.title })
       .from(lineageTitles)
@@ -362,7 +363,7 @@ export async function longestLifeEver(
   const [row] = await db
     .select({ lineageId: lineages.id, name: lineages.name, years: lineages.longestLife })
     .from(lineages)
-    .where(sql`${lineages.longestLife} > 0`)
+    .where(and(sql`${lineages.longestLife} > 0`, eq(lineages.isBot, false)))
     .orderBy(desc(lineages.longestLife), lineages.id)
     .limit(1);
   return row ?? null;
@@ -377,7 +378,9 @@ export async function oldestLivingCharacter(
     .select({ lineageId: lineages.id, name: lineages.name, bornYear: characters.bornYear })
     .from(characters)
     .innerJoin(lineages, eq(lineages.id, characters.lineageId))
-    .where(and(eq(characters.worldId, worldId), isNull(characters.diedYear)))
+    .where(
+      and(eq(characters.worldId, worldId), isNull(characters.diedYear), eq(lineages.isBot, false)),
+    )
     .orderBy(characters.bornYear, characters.id)
     .limit(1);
   return row ?? null;
