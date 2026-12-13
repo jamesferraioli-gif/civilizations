@@ -125,14 +125,51 @@ export const RULESET_DEFAULTS = {
   gold: {
     survivorPay: 1,
     paidFromEra: 2,
+    discoveryPay: 10,
+    goalPay: 5,
+    deficitWorkPay: 1,
+    commonGoodPay: 1,
   },
 
+  // What a skill costs is in the skill catalogue: 5 gold, then 15 and 40 to upgrade.
+  skills: {
+    maxUpgradeLevel: 2,
+    oldEraOutputPenalty: 0.25, // placeholder
+  },
+
+  explore: {
+    regionShare: 0.25, // placeholder
+    clearSkiesMultiplier: 2,
+  },
+
+  adoption: {
+    belowWeight: 5, // placeholder
+    aboveWeight: 5, // placeholder
+    cap: 3, // placeholder
+  },
+
+  // Placeholders: the names and thresholds are for the founder to review.
+  titles: [
+    { title: "Returning", field: "lives", threshold: 5 },
+    { title: "Many-lived", field: "lives", threshold: 20 },
+    { title: "Elder", field: "longestLife", threshold: 25 },
+    { title: "Ancient", field: "longestLife", threshold: 60 },
+    { title: "Witness of ages", field: "erasWitnessed", threshold: 3 },
+    { title: "Survivor", field: "dieOffsSurvived", threshold: 3 },
+    { title: "Unbroken", field: "dieOffsSurvived", threshold: 10 },
+    { title: "Purposeful", field: "goalsCompleted", threshold: 5 },
+    { title: "Pathfinder", field: "discoveries", threshold: 1 },
+    { title: "Great discoverer", field: "discoveries", threshold: 5 },
+    { title: "Builder", field: "projectsContributed", threshold: 1 },
+    { title: "Master builder", field: "projectsContributed", threshold: 5 },
+  ],
+
   survival: {
-    // Together with resting these make a fully prepared character about half as
-    // likely to die as an unprepared one: 0.6 x (1 - 0.17) = 0.498.
-    resilienceWeight: 0.07,
-    levelWeight: 0.05,
-    relevanceBonus: 0.05,
+    // A fully prepared character (a skill at its highest level that is relevant
+    // to the cause) is half as likely to die as an unprepared one: 1 - 0.5.
+    resilienceWeight: 0.2,
+    levelWeight: 0.15,
+    relevanceBonus: 0.15,
     attritionLuckWeight: 0,
   },
 

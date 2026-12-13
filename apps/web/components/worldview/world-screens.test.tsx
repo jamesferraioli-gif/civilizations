@@ -456,14 +456,15 @@ describe("the 2D view", () => {
       expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/sign-in");
     });
 
-    it("offers the living their turn, last year and the dashboard", async () => {
+    it("offers the living their turn, skills, last year, the dashboard and their lineage", async () => {
       as({ signedIn: true, living: true });
-      expect(await buttons()).toEqual(["Your turn", "Last year", "Dashboard"]);
+      expect(await buttons()).toEqual(["Your turn", "Skills", "Last year", "Dashboard", "You"]);
     });
 
     it("offers someone waiting to be born their place in line", async () => {
       as({ signedIn: true, living: false });
-      expect(await buttons()).toEqual(["Waiting", "Last year", "Dashboard"]);
+      // No skills window while waiting: there is nobody to learn anything.
+      expect(await buttons()).toEqual(["Waiting", "Last year", "Dashboard", "You"]);
     });
 
     it("opens last year in place, and moves between years without leaving the world", async () => {

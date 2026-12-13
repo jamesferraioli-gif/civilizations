@@ -78,20 +78,20 @@ describe("survival scores", () => {
   it("makes a fully prepared character about half as likely to die as an unprepared worker", () => {
     const people = [
       input(1),
-      input(2, { action: "rest", resilience: 1, skillLevel: 1, skillId: "storage" }),
+      input(2, { resilience: 1, skillLevel: 1, skillId: "storage" }),
       ...many(98).map((entry) => ({ ...entry, id: entry.id + 100 })),
     ];
     const scores = score(people, 0.1, "attrition", { protectiveSkills: ["storage"] });
     const ratio = chanceOf(scores, 2) / chanceOf(scores, 1);
     expect(ratio).toBeGreaterThan(0.45);
     expect(ratio).toBeLessThan(0.55);
-    expect(ratio).toBeCloseTo(0.498, 10);
+    expect(ratio).toBeCloseTo(0.5, 10);
     // The breakdown shows where the protection came from.
     expect(scores.scores[1]!.protection).toEqual({
-      resilience: 0.07,
-      level: 0.05,
-      relevance: 0.05,
-      total: 0.17,
+      resilience: 0.2,
+      level: 0.15,
+      relevance: 0.15,
+      total: 0.5,
     });
   });
 
@@ -179,13 +179,13 @@ describe("survival scores", () => {
       ...many(50).map((entry) => ({ ...entry, id: entry.id + 10 })),
     ];
     const famine = score(people, 0.2, "attrition", { protectiveSkills: ["storage"] });
-    expect(famine.scores[0]!.protection.relevance).toBe(0.05);
+    expect(famine.scores[0]!.protection.relevance).toBe(0.15);
     expect(famine.scores[1]!.protection.relevance).toBe(0);
     expect(chanceOf(famine, 1)).toBeLessThan(chanceOf(famine, 2));
 
     const quake = score(people, 0.2, "cataclysm", { protectiveSkills: ["masonry", "engineering"] });
     expect(quake.scores[0]!.protection.relevance).toBe(0);
-    expect(quake.scores[1]!.protection.relevance).toBe(0.05);
+    expect(quake.scores[1]!.protection.relevance).toBe(0.15);
     expect(chanceOf(quake, 2)).toBeLessThan(chanceOf(quake, 1));
   });
 
@@ -362,9 +362,9 @@ describe("applying a toll to a world", () => {
         explore: 1.15,
         perMissedTurn: 2,
         chanceCap: 0.9,
-        resilienceWeight: 0.07,
-        levelWeight: 0.05,
-        relevanceBonus: 0.05,
+        resilienceWeight: 0.2,
+        levelWeight: 0.15,
+        relevanceBonus: 0.15,
       },
     });
     // Half rested: the average action factor is 0.8.

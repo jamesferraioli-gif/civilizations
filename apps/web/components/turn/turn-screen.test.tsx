@@ -404,10 +404,10 @@ describe("home turn screen", () => {
   });
 
   describe("situation and goals", () => {
-    it("shows a quiet year and an empty goals list until those parts exist", async () => {
+    it("shows a quiet year, and says so when a life has no goals", async () => {
       await renderLoaded(fakeServer(makeTurn()));
       expect(screen.getByText("A quiet year")).toBeTruthy();
-      expect(screen.getByText(/No goals yet/)).toBeTruthy();
+      expect(screen.getByText("This life has no goals.")).toBeTruthy();
     });
 
     it("shows a condition", async () => {
@@ -453,21 +453,73 @@ describe("home turn screen", () => {
       expect(puts(server)[1]!.body).toMatchObject({ action_type: "work", dilemma_answer: "b" });
     });
 
-    it("shows three goals with their progress when the API returns them", async () => {
+    it("shows exactly the three goals of this life, each with its progress", async () => {
+      const goal = (
+        id: string,
+        description: string,
+        type: string,
+        progress: number,
+        target: number,
+      ) => ({
+        id,
+        description,
+        type,
+        progress,
+        target,
+        completed: progress >= target,
+        completed_year: progress >= target ? 11 : null,
+      });
       await renderLoaded(
         fakeServer(
           makeTurn({
             goals: [
-              { id: 1, title: "Survive 10 years", progress: 3, target: 10 },
-              { id: 2, title: "Make a discovery", progress: 0, target: 1 },
-              { id: 3, title: "Work 5 times", progress: 5, target: 5, completed: true },
+              goal("survive_ten_years", "Survive ten years", "survive_years", 4, 10),
+              goal("make_discovery", "Make a discovery", "make_discovery", 0, 1),
+              goal("live_through_die_off", "Live through a die-off", "survive_die_off", 1, 1),
             ],
           }),
         ),
       );
-      expect(screen.getByText("Survive 10 years")).toBeTruthy();
-      expect(screen.getByText("3/10")).toBeTruthy();
-      expect(screen.getByText("✓ Work 5 times")).toBeTruthy();
+      const goals = screen.getByRole("region", { name: "Your goals this life" });
+      const rows = within(goals).getAllByRole("listitem");
+      expect(rows).toHaveLength(3);
+      expect(rows[0]!.textContent).toContain("Survive ten years");
+      expect(rows[0]!.textContent).toContain("4 / 10 years");
+      expect(rows[1]!.textContent).toContain("0 / 1");
+      // Completed: a tick and words, not colour alone.
+      expect(rows[2]!.textContent).toContain("✓ Live through a die-off");
+      expect(rows[2]!.textContent).toContain("completed in year 11");
+    });
+
+    it("opens the skills window from the Learn card, and saves nothing by itself", async () => {
+      const server = fakeServer(makeTurn());
+      const navigate = await renderLoaded(server);
+      expect(card("Learn").textContent).toContain("Tap to choose a skill.");
+      fireEvent.click(card("Learn"));
+      expect(navigate).toHaveBeenCalledWith("/skills");
+      expect(puts(server)).toHaveLength(0);
+    });
+
+    it("shows which skill a Learn action is aimed at", async () => {
+      await renderLoaded(
+        fakeServer(
+          makeTurn({
+            action: {
+              action_type: "learn",
+              label: "Learn",
+              dilemma_answer: null,
+              target_project_id: null,
+              target_region_id: null,
+              target_skill_id: "pottery_storage",
+              learn_mode: "learn",
+              submitted_at: SERVER_NOW,
+              updated_at: SERVER_NOW,
+            },
+          }),
+        ),
+      );
+      expect(card("Learn").textContent).toContain("Learning pottery storage. Tap to change.");
+      expect(card("Learn").getAttribute("aria-pressed")).toBe("true");
     });
   });
 

@@ -3,14 +3,19 @@ import {
   type ActionInput,
   DILEMMA_ANSWERS,
   type Database,
+  type GoalView,
   type StoredAction,
   type TurnContext,
+  loadGoalViews,
+  loadSkillCatalogue,
   loadTurn,
   markBriefingSeen,
   submitAction,
 } from "@civ/db";
-import type { FastifyInstance } from "fastify";
+import { LEARN_MODES, RULESET_DEFAULTS, type Ruleset, type SkillDef } from "@civ/rules";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { checkTurnLearn, learnOptions } from "../skills/learning";
 import { ACTION_LABELS, actionAvailability } from "./availability";
 
 /** What the world is facing this year, as far as a turn needs to know. */
@@ -37,6 +42,10 @@ export interface TurnDeps {
    * later part; until then there is never one, so no dilemma answer is accepted.
    */
   situation?: (world: { id: number; year: number }) => Promise<TurnSituation | null>;
+  /** The active ruleset, for what learning costs and allows. */
+  ruleset?: () => Promise<Ruleset>;
+  /** The skill catalogue. Left out, it is read from the database. */
+  skills?: () => Promise<SkillDef[]>;
   now?: () => Date;
 }
 
@@ -55,7 +64,15 @@ const actionBody = z.strictObject({
   ),
   target_project_id: id.nullish(),
   target_region_id: id.nullish(),
+  // For Learn: which skill, and whether to learn it or upgrade it.
+  target_skill_id: z.string().min(1).max(64).nullish(),
+  learn_mode: z.enum(LEARN_MODES).nullish(),
   dilemma_answer: z.enum(DILEMMA_ANSWERS).nullish(),
+});
+
+const skillBody = z.strictObject({
+  skillId: z.string().min(1).max(64),
+  mode: z.enum(LEARN_MODES),
 });
 
 interface Refusal {
@@ -64,12 +81,24 @@ interface Refusal {
   message: string;
 }
 
+const publicGoal = (goal: GoalView) => ({
+  id: goal.goalId,
+  description: goal.description,
+  type: goal.type,
+  progress: goal.progress,
+  target: goal.target,
+  completed: goal.completedYear !== null,
+  completed_year: goal.completedYear,
+});
+
 const publicAction = (action: StoredAction) => ({
   action_type: action.actionType,
   label: ACTION_LABELS[action.actionType],
   dilemma_answer: action.dilemmaAnswer,
   target_project_id: action.targetProjectId,
   target_region_id: action.targetRegionId,
+  target_skill_id: action.targetSkillId,
+  learn_mode: action.learnMode,
   submitted_at: action.submittedAt.toISOString(),
   updated_at: action.updatedAt.toISOString(),
 });
@@ -84,6 +113,8 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
   const situationFor = deps.situation ?? (async () => null);
+  const rulesetFor = deps.ruleset ?? (async () => RULESET_DEFAULTS as Ruleset);
+  const skillsFor = deps.skills ?? (() => loadSkillCatalogue(db));
 
   const availabilityFor = (turn: TurnContext, childhoodYears: number) =>
     actionAvailability({
@@ -104,7 +135,14 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       if (!turn) return reply.code(404).send(NO_CHARACTER);
 
       const at = now();
-      const [rules, situation] = await Promise.all([deps.rules(), situationFor(turn.world)]);
+      const [rules, situation, ruleset, skills, goals] = await Promise.all([
+        deps.rules(),
+        situationFor(turn.world),
+        rulesetFor(),
+        skillsFor(),
+        loadGoalViews(db, turn.character.id),
+      ]);
+      const held = skills.find((skill) => skill.id === turn.character.skillId);
       const { childhoodYears } = rules;
       const misses = turn.character.missedTurns;
 
@@ -121,6 +159,10 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           age: turn.world.year - turn.character.bornYear,
           region: turn.character.region,
           gold: turn.character.gold,
+          /** The one skill held. Null with none: basic work of the era. */
+          skill: held
+            ? { id: held.id, name: held.name, role: held.role, level: turn.character.skillLevel }
+            : null,
           missed_turns: misses,
           /** The first year this character may learn a skill. */
           can_learn_from_year:
@@ -134,8 +176,13 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
         missed_turn_multiplier: rules.missedTurnMultiplier ** misses,
         /** False until the player dismisses the briefing shown before a first action. */
         briefing_seen: turn.character.briefingSeen,
-        /** Personal goals for this life. Empty until the goals part exists. */
-        goals: [],
+        /** This life's three personal goals. */
+        goals: goals.map(publicGoal),
+        /**
+         * What Learn can be aimed at this year: every skill the era offers, each
+         * enabled or disabled with a reason. Gold is taken when the year resolves.
+         */
+        learn_options: learnOptions(turn, skills, ruleset),
         /** Played for the character if nothing is submitted before the deadline. */
         default_action: turn.character.defaultAction,
         default_action_label: ACTION_LABELS[turn.character.defaultAction],
@@ -155,92 +202,103 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       return { briefing_seen: true };
     });
 
-    app.put("/api/me/action", async (request, reply) => {
-      const body = actionBody.safeParse(request.body);
-      if (!body.success) {
-        const issue = body.error.issues[0];
-        const field = issue?.path.join(".") || "body";
-        return reply.code(400).send({
-          code: "INVALID_ACTION",
-          message:
-            field === "action_type"
-              ? "action_type must be one of: work, explore, build, rest, learn, migrate."
-              : `${field}: ${issue?.message ?? "is not valid"}`,
-        });
-      }
-      const action: ActionInput = {
-        actionType: body.data.action_type,
-        dilemmaAnswer: body.data.dilemma_answer ?? null,
-        targetProjectId: body.data.target_project_id ?? null,
-        targetRegionId: body.data.target_region_id ?? null,
-      };
-
+    /** Saves the caller's action for the year, and answers as the routes below do. */
+    const submit = async (userId: number, action: ActionInput, reply: FastifyReply) => {
       // Read before the transaction: neither changes while a year is open.
       const { childhoodYears } = await deps.rules();
-      const pending = await loadTurn(db, request.user!.id);
+      const pending = await loadTurn(db, userId);
       if (!pending) return reply.code(404).send(NO_CHARACTER);
-      const situation = await situationFor(pending.world);
+      const [situation, ruleset, skills] = await Promise.all([
+        situationFor(pending.world),
+        rulesetFor(),
+        skillsFor(),
+      ]);
 
-      const result = await submitAction<Refusal>(
-        db,
-        { userId: request.user!.id, action, now },
-        (turn) => {
-          // The year moved on between the two reads above and the lock.
-          if (turn.world.id !== pending.world.id || turn.world.year !== pending.world.year) {
-            return { status: 409, code: "YEAR_RESOLVING", message: "Year is resolving" };
-          }
-          if (isResolving(turn, now())) {
-            return { status: 409, code: "YEAR_RESOLVING", message: "Year is resolving" };
-          }
+      const result = await submitAction<Refusal>(db, { userId, action, now }, (turn) => {
+        // The year moved on between the two reads above and the lock.
+        if (turn.world.id !== pending.world.id || turn.world.year !== pending.world.year) {
+          return { status: 409, code: "YEAR_RESOLVING", message: "Year is resolving" };
+        }
+        if (isResolving(turn, now())) {
+          return { status: 409, code: "YEAR_RESOLVING", message: "Year is resolving" };
+        }
 
-          const chosen = availabilityFor(turn, childhoodYears).find(
-            (entry) => entry.action_type === action.actionType,
-          )!;
-          if (!chosen.enabled) {
-            return { status: 422, code: "ACTION_UNAVAILABLE", message: chosen.reason! };
-          }
+        const chosen = availabilityFor(turn, childhoodYears).find(
+          (entry) => entry.action_type === action.actionType,
+        )!;
+        if (!chosen.enabled) {
+          return {
+            status: 422,
+            // A child who tries to learn gets the same code from either route.
+            code: action.actionType === "learn" ? "CHILDHOOD" : "ACTION_UNAVAILABLE",
+            message: chosen.reason!,
+          };
+        }
 
-          if (action.actionType === "migrate") {
-            if (action.targetRegionId === null) {
-              return {
-                status: 422,
-                code: "MIGRATE_NEEDS_TARGET",
-                message: "Choose a region to migrate to",
-              };
-            }
-            if (!turn.otherRegions.some((region) => region.id === action.targetRegionId)) {
-              return {
-                status: 422,
-                code: "INVALID_TARGET_REGION",
-                message: "That region cannot be migrated to",
-              };
-            }
-          } else if (action.targetRegionId !== null) {
+        if (action.actionType === "learn") {
+          if (!action.targetSkillId || !action.learnMode) {
             return {
               status: 422,
-              code: "UNEXPECTED_TARGET_REGION",
-              message: "Only Migrate takes a target region",
+              code: "LEARN_NEEDS_SKILL",
+              message: "Choose a skill to learn or upgrade",
             };
           }
+          // Checked here and again when the year resolves. Nothing is charged now.
+          const { check, message } = checkTurnLearn(
+            turn,
+            skills.find((skill) => skill.id === action.targetSkillId),
+            action.learnMode,
+            ruleset,
+          );
+          if (!check.ok) return { status: 422, code: check.error, message: message! };
+        } else if (action.targetSkillId || action.learnMode) {
+          return {
+            status: 422,
+            code: "UNEXPECTED_TARGET_SKILL",
+            message: "Only Learn takes a skill",
+          };
+        }
 
-          if (action.targetProjectId !== null && action.actionType !== "build") {
+        if (action.actionType === "migrate") {
+          if (action.targetRegionId === null) {
             return {
               status: 422,
-              code: "UNEXPECTED_TARGET_PROJECT",
-              message: "Only Build takes a target project",
+              code: "MIGRATE_NEEDS_TARGET",
+              message: "Choose a region to migrate to",
             };
           }
-
-          if (action.dilemmaAnswer !== null && situation?.kind !== "dilemma") {
+          if (!turn.otherRegions.some((region) => region.id === action.targetRegionId)) {
             return {
               status: 422,
-              code: "NO_DILEMMA",
-              message: "There is no dilemma to answer this year",
+              code: "INVALID_TARGET_REGION",
+              message: "That region cannot be migrated to",
             };
           }
-          return null;
-        },
-      );
+        } else if (action.targetRegionId !== null) {
+          return {
+            status: 422,
+            code: "UNEXPECTED_TARGET_REGION",
+            message: "Only Migrate takes a target region",
+          };
+        }
+
+        if (action.targetProjectId !== null && action.actionType !== "build") {
+          return {
+            status: 422,
+            code: "UNEXPECTED_TARGET_PROJECT",
+            message: "Only Build takes a target project",
+          };
+        }
+
+        if (action.dilemmaAnswer !== null && situation?.kind !== "dilemma") {
+          return {
+            status: 422,
+            code: "NO_DILEMMA",
+            message: "There is no dilemma to answer this year",
+          };
+        }
+        return null;
+      });
 
       switch (result.status) {
         case "no_character":
@@ -254,8 +312,75 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
             year: result.turn.world.year,
             action: publicAction(result.action),
             missed_turns: 0,
+            /** Set for Learn: what is held until the year resolves. Nothing is charged before then. */
+            pending_learn: result.action.targetSkillId
+              ? { skill_id: result.action.targetSkillId, mode: result.action.learnMode }
+              : null,
           };
       }
+    };
+
+    app.put("/api/me/action", async (request, reply) => {
+      const body = actionBody.safeParse(request.body);
+      if (!body.success) {
+        const issue = body.error.issues[0];
+        const field = issue?.path.join(".") || "body";
+        return reply.code(400).send({
+          code: "INVALID_ACTION",
+          message:
+            field === "action_type"
+              ? "action_type must be one of: work, explore, build, rest, learn, migrate."
+              : `${field}: ${issue?.message ?? "is not valid"}`,
+        });
+      }
+      return submit(
+        request.user!.id,
+        {
+          actionType: body.data.action_type,
+          dilemmaAnswer: body.data.dilemma_answer ?? null,
+          targetProjectId: body.data.target_project_id ?? null,
+          targetRegionId: body.data.target_region_id ?? null,
+          targetSkillId: body.data.target_skill_id ?? null,
+          learnMode: body.data.learn_mode ?? null,
+        },
+        reply,
+      );
+    });
+
+    /**
+     * POST /api/me/skill: spend this year learning a skill, or upgrading the one
+     * held. It sets the year's action to Learn, aimed at that skill. The gold is
+     * taken and the skill changes when the year resolves, so pressing twice, or
+     * changing to another action before the deadline, costs nothing.
+     */
+    app.post("/api/me/skill", async (request, reply) => {
+      const body = skillBody.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({
+          code: "INVALID_SKILL_REQUEST",
+          message: "Send a skillId and a mode of learn or upgrade.",
+        });
+      }
+      const existing = await loadTurn(db, request.user!.id);
+      if (!existing) {
+        return reply.code(409).send({
+          code: "NOT_LIVING",
+          message: "You have no living character. You are waiting to be born.",
+        });
+      }
+      return submit(
+        request.user!.id,
+        {
+          actionType: "learn",
+          // The answer to this year's dilemma, if one was given, is kept.
+          dilemmaAnswer: existing.action?.dilemmaAnswer ?? null,
+          targetProjectId: null,
+          targetRegionId: null,
+          targetSkillId: body.data.skillId,
+          learnMode: body.data.mode,
+        },
+        reply,
+      );
     });
   });
 }

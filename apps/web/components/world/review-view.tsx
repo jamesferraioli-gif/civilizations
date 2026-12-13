@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { goldLine } from "../../lib/skills";
 import {
   type YearReview,
   cataclysmText,
@@ -7,6 +8,7 @@ import {
   foodText,
   plural,
 } from "../../lib/world";
+import { GoalList } from "../goals/goal-row";
 
 /**
  * A link to another screen. Inside the world view, `navigate` opens it as a
@@ -34,6 +36,25 @@ function Go({
     <button type="button" onClick={() => navigate(to)} className={className}>
       {children}
     </button>
+  );
+}
+
+/** What a completed goal pays, for the line that says so. The ledger above has the real amount. */
+const GOAL_REWARD = 5;
+
+/** The player's own ledger for the year: every gain, spend and loss, with its reason. */
+function GoldLines({ entries }: { entries?: { reason: string; amount: number }[] }) {
+  if (!entries || entries.length === 0) return null;
+  return (
+    <ul aria-label="Your gold that year" className="mt-3 space-y-0.5 text-sm text-stone-300">
+      {entries.map((entry) => (
+        <li key={entry.reason}>
+          <span className={entry.amount > 0 ? "text-amber-200" : "text-red-200"}>
+            {goldLine(entry)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -76,6 +97,7 @@ export function ReviewView({
                 <dd>{plural(you.age, "year")}</dd>
               </div>
             </dl>
+            <GoldLines entries={you.gold} />
           </>
         )}
 
@@ -88,6 +110,7 @@ export function ReviewView({
               Your action that year was {you.action.label}. Your gold is gone, and your lineage has
               joined the back of the line to be born again.
             </p>
+            <GoldLines entries={you.gold} />
             <Go navigate={navigate} to="/queue" className="mt-3 inline-block text-sm underline">
               See your place in line
             </Go>
@@ -103,6 +126,17 @@ export function ReviewView({
             counted as a missed turn.
           </p>
         )}
+
+        {(you.outcome === "lived" || you.outcome === "died") &&
+          you.goals &&
+          you.goals.length > 0 && (
+            <div className="mt-4 border-t border-stone-800 pt-3">
+              <h3 className="text-sm font-medium text-stone-300">
+                {you.outcome === "died" ? "Your goals, as that life left them" : "Your goals"}
+              </h3>
+              <GoalList goals={you.goals} reward={GOAL_REWARD} />
+            </div>
+          )}
 
         {you.outcome === "born" && (
           <>

@@ -486,6 +486,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
       await database.sql`
         insert into actions (character_id, year, action_type) values (${characterId}, ${YEAR - 1}, 'explore')
       `;
+      // Their ledger for the year: the year survived, and a discovery.
+      await database.sql`
+        insert into gold_entries (character_id, year, amount, reason)
+        values (${characterId}, ${YEAR - 1}, 1, 'daily'), (${characterId}, ${YEAR - 1}, 10, 'discovery')
+      `;
 
       const response = await get("/api/me/review", ash);
       expect(response.statusCode).toBe(200);
@@ -497,7 +502,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           action: { action_type: "explore", label: "Explore" },
           submitted: true,
           missed_turn: false,
-          gold_earned: 1,
+          gold_earned: 11,
+          gold: [
+            { reason: "daily", amount: 1 },
+            { reason: "discovery", amount: 10 },
+          ],
+          goals: [],
           cause_of_death: null,
           age: 6,
         },
@@ -527,7 +537,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         action: { action_type: "work", label: "Work" },
         submitted: false,
         missed_turn: true,
-        gold_earned: 1,
+        gold_earned: 0,
       });
     });
 

@@ -396,6 +396,27 @@ value. See `docs/ruleset.md`.
 | `pnpm db:rollback` | Undo the latest migration. Local and staging only.            |
 | `pnpm db:reset`    | Drop everything and re-apply migrations. Never in production. |
 
+### skills, goals, gold_entries, character_goals, lineage_titles
+
+Added by the Gold and Skills parts (migration `0009_gold-and-skills`).
+
+| Table             | Holds                                                                                                                                    | Private? |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `skills`          | The skill catalogue, keyed by a text id such as `farming`. Seeded from `packages/rules` on every deploy. See `docs/skills-catalogue.md`. | Public   |
+| `goals`           | The goal catalogue: `era` (null for any), `description`, `condition` (`{type, target}`), `retired`. Seeded on every deploy.              | Public   |
+| `gold_entries`    | The gold ledger: `character_id`, `year`, `amount`, `reason`. Append-only. `characters.gold` always equals the sum of a character's rows. | Private  |
+| `character_goals` | A life's three goals: `progress` and `completed_year`. Unique per character and goal.                                                    | Private  |
+| `lineage_titles`  | Titles a lineage has earned: `title`, `earned_year`. Unique per lineage and title, so a title is awarded once.                           | Public   |
+
+New columns: `characters.skill_id` and `skill_level` (0 with no skill, 1 to 3 with one;
+both cleared on death), `actions.target_skill_id` and `learn_mode` (what a Learn action is
+aimed at; the gold is taken when the year resolves), and `lineages.projects_contributed`.
+
+A year pays a character at most once for each reason: a unique index on
+`(character_id, year, reason)` refuses a second row, except for `donation`. Gold is
+returned only by routes under `/api/me`. `lineages.titles`, the array from the first
+schema, is no longer written; titles live in `lineage_titles`.
+
 ## What later parts are expected to add
 
 Each of these is added by the owning part's own migration.
@@ -405,7 +426,6 @@ Each of these is added by the owning part's own migration.
 | Account sign-in and sessions      | `sessions` and `magic_link_tokens` tables                       |
 | Daily resolution scheduler        | `tick_runs` table                                               |
 | Missed turns and neglect sickness | A flag on `actions` marking a defaulted action, if it needs one |
-| Gold and Skills                   | `gold_entries` and `skills` tables; a character's learned skill |
 | Shared Projects                   | `projects` tables, and the foreign key for `target_project_id`  |
 | Regions and Map                   | A migrate target on `actions`                                   |
 | Planets and Year 1000             | A `planets` table and `planet_id` on `regions`                  |

@@ -1,10 +1,13 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
+import { indexSkills, outputMultiplier as skillOutput } from "../skills/effects";
 import { crowdingCapacity } from "./attrition";
+import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
 import {
   YEAR_ACTION_TYPES,
   type YearActionType,
+  type YearDiscovery,
   type YearState,
   livingCharacters,
   withSummary,
@@ -85,6 +88,8 @@ export interface TallyResult {
    * are blind, so this must never be published.
    */
   actionCounts: Record<YearActionType, number>;
+  /** Who discovered what. Kept out of the tally's own totals; published separately. */
+  discoveries: YearDiscovery[];
 }
 
 /** What pulls stability down in a year. Each is 0 when it does not apply. */
@@ -155,15 +160,26 @@ export function nextStability(
 
 /**
  * Totals one year. Pure: the same state, ruleset and seed always give the same
- * result. Each explorer rolls for a discovery on their own stream.
+ * result. Each explorer rolls for a discovery on their own stream. A skill
+ * multiplies what its holder's Work, Build and Explore are worth.
  */
 export function tallyYear(
   state: YearState,
   ruleset: Ruleset,
-  stream: (characterId: number) => Rng,
+  stream: (key: string) => Rng,
 ): TallyResult {
-  const { exploreFoodCost, foodPerPerson, exploreDiscoveryChance, knowledgePerDiscovery } =
-    ruleset.stoneAge;
+  const { exploreFoodCost, foodPerPerson } = ruleset.stoneAge;
+  const skills = indexSkills(state.skills);
+  const factor = (character: YearState["characters"][number], kind: "food" | "labour"): number =>
+    skillOutput(
+      {
+        skill: character.skillId ? skills.get(character.skillId) : undefined,
+        level: character.skillLevel ?? 0,
+      },
+      kind,
+      state.world.era,
+      ruleset,
+    );
   const living = livingCharacters(state);
   const { era, year, outputMultiplier, outputPenaltyUntilYear } = state.world;
   const multiplier =
@@ -180,7 +196,9 @@ export function tallyYear(
     let gathered = 0;
     let explorers = 0;
     for (const character of here) {
-      gathered += foodProduced(character.action, era, ruleset);
+      gathered +=
+        foodProduced(character.action, era, ruleset) *
+        (character.action === "work" ? factor(character, "food") : 1);
       if (character.action === "explore") explorers++;
     }
     const produced = roundFood(gathered * multiplier);
@@ -201,11 +219,24 @@ export function tallyYear(
     };
   });
 
-  const discoveries = living.filter(
-    (character) =>
-      character.action === "explore" && stream(character.id).chance(exploreDiscoveryChance),
-  ).length;
-  const gained = discoveries * knowledgePerDiscovery;
+  const explored = resolveExplore(
+    living.filter((character) => character.action === "explore"),
+    {
+      era,
+      skills,
+      discoveryMultiplier: state.conditions?.discoveryMultiplier ?? 1,
+      landToFind: state.regions.some((region) => !region.discovered),
+    },
+    ruleset,
+    stream,
+  );
+  const discoveries = explored.discoveries.length;
+  const gained = explored.knowledgeGained;
+  const labour = roundFood(
+    living
+      .filter((character) => character.action === "build")
+      .reduce((total, character) => total + factor(character, "labour"), 0),
+  );
 
   const need = living.length * foodPerPerson;
   const capacities = new Map(
@@ -243,7 +274,7 @@ export function tallyYear(
     food,
     knowledge: { discoveries, gained, total: state.world.knowledge + gained },
     // Shared projects do not exist yet, so nothing can take the labour.
-    labour: { total: actionCounts.build, unspent: actionCounts.build },
+    labour: { total: labour, unspent: labour },
     stability: {
       before: state.world.stability,
       after: nextStability(state.world.stability, stabilityFood, ruleset, pressures),
@@ -251,19 +282,21 @@ export function tallyYear(
     },
     indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },
     actionCounts,
+    discoveries: explored.discoveries,
   };
 }
 
 export const tally: YearStepHandler = {
   name: "tally",
   run(state, { ruleset, stream }): YearState {
-    const result = tallyYear(state, ruleset, (id) => stream(`explore.${id}`));
+    const result = tallyYear(state, ruleset, stream);
     const reserves = new Map(result.regions.map((region) => [region.regionId, region.reserve]));
     // Published: totals only. The per-action counts stay behind.
-    const { actionCounts: _private, regions: _regions, ...published } = result;
+    const { actionCounts: _private, regions: _regions, discoveries, ...published } = result;
     return withSummary(
       {
         ...state,
+        discoveries,
         world: {
           ...state.world,
           knowledge: result.knowledge.total,

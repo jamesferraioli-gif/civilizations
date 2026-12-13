@@ -30,7 +30,7 @@ const QUIET_CLOSED: Ruleset = { ...QUIET, births: { ...QUIET.births, openBelow: 
 /** The starting ruleset, with gold paid from the first era and no cataclysms, for the gold test. */
 const PAYING: Ruleset = {
   ...RULESET_DEFAULTS,
-  gold: { survivorPay: 1, paidFromEra: 1 },
+  gold: { ...RULESET_DEFAULTS.gold, survivorPay: 1, paidFromEra: 1 },
   cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
 };
 
@@ -348,7 +348,7 @@ describe("a world played forward", () => {
       windfall: { dailyChance: 0.015 },
       attrition: { luckMin: 0.6, luckMax: 1.4, stackingCap: 0.75 },
       births: { yearlyRate: 0.05, childhoodYears: 3, minBirths: 1 },
-      gold: { survivorPay: 1, paidFromEra: 2 },
+      gold: { ...RULESET_DEFAULTS.gold, survivorPay: 1, paidFromEra: 2 },
     });
   });
 });

@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
 import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
+import { installSkills } from "./skills/routes";
 import { type TurnDeps, installTurn } from "./turn/routes";
 import { type WorldDeps, installWorld } from "./world/routes";
 import { installWorldView } from "./worldview/routes";
@@ -63,7 +64,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       ruleset: deps.world?.ruleset,
       now: deps.auth.now,
     });
-    if (deps.turn) installTurn(app, { ...deps.turn, db: deps.auth.db, now: deps.auth.now });
+    if (deps.turn) {
+      installTurn(app, {
+        ...deps.turn,
+        ruleset: deps.turn.ruleset ?? deps.world?.ruleset,
+        db: deps.auth.db,
+        now: deps.auth.now,
+      });
+    }
+    installSkills(app, { db: deps.auth.db, now: deps.auth.now });
     if (deps.world) {
       installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
       installWorldView(app, { db: deps.auth.db, now: deps.auth.now });

@@ -64,6 +64,13 @@
       "when": 1797107734578,
       "tag": "0008_attrition-events",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797176508025,
+      "tag": "0009_gold-and-skills",
+      "breakpoints": true
     }
   ]
 }

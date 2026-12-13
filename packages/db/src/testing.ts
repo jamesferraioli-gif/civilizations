@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { type Database, type Sql, createDb } from "./client";
+import { seedCatalogues } from "./catalogue";
 import { applyMigrations } from "./migrations";
 
 /**
@@ -48,6 +49,8 @@ export async function createTestDatabase(
   url.pathname = `/${name}`;
   const { db, sql, close } = createDb(url.toString(), { max: options.connections ?? 1 });
   await applyMigrations(sql);
+  // The skill and goal catalogues are part of every working database.
+  await seedCatalogues(db);
 
   return {
     db,
@@ -60,6 +63,7 @@ export async function createTestDatabase(
       if (tables.length === 0) return;
       const list = tables.map((table) => `"${table.tablename}"`).join(", ");
       await sql.unsafe(`truncate ${list} restart identity cascade`);
+      await seedCatalogues(db);
     },
     destroy: async () => {
       await close();

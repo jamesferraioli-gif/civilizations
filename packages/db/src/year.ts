@@ -12,6 +12,13 @@ import {
 } from "@civ/rules";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database, Executor, Transaction } from "./client";
+import { loadGoalCatalogue, loadSkillCatalogue } from "./catalogue";
+import {
+  drawGoalsForNewborns,
+  loadCharacterGoals,
+  loadLearnedBefore,
+  saveProgress,
+} from "./progress";
 import { type ActiveRuleset, stampYearSummary } from "./ruleset";
 import { peakLiving } from "./world";
 import {
@@ -242,10 +249,16 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       gold: characters.gold,
       missedTurns: characters.missedTurns,
       defaultAction: characters.defaultAction,
+      learnFromYear: characters.learnFromYear,
+      skillId: characters.skillId,
+      skillLevel: characters.skillLevel,
       actionType: actions.actionType,
       dilemmaAnswer: actions.dilemmaAnswer,
       targetRegionId: actions.targetRegionId,
       targetProjectId: actions.targetProjectId,
+      targetSkillId: actions.targetSkillId,
+      learnMode: actions.learnMode,
+      submittedAt: actions.submittedAt,
     })
     .from(characters)
     .leftJoin(actions, and(eq(actions.characterId, characters.id), eq(actions.year, world.year)))
@@ -283,6 +296,15 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       ),
     );
   const peak = await peakLiving(tx, world.id);
+  const [skillCatalogue, goalCatalogue, learnedBefore, goalsByCharacter] = [
+    await loadSkillCatalogue(tx),
+    await loadGoalCatalogue(tx),
+    await loadLearnedBefore(tx, world.id),
+    await loadCharacterGoals(
+      tx,
+      characterRows.map((row) => row.id),
+    ),
+  ];
   const eraStartedYear =
     eraStart?.year === null || eraStart?.year === undefined ? null : Number(eraStart.year) + 1;
 
@@ -299,7 +321,10 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       outputPenaltyUntilYear: world.outputPenaltyUntilYear,
       eraStartedYear,
       peakLiving: peak,
+      learnedBefore,
     },
+    skills: skillCatalogue,
+    goalCatalogue,
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
       const submitted = row.actionType !== null;
@@ -317,6 +342,16 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         dilemmaAnswer: row.dilemmaAnswer,
         targetRegionId: row.targetRegionId,
         targetProjectId: row.targetProjectId,
+        skillId: row.skillId,
+        skillLevel: row.skillLevel,
+        // Rows older than the column have no stored year; they are long past childhood.
+        learnFromYear: row.learnFromYear ?? row.bornYear,
+        learn:
+          row.targetSkillId !== null && row.learnMode !== null
+            ? { skillId: row.targetSkillId, mode: row.learnMode }
+            : null,
+        submittedAt: row.submittedAt ? row.submittedAt.getTime() : null,
+        goals: goalsByCharacter.get(row.id) ?? [],
         alive: true,
         causeOfDeath: null,
       };
@@ -380,7 +415,17 @@ export async function saveYear(
       changes.missedTurns = character.missedTurns;
     }
     if (character.regionId !== was.regionId) changes.regionId = character.regionId;
+    if ((character.skillId ?? null) !== (was.skillId ?? null)) {
+      changes.skillId = character.skillId ?? null;
+    }
+    if ((character.skillLevel ?? 0) !== (was.skillLevel ?? 0)) {
+      changes.skillLevel = character.skillLevel ?? 0;
+    }
     if (!character.alive) {
+      // Nothing carries past death: the gold is destroyed and the skill is lost.
+      changes.gold = 0;
+      changes.skillId = null;
+      changes.skillLevel = 0;
       deaths++;
       const cause = character.causeOfDeath ?? "unknown";
       causes[cause] = (causes[cause] ?? 0) + 1;
@@ -421,18 +466,28 @@ export async function saveYear(
   // Births: the lineage leaves the queue and starts a new life with nothing.
   if (births.length > 0) {
     const bornLineages = births.map((birth) => birth.lineageId);
-    await tx.insert(characters).values(
-      births.map((birth) => ({
-        lineageId: birth.lineageId,
-        worldId,
-        regionId: birth.regionId,
-        bornYear: year,
-        learnFromYear: year + input.ruleset.ruleset.births.childhoodYears,
-        gold: 0,
-        defaultAction: input.defaultAction,
-        createdAt: input.now,
-      })),
-    );
+    const newborns = await tx
+      .insert(characters)
+      .values(
+        births.map((birth) => ({
+          lineageId: birth.lineageId,
+          worldId,
+          regionId: birth.regionId,
+          bornYear: year,
+          learnFromYear: year + input.ruleset.ruleset.births.childhoodYears,
+          gold: 0,
+          defaultAction: input.defaultAction,
+          createdAt: input.now,
+        })),
+      )
+      .returning({ id: characters.id, lineageId: characters.lineageId });
+    await drawGoalsForNewborns(tx, {
+      seed: before.world.seed,
+      year,
+      era: after.world.era,
+      newborns,
+      catalogue: after.goalCatalogue ?? [],
+    });
     await tx
       .delete(queueEntries)
       .where(and(eq(queueEntries.worldId, worldId), inArray(queueEntries.lineageId, bornLineages)));
@@ -449,6 +504,9 @@ export async function saveYear(
       .insert(queueEntries)
       .values(deadLineages.map((lineageId) => ({ lineageId, worldId, joinedAt: input.now })));
   }
+
+  // Gold entries, goal progress, lineage records and titles.
+  const progress = await saveProgress(tx, { before, after, ruleset: input.ruleset.ruleset });
 
   const livingAtStart = before.characters.length;
   const livingAtEnd = livingAtStart - deaths + births.length;
@@ -473,6 +531,9 @@ export async function saveYear(
     ...input.extraSummary,
     era: after.world.era,
     population: { start: livingAtStart, deaths, births: births.length, end: livingAtEnd },
+    // Who discovered what: public, for the chronicle to name.
+    discoveries: (after.discoveries ?? []).map(({ lineageId, kind }) => ({ lineageId, kind })),
+    titlesEarned: progress.titlesEarned,
     deathsByCause: causes,
     ...(finalRecord ? { worldEnded: finalRecord } : {}),
   };

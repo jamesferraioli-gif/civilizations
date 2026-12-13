@@ -1,5 +1,6 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
+import { NO_PROTECTION, indexSkills, skillProtection } from "../skills/effects";
 import { missedTurnMultiplier } from "./neglect";
 import {
   type YearActionType,
@@ -37,31 +38,47 @@ export interface SurvivalInput {
   skillLevel: number;
   /** Resilience from their skill: 0 for none, 1 for the most any skill gives. */
   resilience: number;
+  /** The causes their skill protects against. */
+  riskTags?: readonly string[];
 }
 
 /**
  * The scoring inputs for everyone still alive. A character who migrates this
- * year is scored where they are going, not where they began. There are no
- * skills yet, so everyone has none.
+ * year is scored where they are going, not where they began. A skill counts
+ * only while the world is in an era where it works.
  */
-export function survivalInputs(state: YearState): SurvivalInput[] {
-  return livingCharacters(state).map((character: YearCharacter) => ({
-    id: character.id,
-    action: character.action,
-    missedTurns: character.missedTurns,
-    regionId:
-      character.action === "migrate" && character.targetRegionId !== null
-        ? character.targetRegionId
-        : character.regionId,
-    skillId: null,
-    skillLevel: 0,
-    resilience: 0,
-  }));
+export function survivalInputs(state: YearState, ruleset?: Ruleset): SurvivalInput[] {
+  const skills = indexSkills(state.skills);
+  return livingCharacters(state).map((character: YearCharacter) => {
+    const protection =
+      ruleset && character.skillId
+        ? skillProtection(
+            { skill: skills.get(character.skillId), level: character.skillLevel ?? 0 },
+            state.world.era,
+            ruleset,
+          )
+        : NO_PROTECTION;
+    return {
+      id: character.id,
+      action: character.action,
+      missedTurns: character.missedTurns,
+      regionId:
+        character.action === "migrate" && character.targetRegionId !== null
+          ? character.targetRegionId
+          : character.regionId,
+      skillId: character.skillId ?? null,
+      skillLevel: protection.level,
+      resilience: protection.resilience,
+      riskTags: protection.riskTags,
+    };
+  });
 }
 
 export interface SurvivalOptions {
   /** Skills that protect against this cause. Holding one counts as relevant. */
   protectiveSkills?: readonly string[];
+  /** What this die-off is: a skill tagged with any of these counts as relevant. */
+  causeTags?: readonly string[];
   /** How much more dangerous each region is than normal, by region id. 1 where not given. */
   regionFactors?: ReadonlyMap<number, number>;
 }
@@ -138,7 +155,9 @@ export function computeSurvivalScores(
           ? exploreRiskModifier
           : 1;
     const relevant =
-      character.skillId !== null && (options.protectiveSkills ?? []).includes(character.skillId);
+      (character.skillId !== null &&
+        (options.protectiveSkills ?? []).includes(character.skillId)) ||
+      (character.riskTags ?? []).some((tag) => (options.causeTags ?? []).includes(tag));
     const protection = {
       resilience: resilienceWeight * share(character.resilience),
       level: levelWeight * share(character.skillLevel),
@@ -270,7 +289,7 @@ export function applyToll(
     stream: (key: string | number) => Rng;
   } & SurvivalOptions,
 ): { state: YearState; record: SelectionRecord; scores: SurvivalScores } {
-  const inputs = survivalInputs(state);
+  const inputs = survivalInputs(state, input.ruleset);
   const scores = computeSurvivalScores(
     inputs,
     input.toll,

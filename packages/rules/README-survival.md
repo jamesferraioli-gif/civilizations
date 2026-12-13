@@ -15,9 +15,9 @@ weight = action factor × (1 − protection) × missed-turn multiplier × region
 | Factor                 | Value                                                             | Ruleset key                                         |
 | ---------------------- | ----------------------------------------------------------------- | --------------------------------------------------- |
 | Action factor          | 0.6 for Rest, 1.15 for Explore, 1 for Work, Build, Learn, Migrate | `risk.restRiskModifier`, `risk.exploreRiskModifier` |
-| Protection: resilience | up to 0.07, in proportion to the skill's resilience               | `survival.resilienceWeight`                         |
-| Protection: level      | up to 0.05, in proportion to how far the skill is upgraded        | `survival.levelWeight`                              |
-| Protection: relevance  | 0.05 when the skill protects against this cause                   | `survival.relevanceBonus`                           |
+| Protection: resilience | up to 0.2, in proportion to the skill's resilience                | `survival.resilienceWeight`                         |
+| Protection: level      | up to 0.15, in proportion to how far the skill is upgraded        | `survival.levelWeight`                              |
+| Protection: relevance  | 0.15 when the skill protects against this cause                   | `survival.relevanceBonus`                           |
 | Missed-turn multiplier | 2 for each missed turn in a row, multiplied together              | `risk.missedTurnMultiplier`                         |
 | Region factor          | the region's own danger, 1 unless the caller says otherwise       | supplied by the caller                              |
 
@@ -54,9 +54,9 @@ Ten people, a toll of 20 percent, so 2 deaths expected. Attrition, no luck.
 The weights add up to 7 + 0.6 + 1.15 + 2 = 9.75. Each chance is the 2 expected deaths shared
 out by weight. The chances add up to 2.
 
-Now give the person who rested a fully upgraded, relevant skill with full resilience.
-Their protection is 0.07 + 0.05 + 0.05 = 0.17, so their weight is 0.6 × 0.83 = 0.498: about
-half that of an unprepared worker, which is the design's target.
+Now give one of the workers a fully upgraded, relevant skill with full resilience. Their
+protection is 0.2 + 0.15 + 0.15 = 0.5, so their weight is 1 × 0.5 = 0.5: half that of an
+unprepared worker, which is the design's target. If they also rest, it is 0.6 × 0.5 = 0.3.
 
 ## What is published
 

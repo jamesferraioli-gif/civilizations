@@ -5,6 +5,8 @@
 // from "@civ/db/testing".
 export * from "./auth";
 export * from "./born-now";
+export * from "./catalogue";
+export * from "./progress";
 export * from "./client";
 export * from "./lineage";
 export * from "./ruleset";

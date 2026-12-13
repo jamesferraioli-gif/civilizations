@@ -191,27 +191,74 @@ a few hundred sign-ups would wait months. Twenty is a starting guess: tune it, o
 
 ### gold
 
-| Parameter     | Default | Unit | Source | Meaning                                                                         |
-| ------------- | ------- | ---- | ------ | ------------------------------------------------------------------------------- |
-| `survivorPay` | 1       | gold | Design | Gold paid to each eligible character still alive when a year ends.              |
-| `paidFromEra` | 2       | era  | Design | The first era in which surviving pays gold. In the Stone Age nobody earns gold. |
+| Parameter        | Default | Unit | Source | Meaning                                                                        |
+| ---------------- | ------- | ---- | ------ | ------------------------------------------------------------------------------ |
+| `survivorPay`    | 1       | gold | Design | Gold paid to each eligible character still alive when a year ends.             |
+| `paidFromEra`    | 2       | era  | Design | The first era in which gold is earned. In the Stone Age nobody earns any gold. |
+| `discoveryPay`   | 10      | gold | Design | For a discovery made by exploring.                                             |
+| `goalPay`        | 5       | gold | Design | For completing a personal goal.                                                |
+| `deficitWorkPay` | 1       | gold | Design | Extra for Work in a year that grew less food than it needed.                   |
+| `commonGoodPay`  | 1       | gold | Design | Extra for answering a dilemma for the common good, when that side carries.     |
 
-A character is paid when alive at the end of the year, the era has reached `paidFromEra`,
-and they did not spend the year resting.
+Gold is paid to those alive when the year ends, from `paidFromEra` on. A year spent resting
+earns nothing for the year and no bonus; a goal completed in it is still paid. A missed
+turn's default Work is paid as Work. Before `paidFromEra` nothing at all is paid: a
+discovery or a goal still counts for the lineage's record, without gold. Every movement is
+a row in `gold_entries`, and a character's balance is always the sum of their rows.
+
+What a skill costs is in the skill catalogue, not here: see `docs/skills-catalogue.md`.
+
+### skills
+
+| Parameter             | Default | Unit  | Source      | Meaning                                                                     |
+| --------------------- | ------- | ----- | ----------- | --------------------------------------------------------------------------- |
+| `maxUpgradeLevel`     | 2       | count | Design      | How many times a skill can be upgraded after it is learned.                 |
+| `oldEraOutputPenalty` | 0.25    | share | Placeholder | Output a skill loses once the world is in a later era than the skill's own. |
+
+### explore
+
+| Parameter              | Default | Unit       | Source      | Meaning                                                            |
+| ---------------------- | ------- | ---------- | ----------- | ------------------------------------------------------------------ |
+| `regionShare`          | 0.25    | share      | Placeholder | Share of discoveries that find land, when there is land to find.   |
+| `clearSkiesMultiplier` | 2       | multiplier | Design      | What the Clear skies condition multiplies the discovery chance by. |
+
+The discovery chance itself, the food an explorer uses and the knowledge a discovery adds
+are under `stoneAge`.
+
+### adoption
+
+| Parameter     | Default | Unit      | Source      | Meaning                                                               |
+| ------------- | ------- | --------- | ----------- | --------------------------------------------------------------------- |
+| `belowWeight` | 5       | imbalance | Placeholder | Added risk per share of the living a skill is short of its safe band. |
+| `aboveWeight` | 5       | imbalance | Placeholder | Added risk per share of the living a skill is over its safe band.     |
+| `cap`         | 3       | imbalance | Placeholder | Most that all skills outside their bands can add together.            |
+
+The total is the imbalance of the `skill_out_of_band` attrition trigger. Farming at 68%
+against a band that ends at 60% is 0.08 x 5 = 0.4: elevated.
+
+### titles
+
+A list of `{ title, field, threshold }`. A lineage earns a title, once, the first year its
+record's `field` reaches `threshold`. Fields: `lives`, `longestLife`, `erasWitnessed`,
+`dieOffsSurvived`, `goalsCompleted`, `discoveries`, `projectsContributed`. The starting
+list (all placeholders): Returning (5 lives), Many-lived (20), Elder (longest life 25),
+Ancient (60), Witness of ages (3 eras), Survivor (3 die-offs), Unbroken (10), Purposeful
+(5 goals), Pathfinder (1 discovery), Great discoverer (5), Builder (1 project), Master
+builder (5).
 
 ### survival
 
 | Parameter             | Default | Unit  | Source      | Meaning                                                  |
 | --------------------- | ------- | ----- | ----------- | -------------------------------------------------------- |
-| `resilienceWeight`    | 0.07    | share | Placeholder | Protection from a character's resilience at its highest. |
-| `levelWeight`         | 0.05    | share | Placeholder | Protection from a skill at its highest level.            |
-| `relevanceBonus`      | 0.05    | share | Placeholder | Protection from a skill that is relevant to the cause.   |
+| `resilienceWeight`    | 0.2     | share | Placeholder | Protection from a character's resilience at its highest. |
+| `levelWeight`         | 0.15    | share | Placeholder | Protection from a skill at its highest level.            |
+| `relevanceBonus`      | 0.15    | share | Placeholder | Protection from a skill that is relevant to the cause.   |
 | `attritionLuckWeight` | 0       | share | Placeholder | The weight of luck in who attrition takes.               |
 
-With resting (0.6) these make a fully prepared character 0.498 times as likely to die as an
-unprepared worker, the design's "about half". The formula and a worked example are in
-`packages/rules/README-survival.md`. The rest and explore factors, the missed-turn base and
-the 0.90 cap are under `risk`, where they already were.
+Together these make a fully prepared character (a level 3 skill that is relevant to the
+cause, no missed turn) half as likely to die as an unprepared worker, the design's "about
+half". The formula and a worked example are in `packages/rules/README-survival.md`. The
+rest and explore factors, the missed-turn base and the 0.90 cap are under `risk`.
 
 ### stability
 
@@ -278,6 +325,13 @@ be, out of range, or misspelled, it names every such field, exits with an error 
 nothing. Otherwise it prints each changed field with its old and new value, inserts the next
 version number, and makes it the only active version, all in one transaction. Publishing a
 file identical to the active ruleset writes nothing.
+
+**When a release changes a starting value.** A deploy adds any new parameter to the active
+ruleset at its default, and never touches a value that is already there. So when a release
+changes the starting value of an existing parameter, it lists the change in
+`RULESET_RETUNES` (`packages/db/src/ruleset.ts`). On the next deploy the stored value is
+moved, once, and only if it is still exactly the old starting value: a number tuned by hand
+is left alone.
 
 Both commands act on the database in `DATABASE_URL`. `pnpm ruleset:show --defaults` prints the
 starting values built into the code, without a database.

@@ -272,7 +272,55 @@ export const rulesetSchema = z.strictObject({
     survivorPay: z.number().int().min(0),
     /** The first era in which surviving a year pays gold. Nobody earns gold before it. */
     paidFromEra: wholePositive,
+    /** Gold for a discovery made by exploring. */
+    discoveryPay: z.number().int().min(0),
+    /** Gold for completing a personal goal. */
+    goalPay: z.number().int().min(0),
+    /** Extra gold for Work in a year that grew less food than it needed. */
+    deficitWorkPay: z.number().int().min(0),
+    /** Extra gold for answering a dilemma for the common good, when that side carries. */
+    commonGoodPay: z.number().int().min(0),
   }),
+
+  skills: z.strictObject({
+    /** How many times a skill can be upgraded after it is learned. */
+    maxUpgradeLevel: z.number().int().min(0),
+    /** The share of its output a skill loses once the world is in a later era than its own. */
+    oldEraOutputPenalty: fraction.refine((value) => value < 1, "must be below 1"),
+  }),
+
+  explore: z.strictObject({
+    /** The share of discoveries that find somewhere new, not something learned. */
+    regionShare: fraction,
+    /** What the Clear skies condition multiplies the chance of a discovery by. */
+    clearSkiesMultiplier: positive,
+  }),
+
+  adoption: z.strictObject({
+    /** Added risk per share of the living a skill is short of its safe band. */
+    belowWeight: notNegative,
+    /** Added risk per share of the living a skill is over its safe band. */
+    aboveWeight: notNegative,
+    /** The most risk all skills outside their bands can add together. */
+    cap: notNegative,
+  }),
+
+  /** Titles a lineage earns from its record. Each is awarded once, the first time it is met. */
+  titles: z.array(
+    z.strictObject({
+      title: z.string().min(1),
+      field: z.enum([
+        "lives",
+        "longestLife",
+        "erasWitnessed",
+        "dieOffsSurvived",
+        "goalsCompleted",
+        "discoveries",
+        "projectsContributed",
+      ]),
+      threshold: wholePositive,
+    }),
+  ),
 
   survival: z.strictObject({
     /** Protection from a character's resilience at its highest. */

@@ -25,16 +25,23 @@ export interface CataclysmType {
   name: string;
   /** Tiers this event can take. A meteor is never minor. */
   tiers: readonly CataclysmTier[];
+  /** What kind of disaster it is: a skill tagged with any of these protects against it. */
+  tags?: readonly string[];
 }
 
 /** The events possible in the Stone Age. */
 export const STONE_AGE_CATACLYSMS: readonly CataclysmType[] = [
-  { id: "megadrought", name: "Megadrought", tiers: CATACLYSM_TIERS },
-  { id: "great_flood", name: "Great flood", tiers: CATACLYSM_TIERS },
-  { id: "earthquake", name: "Earthquake", tiers: CATACLYSM_TIERS },
-  { id: "volcanic_winter", name: "Volcanic winter", tiers: CATACLYSM_TIERS },
-  { id: "ice_age", name: "Ice age", tiers: CATACLYSM_TIERS },
-  { id: "meteor_impact", name: "Meteor impact", tiers: ["major", "extinction"] },
+  { id: "megadrought", name: "Megadrought", tiers: CATACLYSM_TIERS, tags: ["drought", "famine"] },
+  { id: "great_flood", name: "Great flood", tiers: CATACLYSM_TIERS, tags: ["flood"] },
+  { id: "earthquake", name: "Earthquake", tiers: CATACLYSM_TIERS, tags: ["earthquake"] },
+  {
+    id: "volcanic_winter",
+    name: "Volcanic winter",
+    tiers: CATACLYSM_TIERS,
+    tags: ["climate", "famine"],
+  },
+  { id: "ice_age", name: "Ice age", tiers: CATACLYSM_TIERS, tags: ["climate", "famine"] },
+  { id: "meteor_impact", name: "Meteor impact", tiers: ["major", "extinction"], tags: ["climate"] },
 ];
 
 /**
@@ -116,6 +123,7 @@ export function strike(
     toll: result.toll,
     cause: "cataclysm",
     causeOfDeath: result.type.id,
+    causeTags: result.type.tags,
     ruleset,
     stream,
   });

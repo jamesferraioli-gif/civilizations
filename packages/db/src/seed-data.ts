@@ -2,6 +2,8 @@ import { randomInt } from "node:crypto";
 import { RULESET_DEFAULTS } from "@civ/rules";
 import { eq } from "drizzle-orm";
 import type { Database } from "./client";
+import { seedCatalogues } from "./catalogue";
+import { backfillGoals } from "./progress";
 import { loadActiveRuleset, upgradeActiveRuleset } from "./ruleset";
 import { regions, rulesetVersions, worlds } from "./schema";
 
@@ -46,6 +48,9 @@ export async function seedFirstWorld(db: Database): Promise<SeedResult> {
   // 2. An existing ruleset may predate parameters this release added.
   const { upgradedTo } = await upgradeActiveRuleset(db);
 
+  // The skill and goal catalogues, brought up to date with this release.
+  await seedCatalogues(db);
+
   // 3. The first world and its homeland, sized from the active ruleset.
   const { ruleset } = await loadActiveRuleset(db);
   const { worldCreated, homelandCreated } = await db.transaction(async (tx) => {
@@ -84,6 +89,9 @@ export async function seedFirstWorld(db: Database): Promise<SeedResult> {
     }
     return { worldCreated: createdWorld, homelandCreated: createdHomeland };
   });
+
+  // Characters born before goals existed get theirs now.
+  await backfillGoals(db);
 
   return { rulesetVersionCreated, rulesetUpgradedTo: upgradedTo, worldCreated, homelandCreated };
 }

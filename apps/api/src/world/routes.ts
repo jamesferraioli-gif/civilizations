@@ -224,6 +224,20 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
                 submitted: you.submitted,
                 missed_turn: !you.submitted,
                 gold_earned: you.goldEarned,
+                /** Their own ledger for the year, by reason. Never anyone else's. */
+                gold: you.gold,
+                goals:
+                  you.goals?.map((goal) => ({
+                    id: goal.goalId,
+                    description: goal.description,
+                    type: goal.type,
+                    progress: goal.progress,
+                    target: goal.target,
+                    completed: goal.completedYear !== null,
+                    completed_year: goal.completedYear,
+                    /** True when this was the year that completed it. */
+                    completed_this_year: goal.completedYear === year.year,
+                  })) ?? null,
                 cause_of_death: you.causeOfDeath,
                 age: you.age,
               }

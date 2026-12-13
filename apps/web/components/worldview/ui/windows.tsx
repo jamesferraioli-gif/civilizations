@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { YearReview } from "../../../lib/world";
+import { ProfileScreen } from "../../lineage/profile-screen";
+import { SkillsScreen } from "../../skills/skills-screen";
 import { TurnScreen } from "../../turn/turn-screen";
 import { DashboardLoader } from "../../world/dashboard-screen";
 import { QueueScreen } from "../../world/queue-screen";
@@ -16,14 +18,26 @@ import { useAddressParam } from "./shell";
  * (?panel=turn, review, queue or dashboard), so links, the back button and old
  * addresses such as /home all land on the right window.
  */
-export const PANELS = ["turn", "queue", "review", "dashboard"] as const;
+export const PANELS = ["turn", "queue", "skills", "review", "dashboard", "profile"] as const;
 export type PanelId = (typeof PANELS)[number];
 
 export const PANEL_TITLES: Record<PanelId, string> = {
   turn: "Your turn",
   queue: "Waiting to be born",
+  skills: "Skills",
   review: "Last year",
   dashboard: "Dashboard",
+  profile: "Your lineage",
+};
+
+/** What each button says. Short, so five fit across a phone. */
+const BUTTON_LABELS: Record<PanelId, string> = {
+  turn: "Your turn",
+  queue: "Waiting",
+  skills: "Skills",
+  review: "Last year",
+  dashboard: "Dashboard",
+  profile: "You",
 };
 
 const isPanel = (value: string | null): value is PanelId =>
@@ -73,6 +87,10 @@ export function panelNavigator(open: (next: PanelState) => void) {
         return open({ panel: "review", year });
       case "/dashboard":
         return open({ panel: "dashboard", year: null });
+      case "/skills":
+        return open({ panel: "skills", year: null });
+      case "/me":
+        return open({ panel: "profile", year: null });
       default:
         window.location.assign(path);
     }
@@ -103,10 +121,12 @@ export function PanelButtons({
 }) {
   const buttons: PanelId[] = [];
   if (live && viewer.signedIn) buttons.push(viewer.living ? "turn" : "queue");
+  if (live && viewer.signedIn && viewer.living) buttons.push("skills");
   if (viewer.signedIn) buttons.push("review");
   if (live) buttons.push("dashboard");
+  if (viewer.signedIn) buttons.push("profile");
   return (
-    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
+    <div className={`flex items-center gap-1 sm:flex-wrap sm:gap-2 ${className}`}>
       {buttons.map((id) => {
         const active = state.panel === id;
         return (
@@ -116,24 +136,20 @@ export function PanelButtons({
             aria-expanded={active}
             aria-controls="panel-window"
             onClick={() => open({ panel: active ? null : id, year: null })}
-            className={`rounded-md border px-3 py-1.5 text-sm ${
+            className={`whitespace-nowrap rounded-md border px-2 py-1.5 text-xs sm:px-3 sm:text-sm ${
               active
                 ? "border-amber-300 bg-amber-200 text-stone-900"
                 : "border-stone-600 bg-stone-950/90 text-stone-100 hover:border-stone-400"
             }`}
           >
-            {id === "turn" || id === "queue"
-              ? viewer.living
-                ? "Your turn"
-                : "Waiting"
-              : PANEL_TITLES[id]}
+            {BUTTON_LABELS[id]}
           </button>
         );
       })}
       {!viewer.signedIn && (
         <Link
           href="/sign-in"
-          className="rounded-md bg-amber-200 px-3 py-1.5 text-sm font-medium text-stone-900"
+          className="whitespace-nowrap rounded-md bg-amber-200 px-3 py-1.5 text-sm font-medium text-stone-900"
         >
           Play
         </Link>
@@ -227,6 +243,10 @@ export function PanelContent({
       return <ReviewLoader year={state.year} navigate={navigate} />;
     case "dashboard":
       return <DashboardLoader />;
+    case "skills":
+      return <SkillsScreen navigate={navigate} />;
+    case "profile":
+      return <ProfileScreen />;
     default:
       return null;
   }

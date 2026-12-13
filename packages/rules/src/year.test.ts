@@ -30,7 +30,10 @@ const character = (id: number, overrides: Partial<YearCharacter> = {}): YearChar
 });
 
 /** The starting ruleset, but with gold paid from the first era, so payment can be seen. */
-const PAYING = { ...RULESET_DEFAULTS, gold: { survivorPay: 1, paidFromEra: 1 } };
+const PAYING = {
+  ...RULESET_DEFAULTS,
+  gold: { ...RULESET_DEFAULTS.gold, survivorPay: 1, paidFromEra: 1 },
+};
 
 const state = (characters: YearCharacter[]): YearState => ({
   world: {
@@ -104,8 +107,18 @@ describe("year steps", () => {
   it("with no handlers registered, only pays gold to the living", () => {
     const before = state([character(1, { gold: 4 }), character(2, { alive: false, gold: 9 })]);
     const after = runYearSteps(before, createStepRegistry(), PAYING);
-    expect(after.characters.map((entry) => entry.gold)).toEqual([5, 9]);
-    expect(after.summary.gold).toEqual({ paidCharacters: 1, perCharacter: 1, total: 1 });
+    // The living are paid. The gold of the dead is destroyed, and the ledger says so.
+    expect(after.characters.map((entry) => entry.gold)).toEqual([5, 0]);
+    expect(after.summary.gold).toEqual({
+      paidCharacters: 1,
+      perCharacter: 1,
+      total: 1,
+      byReason: { daily: 1 },
+    });
+    expect(after.goldEntries).toEqual([
+      { characterId: 1, amount: 1, reason: "daily" },
+      { characterId: 2, amount: -9, reason: "destroyed" },
+    ]);
     // The input is not modified.
     expect(before.characters[0]!.gold).toBe(4);
   });
@@ -115,16 +128,24 @@ describe("year steps", () => {
     // The starting ruleset pays from the second era.
     const stoneAge = runYearSteps(state(people), createStepRegistry(), RULESET_DEFAULTS);
     expect(stoneAge.characters.map((entry) => entry.gold)).toEqual([0, 0, 0]);
-    expect(stoneAge.summary.gold).toEqual({ paidCharacters: 0, perCharacter: 0, total: 0 });
+    expect(stoneAge.summary.gold).toMatchObject({ paidCharacters: 0, perCharacter: 0, total: 0 });
+    expect(stoneAge.goldEntries).toEqual([]);
 
     const later = { ...state(people), world: { ...state(people).world, era: 2 } };
     const agricultural = runYearSteps(later, createStepRegistry(), RULESET_DEFAULTS);
     expect(agricultural.characters.map((entry) => entry.gold)).toEqual([1, 0, 0]);
-    expect(agricultural.summary.gold).toEqual({ paidCharacters: 1, perCharacter: 1, total: 1 });
+    expect(agricultural.summary.gold).toMatchObject({
+      paidCharacters: 1,
+      perCharacter: 1,
+      total: 1,
+    });
   });
 
   it("takes the gold payment from the ruleset", () => {
-    const ruleset = { ...RULESET_DEFAULTS, gold: { survivorPay: 3, paidFromEra: 1 } };
+    const ruleset = {
+      ...RULESET_DEFAULTS,
+      gold: { ...RULESET_DEFAULTS.gold, survivorPay: 3, paidFromEra: 1 },
+    };
     const after = runYearSteps(state([character(1)]), createStepRegistry(), ruleset);
     expect(after.characters[0]!.gold).toBe(3);
   });

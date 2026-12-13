@@ -15,6 +15,7 @@ export function ActionCards({
   closed,
   savingAction,
   onChoose,
+  onPickSkill,
 }: {
   turn: Turn;
   /** True once the deadline has passed: nothing can be chosen. */
@@ -22,6 +23,8 @@ export function ActionCards({
   /** The action being saved right now, if any. */
   savingAction: ActionType | null;
   onChoose: (request: ActionRequest) => void;
+  /** Opens the skills window: Learn needs a skill to aim at. */
+  onPickSkill?: () => void;
 }) {
   const [target, setTarget] = useState<number | null>(
     turn.action?.target_region_id ?? turn.migrate_targets[0]?.id ?? null,
@@ -46,9 +49,16 @@ export function ActionCards({
           const saving = savingAction === option.action_type;
           const reasonId = `action-${option.action_type}-reason`;
           const isMigrate = option.action_type === "migrate";
+          const isLearn = option.action_type === "learn";
+          const learning =
+            isLearn && isChosen && turn.action?.target_skill_id
+              ? `${turn.action.learn_mode === "upgrade" ? "Upgrading" : "Learning"} ${turn.action.target_skill_id.replace(/_/g, " ")}`
+              : null;
 
           const choose = () => {
             if (unavailable || savingAction !== null) return;
+            // Learn is chosen by picking a skill, in the skills window.
+            if (isLearn) return onPickSkill?.();
             onChoose({
               action_type: option.action_type,
               ...(isMigrate ? { target_region_id: target } : {}),
@@ -88,6 +98,11 @@ export function ActionCards({
                 </span>
                 <span className="text-sm text-stone-300">{option.effect}</span>
                 <span className="text-xs text-stone-500">{option.risk_note}</span>
+                {isLearn && !unavailable && (
+                  <span className="text-xs text-stone-300">
+                    {learning ? `${learning}. Tap to change.` : "Tap to choose a skill."}
+                  </span>
+                )}
                 {isDefault && (
                   <span className="text-xs text-stone-400">
                     Played for you if you choose nothing.

@@ -25,6 +25,9 @@ export interface StoredAction {
   dilemmaAnswer: DilemmaAnswer | null;
   targetProjectId: number | null;
   targetRegionId: number | null;
+  /** What a Learn action is aimed at. Both null for every other action. */
+  targetSkillId: string | null;
+  learnMode: "learn" | "upgrade" | null;
   submittedAt: Date;
   updatedAt: Date;
 }
@@ -42,6 +45,9 @@ export interface TurnContext {
     /** True once the player has dismissed the first-life briefing. */
     briefingSeen: boolean;
     region: { id: number; name: string };
+    /** The one skill held, by catalogue id, and its level. Null and 0 with none. */
+    skillId: string | null;
+    skillLevel: number;
   };
   lineage: { name: string };
   world: { id: number; year: number; era: number };
@@ -60,6 +66,8 @@ const actionColumns = {
   dilemmaAnswer: actions.dilemmaAnswer,
   targetProjectId: actions.targetProjectId,
   targetRegionId: actions.targetRegionId,
+  targetSkillId: actions.targetSkillId,
+  learnMode: actions.learnMode,
   submittedAt: actions.submittedAt,
   updatedAt: actions.updatedAt,
 };
@@ -79,6 +87,8 @@ async function readTurn(
       defaultAction: characters.defaultAction,
       learnFromYear: characters.learnFromYear,
       briefingSeen: characters.briefingSeen,
+      skillId: characters.skillId,
+      skillLevel: characters.skillLevel,
       lineageName: lineages.name,
       regionId: regions.id,
       regionName: regions.name,
@@ -152,6 +162,8 @@ async function readTurn(
       learnFromYear: found.learnFromYear,
       briefingSeen: found.briefingSeen,
       region: { id: found.regionId, name: found.regionName },
+      skillId: found.skillId,
+      skillLevel: found.skillLevel,
     },
     lineage: { name: found.lineageName },
     world: { id: world.id, year: world.year, era: world.era },
@@ -172,6 +184,9 @@ export interface ActionInput {
   dilemmaAnswer: DilemmaAnswer | null;
   targetProjectId: number | null;
   targetRegionId: number | null;
+  /** Left out, both are stored as null: only Learn takes them. */
+  targetSkillId?: string | null;
+  learnMode?: "learn" | "upgrade" | null;
 }
 
 export type SubmitActionResult<Refusal> =
@@ -210,6 +225,11 @@ export async function submitAction<Refusal>(
       if (refusal !== null) return { status: "refused" as const, refusal };
 
       const at = input.now();
+      const chosen = {
+        ...input.action,
+        targetSkillId: input.action.targetSkillId ?? null,
+        learnMode: input.action.learnMode ?? null,
+      };
 
       // Submitting anything at all clears the missed-turn count, here and now,
       // not when the year resolves.
@@ -229,13 +249,13 @@ export async function submitAction<Refusal>(
         .values({
           characterId: turn.character.id,
           year: turn.world.year,
-          ...input.action,
+          ...chosen,
           submittedAt: at,
           updatedAt: at,
         })
         .onConflictDoUpdate({
           target: [actions.characterId, actions.year],
-          set: { ...input.action, updatedAt: at },
+          set: { ...chosen, updatedAt: at },
         })
         .returning(actionColumns);
 

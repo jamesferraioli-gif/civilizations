@@ -177,6 +177,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         age: 9,
         region: { id: homelandId, name: "Homeland" },
         gold: 0,
+        skill: null,
         missed_turns: 2,
         can_learn_from_year: 4,
       });
@@ -350,7 +351,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         const response = await put(newborn, { action_type: "learn" });
         expect(response.statusCode).toBe(422);
         expect(response.json()).toEqual({
-          code: "ACTION_UNAVAILABLE",
+          code: "CHILDHOOD",
           message: "Newborns cannot learn for 3 years",
         });
         expect(await actionRows(newborn.characterId)).toHaveLength(0);
@@ -369,7 +370,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       }
 
       const threeYearsOld = await player("Grown", { bornYear: WORLD_YEAR - 3 });
-      expect((await put(threeYearsOld, { action_type: "learn" })).statusCode).toBe(200);
+      expect(
+        (
+          await put(threeYearsOld, {
+            action_type: "learn",
+            target_skill_id: "farming",
+            learn_mode: "learn",
+          })
+        ).statusCode,
+      ).toBe(200);
     });
 
     it("stores a dilemma answer of a or b when the situation is a dilemma", async () => {
@@ -602,7 +611,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       await database.sql`update characters set learn_from_year = ${WORLD_YEAR}`;
       const body = (await getTurn(ash)).json();
       expect(body.character.can_learn_from_year).toBe(WORLD_YEAR);
-      expect((await put(ash, { action_type: "learn" })).statusCode).toBe(200);
+      expect(
+        (await put(ash, { action_type: "learn", target_skill_id: "farming", learn_mode: "learn" }))
+          .statusCode,
+      ).toBe(200);
     });
 
     it("shows the briefing as unseen until it is dismissed, once, for that character only", async () => {
@@ -648,7 +660,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       expect(birchTurn.body).not.toContain('explore","label":"Explore","dilemma');
 
       const birchPut = await put(birch, { action_type: "rest" });
-      expect(Object.keys(birchPut.json()).sort()).toEqual(["action", "missed_turns", "year"]);
+      expect(Object.keys(birchPut.json()).sort()).toEqual([
+        "action",
+        "missed_turns",
+        "pending_learn",
+        "year",
+      ]);
       expect(birchPut.json().action.action_type).toBe("rest");
 
       // Each player's row is their own.
@@ -665,6 +682,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         "default_action",
         "default_action_label",
         "goals",
+        "learn_options",
         "lineage",
         "migrate_targets",
         "missed_turn_multiplier",

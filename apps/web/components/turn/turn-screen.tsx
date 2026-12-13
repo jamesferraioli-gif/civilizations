@@ -37,6 +37,7 @@ function TurnView({ navigate }: { navigate: (path: string) => void }) {
   if (query.data) {
     return (
       <LoadedView
+        navigate={navigate}
         loaded={query.data}
         submit={submit}
         dismissBriefing={dismissBriefing}
@@ -79,11 +80,13 @@ function TurnView({ navigate }: { navigate: (path: string) => void }) {
 }
 
 function LoadedView({
+  navigate,
   loaded,
   submit,
   dismissBriefing,
   refreshing,
 }: {
+  navigate: (path: string) => void;
   loaded: LoadedTurn;
   submit: ReturnType<typeof useTurn>["submit"];
   dismissBriefing: ReturnType<typeof useTurn>["dismissBriefing"];
@@ -109,6 +112,8 @@ function LoadedView({
         action_type: turn.action.action_type,
         target_region_id: turn.action.target_region_id,
         target_project_id: turn.action.target_project_id,
+        target_skill_id: turn.action.target_skill_id ?? null,
+        learn_mode: turn.action.learn_mode ?? null,
         dilemma_answer: next,
       });
     }
@@ -151,6 +156,7 @@ function LoadedView({
         closed={closed}
         savingAction={submit.isPending ? (submit.variables?.action_type ?? null) : null}
         onChoose={choose}
+        onPickSkill={() => navigate("/skills")}
       />
 
       <div aria-live="polite" className="min-h-5 text-sm">
