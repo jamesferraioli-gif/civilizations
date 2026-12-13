@@ -134,19 +134,21 @@ Private: every column. Nothing from this table is ever shown publicly.
 A player's permanent identity across lives and worlds, and their record. The record is only a
 record; nothing in it gives any advantage in play.
 
-| Column              | Type        | Notes                                         |
-| ------------------- | ----------- | --------------------------------------------- |
-| `id`                | bigint      | Primary key.                                  |
-| `user_id`           | bigint      | Unique, so one user has one lineage.          |
-| `name`              | text        | Unique ignoring case. Shown in the chronicle. |
-| `lives`             | integer     | Number of lives so far.                       |
-| `longest_life`      | integer     | In years.                                     |
-| `eras_witnessed`    | integer     |                                               |
-| `die_offs_survived` | integer     |                                               |
-| `goals_completed`   | integer     |                                               |
-| `discoveries`       | integer     |                                               |
-| `titles`            | text[]      | Earned from the record. Default empty.        |
-| `created_at`        | timestamptz |                                               |
+| Column              | Type        | Notes                                                              |
+| ------------------- | ----------- | ------------------------------------------------------------------ |
+| `id`                | bigint      | Primary key.                                                       |
+| `user_id`           | bigint      | Unique, so one user has one lineage.                               |
+| `name`              | text        | Unique ignoring case. Shown in the chronicle.                      |
+| `lives`             | integer     | Number of lives so far.                                            |
+| `longest_life`      | integer     | In years.                                                          |
+| `eras_witnessed`    | integer     |                                                                    |
+| `die_offs_survived` | integer     |                                                                    |
+| `goals_completed`   | integer     |                                                                    |
+| `discoveries`       | integer     |                                                                    |
+| `titles`            | text[]      | Earned from the record. Default empty.                             |
+| `is_bot`            | boolean     | True for a computer-run lineage. Never sent to a player.           |
+| `retired_at`        | timestamptz | Set when a computer-run lineage has left to make room for a human. |
+| `created_at`        | timestamptz |                                                                    |
 
 Constraints: the name cannot be blank, and no record counter can be negative. There is no gold
 column here, by design.

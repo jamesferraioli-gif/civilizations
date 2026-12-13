@@ -283,11 +283,13 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .where(eq(regions.worldId, world.id))
     .orderBy(regions.id);
 
+  // The line: humans before computer-run lineages, then first in, first out.
   const queue = await tx
     .select({ lineageId: queueEntries.lineageId })
     .from(queueEntries)
+    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
     .where(eq(queueEntries.worldId, world.id))
-    .orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+    .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
 
   // The first year played in the current era: the year after the first result
   // that recorded it. A new age's baby boom is counted from there.
@@ -696,8 +698,9 @@ export async function refreshProjectedBirthYears(
   const waiting = await tx
     .select({ id: queueEntries.id })
     .from(queueEntries)
+    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
     .where(eq(queueEntries.worldId, input.worldId))
-    .orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+    .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
   if (waiting.length === 0) return;
 
   const years = projectBirthYears(

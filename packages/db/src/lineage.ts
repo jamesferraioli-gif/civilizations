@@ -1,4 +1,6 @@
 import { and, eq, lt, or, sql } from "drizzle-orm";
+import type { Ruleset } from "@civ/rules";
+import { makeRoomForHuman } from "./bots";
 import type { Database } from "./client";
 import { lineages, queueEntries, worlds } from "./schema";
 
@@ -42,7 +44,13 @@ class NoActiveWorld extends Error {}
  */
 export async function createLineage(
   db: Database,
-  input: { userId: number; name: string; now: Date },
+  input: {
+    userId: number;
+    name: string;
+    now: Date;
+    /** The active ruleset. Without it, no computer-run lineage makes room. */
+    ruleset?: Ruleset;
+  },
 ): Promise<CreateLineageResult> {
   // A friendlier answer for the common case. The unique rule on user_id below
   // still decides if two requests from one user arrive together.
@@ -56,7 +64,7 @@ export async function createLineage(
         .returning({ id: lineages.id, name: lineages.name });
 
       const [world] = await tx
-        .select({ id: worlds.id })
+        .select({ id: worlds.id, year: worlds.currentYear })
         .from(worlds)
         .where(eq(worlds.status, "active"))
         .limit(1);
@@ -71,15 +79,28 @@ export async function createLineage(
       const [ahead] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(queueEntries)
+        .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
         .where(
           and(
             eq(queueEntries.worldId, world.id),
+            // Humans go before computer-run lineages, so only humans are ahead.
+            eq(lineages.isBot, false),
             or(
               lt(queueEntries.joinedAt, entry!.joinedAt),
               and(eq(queueEntries.joinedAt, entry!.joinedAt), lt(queueEntries.id, entry!.id)),
             ),
           ),
         );
+
+      // Past the most the world holds, a computer-run lineage leaves at once.
+      if (input.ruleset) {
+        await makeRoomForHuman(tx, {
+          worldId: world.id,
+          year: world.year,
+          ruleset: input.ruleset,
+          now: input.now,
+        });
+      }
 
       return {
         status: "created" as const,

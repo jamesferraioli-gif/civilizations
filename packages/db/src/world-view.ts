@@ -382,7 +382,7 @@ export async function loadLineageCard(
     sql`
       select id, name, lives, longest_life, eras_witnessed, die_offs_survived,
         goals_completed, discoveries
-      from lineages where id = ${lineageId}
+      from lineages where id = ${lineageId} and retired_at is null
     `,
   );
   const lineage = found[0];
@@ -438,10 +438,13 @@ export async function loadLineageCard(
       sql`
         select (
           select count(*)::int from queue_entries as ahead
+          join lineages as other on other.id = ahead.lineage_id
           where ahead.world_id = mine.world_id
-            and (ahead.joined_at, ahead.id) <= (mine.joined_at, mine.id)
+            and (other.is_bot, ahead.joined_at, ahead.id)
+              <= (own.is_bot, mine.joined_at, mine.id)
         ) as position
         from queue_entries as mine
+        join lineages as own on own.id = mine.lineage_id
         join worlds as w on w.id = mine.world_id and w.status = 'active'
         where mine.lineage_id = ${lineageId}
       `,
@@ -537,7 +540,7 @@ export async function loadBurialGround(
         ) as queued,
         (count(*) over ())::int as total
       from last_death as d
-      join lineages as l on l.id = d.lineage_id
+      join lineages as l on l.id = d.lineage_id and l.retired_at is null
       order by d.died_year desc, d.lineage_id
       limit ${BURIAL_LIMIT}
     `,
@@ -589,7 +592,8 @@ export async function loadRanking(
       from characters as c
       join worlds as w on w.id = c.world_id and w.status = 'active'
       join lineages as l on l.id = c.lineage_id
-      where c.died_year is null
+      -- Records are for people: a computer-run lineage never holds one.
+      where c.died_year is null and not l.is_bot
       order by value desc, l.id
       limit ${limit}
     `,
@@ -623,7 +627,7 @@ export async function searchWorld(db: Database, text: string, limit: number): Pr
         limit 1
       ) as region_id
       from lineages as l
-      where l.name ilike ${`%${escaped}%`}
+      where l.name ilike ${`%${escaped}%`} and l.retired_at is null
       order by (l.name ilike ${`${escaped}%`}) desc, length(l.name), l.name
       limit ${limit}
     `,

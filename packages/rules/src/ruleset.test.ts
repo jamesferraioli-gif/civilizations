@@ -7,6 +7,7 @@ import {
   diffRulesets,
   fillMissingParameters,
   parseRuleset,
+  parseStoredRuleset,
 } from "./index";
 
 /** A deep copy of the defaults that a test can change freely, including into invalid shapes. */
@@ -193,5 +194,42 @@ describe("fillMissingParameters", () => {
     const { filled, added } = fillMissingParameters(draft(), RULESET_DEFAULTS);
     expect(added).toEqual([]);
     expect(filled).toEqual(RULESET_DEFAULTS);
+  });
+});
+
+describe("reading a ruleset a newer release stored", () => {
+  // During a deploy the old release reads what the new one has just published.
+  const newer = () => {
+    const stored = structuredClone(RULESET_DEFAULTS) as unknown as Record<string, unknown>;
+    stored.weather = { stormChance: 0.1 };
+    (stored.gold as Record<string, unknown>).interestRate = 0.02;
+    return stored;
+  };
+
+  it("leaves out values it has never heard of, and reads the rest unchanged", () => {
+    expect(parseStoredRuleset(newer())).toEqual(RULESET_DEFAULTS);
+    expect(parseStoredRuleset(RULESET_DEFAULTS)).toEqual(RULESET_DEFAULTS);
+  });
+
+  it("does not change what was stored", () => {
+    const stored = newer();
+    parseStoredRuleset(stored);
+    expect(stored.weather).toEqual({ stormChance: 0.1 });
+  });
+
+  it("still refuses a ruleset missing a value this release needs", () => {
+    const stored = newer();
+    delete (stored.gold as Record<string, unknown>).survivorPay;
+    expect(() => parseStoredRuleset(stored)).toThrow(/gold\.survivorPay/);
+  });
+
+  it("still refuses a value of the wrong kind", () => {
+    const stored = newer();
+    (stored.gold as Record<string, unknown>).survivorPay = "lots";
+    expect(() => parseStoredRuleset(stored)).toThrow(RulesetValidationError);
+  });
+
+  it("is only for reading: publishing still refuses an unknown name as a typo", () => {
+    expect(() => parseRuleset(newer())).toThrow(/weather: is not a ruleset parameter/);
   });
 });

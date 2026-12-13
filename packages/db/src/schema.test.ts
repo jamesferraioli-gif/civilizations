@@ -64,10 +64,12 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "eras_witnessed",
     "goals_completed",
     "id",
+    "is_bot",
     "lives",
     "longest_life",
     "name",
     "projects_contributed",
+    "retired_at",
     "titles",
     "user_id",
   ],
@@ -394,6 +396,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0011_bots");
+    expect((await publicColumns()).lineages).not.toContain("is_bot");
     expect(await rollbackLatest(sql)).toBe("0010_politics");
     expect((await publicColumns()).worlds).not.toContain("politics");
     expect(await rollbackLatest(sql)).toBe("0009_gold-and-skills");

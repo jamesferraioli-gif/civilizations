@@ -49,7 +49,11 @@ async function main(): Promise<number> {
       console.error("Give the year to rerun.");
       return 2;
     }
-    const result = await rerunYear({ db, registry: buildRegistry(), log }, worldId, year);
+    const result = await rerunYear(
+      { db, registry: buildRegistry(), log, bots: true },
+      worldId,
+      year,
+    );
     console.log(JSON.stringify({ event: "worker.rerun", ...result, steps: undefined }));
     return result.status === "resolved" || result.status === "already_finished" ? 0 : 1;
   } finally {
