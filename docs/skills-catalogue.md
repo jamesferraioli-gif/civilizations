@@ -8,7 +8,9 @@ deploy; this document is then regenerated from it.
 ## The rules that come from the design document
 
 - **Hunting and gathering** is the starting skill: what a character does with no other
-  skill. Nobody learns it and it costs nothing.
+  skill. Nobody learns it and it costs nothing. It keeps its name in every era, and after
+  the Stone Age it is an old skill like any other: 25% less output (1.5 food for a year's
+  Work, against 4 for a new farmer). It gives no protection in a die-off.
 - **Farming is free.** Nobody has gold in the Stone Age.
 - **Every other skill costs 5 gold**, and each skill can be upgraded twice, for **15** and
   then **40** gold.

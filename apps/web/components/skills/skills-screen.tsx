@@ -307,7 +307,9 @@ function SkillRow({
   const reasonId = `skill-${skill.id}-reason`;
   const unavailable = closed || !option?.enabled;
   const reason = skill.is_starting
-    ? "Everyone starts with this. It is what you do with no other skill"
+    ? worldEra > skill.era
+      ? "Everyone starts with this. It is what you do with no other skill. Its day has passed: it grows less food than it did"
+      : "Everyone starts with this. It is what you do with no other skill"
     : !option
       ? skill.era > worldEra
         ? `Locked: arrives with the ${eraName(skill.era)}`
