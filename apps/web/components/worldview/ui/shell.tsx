@@ -121,9 +121,13 @@ export function ModeToggle({ basePath, mode }: { basePath: string; mode: ViewMod
       onFocus={refresh}
       onTouchStart={refresh}
       onClick={() => saveMode(other)}
-      className="rounded-md border border-stone-600 bg-stone-950/90 px-3 py-1.5 text-sm hover:border-stone-300"
+      className="whitespace-nowrap rounded-md border border-stone-600 bg-stone-950/90 px-2 py-1.5 text-xs hover:border-stone-300 sm:px-3 sm:text-sm"
     >
-      {other === "2d" ? "2D view" : "3D view"}
+      {/* Short on a phone, where the bar along the bottom has six buttons to fit. */}
+      <span aria-hidden="true" className="sm:hidden">
+        {other === "2d" ? "2D" : "3D"}
+      </span>
+      <span className="sr-only sm:not-sr-only">{other === "2d" ? "2D view" : "3D view"}</span>
     </Link>
   );
 }

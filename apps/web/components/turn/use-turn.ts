@@ -125,6 +125,8 @@ export function useTurn() {
               dilemma_answer: request.dilemma_answer ?? null,
               target_project_id: request.target_project_id ?? null,
               target_region_id: request.target_region_id ?? null,
+              target_skill_id: request.target_skill_id ?? null,
+              learn_mode: request.learn_mode ?? null,
               submitted_at: previous.turn.action?.submitted_at ?? now,
               updated_at: now,
             },

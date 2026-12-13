@@ -1,5 +1,6 @@
 import {
   type YearStepRegistry,
+  adoption,
   attrition,
   births,
   cataclysm,
@@ -25,6 +26,8 @@ import {
 export function buildRegistry(): YearStepRegistry {
   const registry = createStepRegistry();
   registerStep(registry, "tally", tally);
+  // Each skill's share of the living, against its band, for the dashboard.
+  registerStep(registry, "tally", adoption);
   registerStep(registry, "births", births);
   // Hunger first, then the die-off, then sickness among whoever they left.
   registerStep(registry, "attrition", starvation);

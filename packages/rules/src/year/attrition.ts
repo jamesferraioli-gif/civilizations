@@ -3,6 +3,7 @@ import type { Ruleset } from "../ruleset/schema";
 import { populationCap } from "./births";
 import type { YearStepHandler } from "./pipeline";
 import { type YearState, killCharacters, livingCharacters, withSummary } from "./state";
+import { computeAdoptionShares } from "../skills/adoption";
 import { computeSurvivalScores, survivalInputs } from "./survival";
 
 /**
@@ -26,6 +27,15 @@ export const ATTRITION_TRIGGERS = [
   "low_stability",
 ] as const;
 export type AttritionTrigger = (typeof ATTRITION_TRIGGERS)[number];
+
+/** What each trigger's die-off is, for deciding whose skill is relevant to it. */
+export const TRIGGER_TAGS: Record<AttritionTrigger, readonly string[]> = {
+  era_transition: ["systemic"],
+  skill_out_of_band: ["systemic"],
+  food_shortage_or_surplus: ["famine", "drought"],
+  density: ["plague"],
+  low_stability: ["conflict", "war"],
+};
 
 /** The cause written on everyone attrition takes. */
 export const ATTRITION_CAUSE = "attrition";
@@ -90,28 +100,31 @@ export function eraTransitionImbalance(state: TriggerState): Imbalance {
   };
 }
 
-/** A skill held by too many or too few of the living, measured against its band. */
-export function skillOutOfBandImbalance(state: TriggerState): Imbalance {
-  let worst = BALANCED;
+/**
+ * Skills held by too many or too few of the living, measured against their
+ * public bands: the distance outside each band times its weight, added up and
+ * capped. The reason names the skill furthest out.
+ */
+export function skillOutOfBandImbalance(state: TriggerState, ruleset: Ruleset): Imbalance {
+  const { belowWeight, aboveWeight, cap } = ruleset.adoption;
+  let total = 0;
+  let worst: { name: string; share: number; risk: number } | null = null;
   for (const skill of state.skills) {
-    const over =
-      skill.share > skill.bandMax && skill.bandMax > 0
-        ? (skill.share - skill.bandMax) / skill.bandMax
-        : 0;
-    const under =
-      skill.share < skill.bandMin && skill.bandMin > 0
-        ? (skill.bandMin - skill.share) / skill.bandMin
-        : 0;
-    const imbalance = Math.max(over, under);
-    if (imbalance > worst.imbalance) {
-      worst = {
-        imbalance,
-        reason: (level) =>
-          `${skill.name} held by ${percent(skill.share)} of the living, outside its safe band of ${percent(skill.bandMin)} to ${percent(skill.bandMax)}, imbalance risk ${level}`,
-      };
+    const risk =
+      Math.max(skill.share - skill.bandMax, 0) * aboveWeight +
+      Math.max(skill.bandMin - skill.share, 0) * belowWeight;
+    total += risk;
+    if (risk > 0 && (worst === null || risk > worst.risk)) {
+      worst = { name: skill.name, share: skill.share, risk };
     }
   }
-  return worst;
+  if (worst === null) return BALANCED;
+  const furthest = worst;
+  return {
+    imbalance: Math.min(total, cap),
+    reason: (level) =>
+      `${furthest.name} adoption at ${percent(furthest.share)}, transition risk ${level}`,
+  };
 }
 
 /**
@@ -329,13 +342,16 @@ export function selectDeaths(
   finalToll: number,
   ruleset: Ruleset,
   stream: (key: string) => Rng,
+  /** What the die-off is, for deciding whose skill is relevant. */
+  causeTags: readonly string[] = [],
 ): AttritionSelection[] {
   const scores = computeSurvivalScores(
-    survivalInputs(state),
+    survivalInputs(state, ruleset),
     finalToll,
     "attrition",
     ruleset,
     stream("attrition-luck-share"),
+    { causeTags },
   );
   return scores.scores.map((score) => {
     const roll = stream(`attrition-select.${score.id}`).next();
@@ -388,7 +404,10 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
   return {
     era: state.world.era,
     transition: null,
-    skills: [],
+    // Only skills whose band is judged in this era can add risk.
+    skills: computeAdoptionShares(state.characters, state.skills ?? [], state.world.era)
+      .filter((entry) => entry.judged)
+      .map(({ name, share, bandMin, bandMax }) => ({ name, share, bandMin, bandMax })),
     food: {
       reserve: state.regions.reduce((total, region) => total + region.foodReserve, 0),
       yearlyNeed: living.length * ruleset.stoneAge.foodPerPerson,
@@ -431,7 +450,13 @@ export const attrition: YearStepHandler = {
       });
     }
 
-    const selections = selectDeaths(state, size.finalToll, ruleset, stream);
+    const selections = selectDeaths(
+      state,
+      size.finalToll,
+      ruleset,
+      stream,
+      fired.flatMap((result) => TRIGGER_TAGS[result.trigger]),
+    );
     const dead = selections.filter((selection) => selection.died).map((s) => s.characterId);
     const record: YearAttrition = {
       triggers,

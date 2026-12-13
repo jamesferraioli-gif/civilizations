@@ -1,0 +1,14 @@
+ALTER TABLE "lineages" DROP CONSTRAINT "lineages_projects_contributed_not_negative";
+ALTER TABLE "characters" DROP CONSTRAINT "characters_skill_level_matches";
+ALTER TABLE "actions" DROP CONSTRAINT "actions_learn_target_complete";
+ALTER TABLE "actions" DROP CONSTRAINT "actions_learn_mode_valid";
+ALTER TABLE "lineages" DROP COLUMN "projects_contributed";
+ALTER TABLE "characters" DROP COLUMN "skill_level";
+ALTER TABLE "characters" DROP COLUMN "skill_id";
+ALTER TABLE "actions" DROP COLUMN "learn_mode";
+ALTER TABLE "actions" DROP COLUMN "target_skill_id";
+DROP TABLE "lineage_titles";
+DROP TABLE "character_goals";
+DROP TABLE "gold_entries";
+DROP TABLE "goals";
+DROP TABLE "skills";

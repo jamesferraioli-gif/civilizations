@@ -166,7 +166,7 @@ describe.skipIf(!isLocal)("ruleset versions", () => {
 
   describe("upgrading on deploy", () => {
     it("does nothing when the active ruleset already fits this release", async () => {
-      expect(await upgradeActiveRuleset(db)).toEqual({ upgradedTo: null, added: [] });
+      expect(await upgradeActiveRuleset(db)).toEqual({ upgradedTo: null, added: [], retuned: [] });
       expect(await rows()).toHaveLength(1);
     });
 
@@ -192,11 +192,48 @@ describe.skipIf(!isLocal)("ruleset versions", () => {
       `;
 
       const result = await upgradeActiveRuleset(db);
-      expect(result).toEqual({ upgradedTo: 2, added: ["windfall.dailyChance"] });
+      expect(result).toEqual({ upgradedTo: 2, added: ["windfall.dailyChance"], retuned: [] });
 
       const { ruleset } = await loadActiveRuleset(db);
       expect(ruleset.cataclysm.dailyChance).toBe(0.004);
       expect(ruleset.windfall.dailyChance).toBe(0.015);
+    });
+
+    it("moves a starting value this release changed, once, and leaves tuned values alone", async () => {
+      // A world still on the old famine odds and the old skill protection, with
+      // one of them tuned by hand.
+      await sql`
+        update ruleset_versions
+        set config = jsonb_set(jsonb_set(jsonb_set(jsonb_set(config,
+          '{attrition,triggers,food_shortage_or_surplus,baseChance}', '0.1'),
+          '{attrition,triggers,food_shortage_or_surplus,growth}', '0.3'),
+          '{survival,resilienceWeight}', '0.07'),
+          '{survival,levelWeight}', '0.11')
+        where active
+      `;
+      const result = await upgradeActiveRuleset(db);
+      expect(result.upgradedTo).toBe(2);
+      expect(result.retuned).toEqual([
+        "attrition.triggers.food_shortage_or_surplus.baseChance",
+        "attrition.triggers.food_shortage_or_surplus.growth",
+        "survival.resilienceWeight",
+      ]);
+      const { ruleset } = await loadActiveRuleset(db);
+      expect(ruleset.attrition.triggers.food_shortage_or_surplus).toMatchObject({
+        baseChance: 0.05,
+        growth: 0.5,
+      });
+      expect(ruleset.survival.resilienceWeight).toBe(0.2);
+      // Tuned by hand: not the old starting value, so not touched.
+      expect(ruleset.survival.levelWeight).toBe(0.11);
+
+      // Setting a value back afterwards sticks: a retune is applied once.
+      await sql`
+        update ruleset_versions
+        set config = jsonb_set(config, '{survival,resilienceWeight}', '0.07') where active
+      `;
+      expect(await upgradeActiveRuleset(db)).toEqual({ upgradedTo: null, added: [], retuned: [] });
+      expect((await loadActiveRuleset(db)).ruleset.survival.resilienceWeight).toBe(0.07);
     });
 
     it("refuses to guess at a bad value, and changes nothing", async () => {

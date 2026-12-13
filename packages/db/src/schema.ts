@@ -38,9 +38,82 @@ export type WorldStatus = (typeof WORLD_STATUSES)[number];
 export const DILEMMA_ANSWERS = ["a", "b"] as const;
 export type DilemmaAnswer = (typeof DILEMMA_ANSWERS)[number];
 
+export const SKILL_ROLE_NAMES = ["producer", "builder", "organiser", "protector"] as const;
+export const LEARN_MODE_NAMES = ["learn", "upgrade"] as const;
+export const GOLD_REASON_NAMES = [
+  "daily",
+  "discovery",
+  "goal",
+  "deficit_work",
+  "common_good",
+  "learn_spend",
+  "donation",
+  "destroyed",
+] as const;
+
 const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/**
+ * The skill catalogue. Owned by the part "Skill catalogue data". Seeded from the
+ * rules package on every deploy, keyed by a stable text id such as `farming`.
+ * Everything here is public.
+ */
+export const skills = pgTable(
+  "skills",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    era: integer("era").notNull(),
+    role: text("role").$type<(typeof SKILL_ROLE_NAMES)[number]>().notNull(),
+    cost: integer("cost").notNull(),
+    upgradeCosts: integer("upgrade_costs").array().notNull(),
+    // { food, labour, discovery, perLevel }: what the holder's output is multiplied by.
+    output: jsonb("output")
+      .$type<{ food: number; labour: number; discovery: number; perLevel: number }>()
+      .notNull(),
+    // { base, perLevel }: personal resilience, 0 to 1.
+    resilience: jsonb("resilience").$type<{ base: number; perLevel: number }>().notNull(),
+    riskTags: text("risk_tags").array().notNull(),
+    safeBandMin: doublePrecision("safe_band_min").notNull(),
+    safeBandMax: doublePrecision("safe_band_max").notNull(),
+    isGateway: boolean("is_gateway").notNull().default(false),
+    isStarting: boolean("is_starting").notNull().default(false),
+  },
+  (t) => [
+    unique("skills_name_key").on(t.name),
+    check("skills_role_valid", sql`${t.role} in (${inList(SKILL_ROLE_NAMES)})`),
+    check("skills_cost_not_negative", sql`${t.cost} >= 0`),
+    check("skills_era_positive", sql`${t.era} >= 1`),
+    check(
+      "skills_safe_band_valid",
+      sql`${t.safeBandMin} >= 0 and ${t.safeBandMax} <= 1 and ${t.safeBandMin} < ${t.safeBandMax}`,
+    ),
+    check("skills_has_risk_tag", sql`cardinality(${t.riskTags}) >= 1`),
+  ],
+);
+
+/**
+ * The goal catalogue. Owned by the part "Personal goals engine". Seeded from the
+ * rules package on every deploy.
+ */
+export const goals = pgTable(
+  "goals",
+  {
+    id: text("id").primaryKey(),
+    // The era whose newborns can draw it. Null: any era.
+    era: integer("era"),
+    description: text("description").notNull(),
+    // { type, target }: what the year's events are judged against.
+    condition: jsonb("condition").$type<{ type: string; target: number }>().notNull(),
+    // Gold on completion. Null: the ruleset's gold.goalPay.
+    reward: integer("reward"),
+    // True once a goal has left the catalogue: kept for the lives that hold it, never drawn again.
+    retired: boolean("retired").notNull().default(false),
+  },
+  (t) => [check("goals_era_positive", sql`${t.era} is null or ${t.era} >= 1`)],
+);
 
 /** A person's account. Holds no game state. */
 export const users = pgTable(
@@ -79,6 +152,7 @@ export const lineages = pgTable(
     dieOffsSurvived: integer("die_offs_survived").notNull().default(0),
     goalsCompleted: integer("goals_completed").notNull().default(0),
     discoveries: integer("discoveries").notNull().default(0),
+    projectsContributed: integer("projects_contributed").notNull().default(0),
     titles: text("titles")
       .array()
       .notNull()
@@ -94,6 +168,7 @@ export const lineages = pgTable(
       "lineages_record_not_negative",
       sql`${t.lives} >= 0 and ${t.longestLife} >= 0 and ${t.erasWitnessed} >= 0 and ${t.dieOffsSurvived} >= 0 and ${t.goalsCompleted} >= 0 and ${t.discoveries} >= 0`,
     ),
+    check("lineages_projects_contributed_not_negative", sql`${t.projectsContributed} >= 0`),
   ],
 );
 
@@ -198,6 +273,10 @@ export const characters = pgTable(
     briefingSeen: boolean("briefing_seen").notNull().default(false),
     // The last year in which the player themselves submitted an action. Null if never.
     lastActionYear: integer("last_action_year"),
+    // The one skill held, and its level: 0 with none, 1 when learned, up to 3.
+    // Cleared on death, with the gold.
+    skillId: text("skill_id").references(() => skills.id, { onDelete: "restrict" }),
+    skillLevel: integer("skill_level").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
@@ -224,6 +303,10 @@ export const characters = pgTable(
     check("characters_gold_not_negative", sql`${t.gold} >= 0`),
     check("characters_missed_turns_not_negative", sql`${t.missedTurns} >= 0`),
     check("characters_default_action_valid", sql`${t.defaultAction} in (${inList(ACTION_TYPES)})`),
+    check(
+      "characters_skill_level_matches",
+      sql`(${t.skillId} is null and ${t.skillLevel} = 0) or (${t.skillId} is not null and ${t.skillLevel} >= 1)`,
+    ),
   ],
 );
 
@@ -247,10 +330,22 @@ export const actions = pgTable(
     targetRegionId: bigint("target_region_id", { mode: "number" }).references(() => regions.id, {
       onDelete: "restrict",
     }),
+    // What a Learn action is aimed at, and whether it learns or upgrades. The
+    // gold is taken, and the skill changed, when the year resolves.
+    targetSkillId: text("target_skill_id").references(() => skills.id, { onDelete: "restrict" }),
+    learnMode: text("learn_mode").$type<(typeof LEARN_MODE_NAMES)[number]>(),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "actions_learn_mode_valid",
+      sql`${t.learnMode} is null or ${t.learnMode} in (${inList(LEARN_MODE_NAMES)})`,
+    ),
+    check(
+      "actions_learn_target_complete",
+      sql`(${t.targetSkillId} is null) = (${t.learnMode} is null)`,
+    ),
     // One action per character per year. A player changes their mind by updating the row.
     unique("actions_character_id_year_key").on(t.characterId, t.year),
     index("actions_year_idx").on(t.year),
@@ -445,6 +540,76 @@ export const attritionEvents = pgTable(
   ],
 );
 
+/**
+ * The gold ledger. Owned by the part "Gold ledger and earnings". Append-only:
+ * every gain, spend and loss is a row, and characters.gold always equals the sum
+ * of a character's rows. Private: only /api/me routes may return any of it.
+ */
+export const goldEntries = pgTable(
+  "gold_entries",
+  {
+    id: id(),
+    characterId: bigint("character_id", { mode: "number" })
+      .notNull()
+      .references(() => characters.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    // Positive for gold gained, negative for gold spent or lost.
+    amount: integer("amount").notNull(),
+    reason: text("reason").$type<(typeof GOLD_REASON_NAMES)[number]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("gold_entries_character_id_year_idx").on(t.characterId, t.year),
+    // A year can pay a character once for each reason, so a retried year never
+    // pays twice. Donations are the exception: a player may give more than once.
+    uniqueIndex("gold_entries_character_year_reason_key")
+      .on(t.characterId, t.year, t.reason)
+      .where(sql`${t.reason} <> 'donation'`),
+    check("gold_entries_reason_valid", sql`${t.reason} in (${inList(GOLD_REASON_NAMES)})`),
+    check("gold_entries_amount_not_zero", sql`${t.amount} <> 0`),
+    check("gold_entries_year_positive", sql`${t.year} >= 1`),
+  ],
+);
+
+/** One of a life's three personal goals. Owned by the part "Personal goals engine". */
+export const characterGoals = pgTable(
+  "character_goals",
+  {
+    id: id(),
+    characterId: bigint("character_id", { mode: "number" })
+      .notNull()
+      .references(() => characters.id, { onDelete: "restrict" }),
+    goalId: text("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "restrict" }),
+    progress: integer("progress").notNull().default(0),
+    // The year it was completed. Null until then. Set once, never changed.
+    completedYear: integer("completed_year"),
+  },
+  (t) => [
+    unique("character_goals_character_id_goal_id_key").on(t.characterId, t.goalId),
+    check("character_goals_progress_not_negative", sql`${t.progress} >= 0`),
+  ],
+);
+
+/**
+ * A title a lineage has earned from its record. Owned by the part "Lineage
+ * record and titles". Awarded once: the unique rule makes a second award a no-op.
+ */
+export const lineageTitles = pgTable(
+  "lineage_titles",
+  {
+    id: id(),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    earnedYear: integer("earned_year").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("lineage_titles_lineage_id_title_key").on(t.lineageId, t.title)],
+);
+
 export const TICK_RUN_STATUSES = ["running", "finished", "failed"] as const;
 export type TickRunStatus = (typeof TICK_RUN_STATUSES)[number];
 
@@ -501,6 +666,11 @@ export type Session = typeof sessions.$inferSelect;
 export type MagicLinkToken = typeof magicLinkTokens.$inferSelect;
 export type TickRun = typeof tickRuns.$inferSelect;
 export type Cataclysm = typeof cataclysms.$inferSelect;
+export type SkillRow = typeof skills.$inferSelect;
+export type GoalRow = typeof goals.$inferSelect;
+export type GoldEntryRow = typeof goldEntries.$inferSelect;
+export type CharacterGoal = typeof characterGoals.$inferSelect;
+export type LineageTitle = typeof lineageTitles.$inferSelect;
 
 export type NewUser = typeof users.$inferInsert;
 export type NewLineage = typeof lineages.$inferInsert;

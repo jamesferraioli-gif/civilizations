@@ -15,9 +15,11 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "character_id",
     "dilemma_answer",
     "id",
+    "learn_mode",
     "submitted_at",
     "target_project_id",
     "target_region_id",
+    "target_skill_id",
     "updated_at",
     "year",
   ],
@@ -32,6 +34,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "year",
   ],
   cataclysms: ["effect_years", "id", "region_ids", "tier", "toll_pct", "type", "world_id", "year"],
+  character_goals: ["character_id", "completed_year", "goal_id", "id", "progress"],
   characters: [
     "born_year",
     "briefing_seen",
@@ -46,9 +49,14 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "lineage_id",
     "missed_turns",
     "region_id",
+    "skill_id",
+    "skill_level",
     "status",
     "world_id",
   ],
+  goals: ["condition", "description", "era", "id", "retired", "reward"],
+  gold_entries: ["amount", "character_id", "created_at", "id", "reason", "year"],
+  lineage_titles: ["created_at", "earned_year", "id", "lineage_id", "title"],
   lineages: [
     "created_at",
     "die_offs_survived",
@@ -59,6 +67,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "lives",
     "longest_life",
     "name",
+    "projects_contributed",
     "titles",
     "user_id",
   ],
@@ -77,6 +86,21 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
   ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
   sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
+  skills: [
+    "cost",
+    "era",
+    "id",
+    "is_gateway",
+    "is_starting",
+    "name",
+    "output",
+    "resilience",
+    "risk_tags",
+    "role",
+    "safe_band_max",
+    "safe_band_min",
+    "upgrade_costs",
+  ],
   tick_runs: ["error", "finished_at", "id", "started_at", "status", "steps", "world_id", "year"],
   users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
   worlds: [
@@ -369,6 +393,9 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0009_gold-and-skills");
+    expect(Object.keys(await publicColumns())).not.toContain("gold_entries");
+    expect((await publicColumns()).characters).not.toContain("skill_id");
     expect(await rollbackLatest(sql)).toBe("0008_attrition-events");
     expect(Object.keys(await publicColumns())).not.toContain("attrition_events");
     expect(await rollbackLatest(sql)).toBe("0007_sign-in-code");

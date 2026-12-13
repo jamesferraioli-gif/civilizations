@@ -8,3 +8,4 @@ export * from "./survival";
 export * from "./tally";
 export * from "./attrition";
 export * from "./starvation";
+export * from "./explore";

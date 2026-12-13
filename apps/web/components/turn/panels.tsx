@@ -1,4 +1,5 @@
 import { type DilemmaAnswer, type Turn, eraName } from "../../lib/turn";
+import { GoalList } from "../goals/goal-row";
 
 /** Who the player is this life. All of it comes from their own private turn. */
 export function CharacterStatus({ turn }: { turn: Turn }) {
@@ -49,7 +50,7 @@ export function MissedTurnWarning({ turn }: { turn: Turn }) {
   );
 }
 
-/** The three personal goals for this life. Empty until the goals part is built. */
+/** The three personal goals for this life, each with how far it has got. */
 export function GoalsList({ turn }: { turn: Turn }) {
   return (
     <section aria-labelledby="goals-heading" className="rounded-lg border border-stone-800 p-4">
@@ -57,23 +58,15 @@ export function GoalsList({ turn }: { turn: Turn }) {
         Your goals this life
       </h2>
       {turn.goals.length === 0 ? (
-        <p className="mt-2 text-sm text-stone-500">
-          No goals yet. Personal goals arrive in a later update.
-        </p>
+        <p className="mt-2 text-sm text-stone-500">This life has no goals.</p>
       ) : (
-        <ul className="mt-2 space-y-2 text-sm">
-          {turn.goals.map((goal) => (
-            <li key={goal.id} className="flex items-baseline justify-between gap-3">
-              <span>
-                {goal.completed ? "✓ " : ""}
-                {goal.title}
-              </span>
-              <span className="shrink-0 font-mono text-stone-400">
-                {goal.progress}/{goal.target}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <GoalList goals={turn.goals} />
+          <p className="mt-3 text-xs text-stone-500">
+            Each goal pays 5 gold when completed, once the Stone Age is over, and goes on your
+            lineage&rsquo;s record for good.
+          </p>
+        </>
       )}
     </section>
   );

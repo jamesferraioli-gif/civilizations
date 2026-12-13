@@ -6,6 +6,10 @@
  * and return a state, so a year can be replayed anywhere from the same inputs.
  */
 
+import type { GoalDef, GoalProgress, GoalUpdate } from "../goals/schema";
+import type { GoldEntry } from "../gold";
+import type { LearnMode } from "../skills/learn";
+import type { SkillDef } from "../skills/schema";
 import type { YearAttrition } from "./attrition";
 
 export const YEAR_ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
@@ -29,6 +33,18 @@ export interface YearCharacter {
   dilemmaAnswer: "a" | "b" | null;
   targetRegionId: number | null;
   targetProjectId: number | null;
+  /** The skill held when the year began, by catalogue id. Null or missing: none. */
+  skillId?: string | null;
+  /** 0 with no skill; 1 when first learned; one more for each upgrade. */
+  skillLevel?: number;
+  /** The first year this character may learn. Missing: no childhood lock. */
+  learnFromYear?: number;
+  /** What a Learn action is aimed at. Null or missing: nothing. */
+  learn?: { skillId: string; mode: LearnMode } | null;
+  /** When the action was submitted, in milliseconds. Settles who was first. */
+  submittedAt?: number | null;
+  /** This life's personal goals and how far each has got. */
+  goals?: readonly GoalProgress[];
   /** False once a step has killed the character this year. */
   alive: boolean;
   /** Set when `alive` becomes false. */
@@ -53,6 +69,25 @@ export interface YearQueueEntry {
 export interface YearBirth {
   lineageId: number;
   regionId: number;
+}
+
+/** A discovery made by exploring this year. */
+export interface YearDiscovery {
+  characterId: number;
+  lineageId: number;
+  /** What it found: something learned, or somewhere new. */
+  kind: "knowledge" | "region";
+}
+
+/** A skill learned or upgraded when the year closed. */
+export interface YearLearned {
+  characterId: number;
+  lineageId: number;
+  skillId: string;
+  mode: LearnMode;
+  /** The level now held. */
+  level: number;
+  cost: number;
 }
 
 /** A cataclysm, as it is recorded. */
@@ -96,7 +131,36 @@ export interface YearState {
      * a fresh start, and recovery takes the ordinary slow way.
      */
     peakLiving?: number;
+    /**
+     * How many characters have learned each skill in this world before this
+     * year, by skill id. For "among the first hundred" goals.
+     */
+    learnedBefore?: Readonly<Record<string, number>>;
   };
+  /** The skill catalogue. Missing or empty: no skill does anything. */
+  skills?: readonly SkillDef[];
+  /** The goal catalogue, for judging progress. */
+  goalCatalogue?: readonly GoalDef[];
+  /** What this year's situation changes. Situations arrive with a later part. */
+  conditions?: {
+    /** What the chance of a discovery is multiplied by. Clear skies: 2. */
+    discoveryMultiplier?: number;
+  };
+  /**
+   * This year's dilemma, once resolved: which answer was for the common good,
+   * and which answer carried. Dilemmas arrive with a later part.
+   */
+  dilemma?: { commonGood: "a" | "b"; carried: "a" | "b" | null } | null;
+  /** Characters whose labour or gold went into a project finished this year. */
+  projectContributors?: readonly number[];
+  /** Discoveries made this year. */
+  discoveries?: readonly YearDiscovery[];
+  /** Skills learned and upgraded when the year closed. */
+  learned?: readonly YearLearned[];
+  /** Changes to personal goals this year. */
+  goalUpdates?: readonly GoalUpdate[];
+  /** Every movement of gold this year. The balance on each character already includes them. */
+  goldEntries?: readonly GoldEntry[];
   regions: readonly YearRegion[];
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */
   characters: readonly YearCharacter[];

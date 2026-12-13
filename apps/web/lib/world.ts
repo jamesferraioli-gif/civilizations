@@ -1,3 +1,4 @@
+import type { TurnGoal } from "./turn";
 /** Shapes of the world endpoints. The API is the single source of truth for all of it. */
 
 export interface YearTotals {
@@ -98,6 +99,10 @@ export interface YearReview {
         submitted: boolean;
         missed_turn: boolean;
         gold_earned: number;
+        /** Their own ledger for the year. Missing from an older API. */
+        gold?: { reason: string; amount: number }[];
+        /** This life's goals. Null when progress in that year is no longer known. */
+        goals?: TurnGoal[] | null;
         cause_of_death: string | null;
         age: number;
       }

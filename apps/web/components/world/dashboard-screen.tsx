@@ -1,5 +1,8 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { type Adoption, percent } from "../../lib/skills";
 import { eraName } from "../../lib/turn";
 import {
   type Dashboard,
@@ -11,7 +14,7 @@ import {
 } from "../../lib/world";
 import { QueryProvider } from "../query-provider";
 import { DeadlineCountdown, useServerNow } from "../turn/deadline-countdown";
-import { type Loaded, useWorldQuery } from "./use-world";
+import { type Loaded, useWorldQuery, useYearResolved } from "./use-world";
 
 /** The public state of the world. Totals only: nothing here is about any one player. */
 export function DashboardScreen() {
@@ -127,6 +130,8 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
       )}
 
       <Warnings warnings={data.warnings ?? []} />
+
+      <AdoptionChart />
 
       {data.previous_world && (
         <p className="rounded-lg border border-stone-800 p-4 text-sm text-stone-300">
@@ -272,6 +277,106 @@ function Warnings({ warnings }: { warnings: NonNullable<Dashboard["warnings"]> }
       <p className="text-xs text-stone-500">
         While a warning lasts, every year carries a chance of a die-off, growing the further out of
         balance things are. There is never a date.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * Each skill's share of the living, drawn against its safe band. The bands are
+ * public; what nobody can see is what everyone else is choosing this year. The
+ * shares are from the last resolved year, never the one being played.
+ */
+export function AdoptionChart() {
+  const query = useQuery({
+    queryKey: ["adoption"],
+    queryFn: async () => {
+      const response = await fetch("/api/world/adoption", { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load.");
+      return (await response.json()) as Adoption;
+    },
+  });
+  const client = useQueryClient();
+  useYearResolved(
+    useCallback(() => void client.invalidateQueries({ queryKey: ["adoption"] }), [client]),
+  );
+
+  if (!query.data) return null;
+  const skills = query.data.skills;
+  const flagged = skills.filter((skill) => skill.status !== "inside");
+  return (
+    <section aria-labelledby="adoption-heading" className="space-y-2">
+      <h3 id="adoption-heading" className="text-sm text-stone-400">
+        Skills against their safe bands
+      </h3>
+      <ul className="space-y-2">
+        {skills.map((skill) => {
+          const out = skill.status !== "inside";
+          return (
+            <li key={skill.skill_id} data-skill={skill.skill_id} data-status={skill.status}>
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className={out ? "font-semibold text-amber-200" : "text-stone-300"}>
+                  {out ? "⚠ " : ""}
+                  {skill.name}
+                </span>
+                <span className="tabular-nums text-stone-400">
+                  {percent(skill.share)}
+                  <span className="text-stone-600">
+                    {" "}
+                    ·{" "}
+                    {skill.judged
+                      ? `safe ${percent(skill.band_min)} to ${percent(skill.band_max)}`
+                      : "no safe range in this era"}
+                  </span>
+                </span>
+              </div>
+              <svg
+                viewBox="0 0 100 6"
+                preserveAspectRatio="none"
+                className="mt-1 h-2.5 w-full rounded bg-stone-800"
+                aria-hidden="true"
+              >
+                {/* The safe band, drawn behind the bar. None where no band applies. */}
+                <rect
+                  opacity={skill.judged ? 1 : 0}
+                  x={skill.band_min * 100}
+                  width={(skill.band_max - skill.band_min) * 100}
+                  height="6"
+                  className="fill-emerald-900"
+                />
+                <rect
+                  width={Math.max(skill.share * 100, skill.share > 0 ? 0.8 : 0)}
+                  y="1.5"
+                  height="3"
+                  className={out ? "fill-amber-300" : "fill-emerald-300"}
+                />
+              </svg>
+            </li>
+          );
+        })}
+      </ul>
+      {/* The same in words, for a screen reader and for anyone who prefers text. */}
+      <ul className={flagged.length > 0 ? "space-y-1 text-sm" : "sr-only"}>
+        {(flagged.length > 0 ? flagged : skills).map((skill) => (
+          <li key={skill.skill_id} className="text-amber-200">
+            {skill.indicator}
+          </li>
+        ))}
+      </ul>
+      {flagged.length > 0 && (
+        <ul className="sr-only">
+          {skills
+            .filter((skill) => skill.status === "inside")
+            .map((skill) => (
+              <li key={skill.skill_id}>{skill.indicator}</li>
+            ))}
+        </ul>
+      )}
+      <p className="text-xs text-stone-500">
+        {query.data.year === null
+          ? "No year has been resolved yet."
+          : `As of year ${query.data.year}.`}{" "}
+        A skill outside its band, too many or too few, adds to the risk of a die-off.
       </p>
     </section>
   );

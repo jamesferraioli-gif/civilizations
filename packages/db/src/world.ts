@@ -1,4 +1,5 @@
 import { explainYear } from "./explain";
+import { type GoalView, loadGoalViews, loadGoldEntries } from "./progress";
 import { type Ruleset, populationCap, projectBirthYears } from "@civ/rules";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database, Executor } from "./client";
@@ -419,6 +420,14 @@ export type YearReview =
             /** False when the default was played because nothing was submitted. */
             submitted: boolean;
             goldEarned: number;
+            /** Their own ledger for the year: what was earned, spent and lost, and why. */
+            gold: { reason: string; amount: number }[];
+            /**
+             * This life's goals. Given for the latest year, and for a life that has
+             * ended (its goals stopped there); null for an earlier year of a life
+             * still going, because progress then is no longer known.
+             */
+            goals: GoalView[] | null;
             causeOfDeath: string | null;
             /** Their age at the start of the year. */
             age: number;
@@ -521,6 +530,9 @@ export async function loadYearReview(
     .where(and(eq(actions.characterId, life.id), eq(actions.year, wanted)))
     .limit(1);
   const died = life.diedYear === wanted;
+  const ledger = await loadGoldEntries(db, life.id, wanted);
+  const goals =
+    wanted === lastYear || life.diedYear !== null ? await loadGoalViews(db, life.id) : null;
 
   return {
     ...base,
@@ -528,9 +540,10 @@ export async function loadYearReview(
       outcome: died ? "died" : "lived",
       action: action?.actionType ?? life.defaultAction,
       submitted: !!action,
-      // Nothing for the dead, and nothing for a year spent resting.
-      goldEarned:
-        died || (action?.actionType ?? life.defaultAction) === "rest" ? 0 : totals.goldPerSurvivor,
+      // Straight from their ledger: everything gained in the year, whatever the reason.
+      goldEarned: ledger.reduce((total, entry) => total + Math.max(entry.amount, 0), 0),
+      gold: ledger,
+      goals,
       causeOfDeath: died ? (life.causeOfDeath ?? "unknown") : null,
       age: wanted - life.bornYear,
     },

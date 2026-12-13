@@ -99,13 +99,15 @@ People are lights at the first two and figures at the last two.
 There are no tabs or nav links. Everything opens in a window over the world view, from the
 buttons top right (a bar along the bottom on a phone):
 
-| Button    | Who sees it          | Window                                 | Old address, now a redirect |
-| --------- | -------------------- | -------------------------------------- | --------------------------- |
-| Your turn | Players with a life  | Choose this year's action              | `/home`                     |
-| Waiting   | Players in the queue | Place in line, how the last life ended | `/queue`                    |
-| Last year | Anyone signed in     | Year in review, with earlier years     | `/review?year=N`            |
-| Dashboard | Everyone (not ended) | Totals and warning signs               | `/dashboard`                |
-| Play      | Spectators           | Goes to sign in                        |                             |
+| Button    | Who sees it          | Window                                            | Old address, now a redirect |
+| --------- | -------------------- | ------------------------------------------------- | --------------------------- |
+| Your turn | Players with a life  | Choose this year's action                         | `/home`                     |
+| Skills    | Players with a life  | Every skill, its cost; learn or upgrade           | `/skills`                   |
+| Waiting   | Players in the queue | Place in line, how the last life ended            | `/queue`                    |
+| Last year | Anyone signed in     | Year in review, with earlier years                | `/review?year=N`            |
+| Dashboard | Everyone (not ended) | Totals, warning signs, skills against their bands | `/dashboard`                |
+| You       | Anyone signed in     | Your lineage: record, titles, current life        | `/me`                       |
+| Play      | Spectators           | Goes to sign in                                   |                             |
 
 The address carries `?panel=` (and `&year=` for Last year) while a window is open, so a
 window can be linked and survives a reload. × or Escape closes it. On a phone a window

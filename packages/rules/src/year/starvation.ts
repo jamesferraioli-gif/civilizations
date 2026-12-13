@@ -43,11 +43,12 @@ export const starvation: YearStepHandler = {
 
     // Weighted lot without replacement: each draws -ln(u) / weight, lowest first.
     const scores = computeSurvivalScores(
-      survivalInputs(state),
+      survivalInputs(state, ruleset),
       toll,
       "attrition",
       ruleset,
       stream("starvation-luck-share"),
+      { causeTags: ["famine"] },
     ).scores;
     const keyed = scores.map((score) => {
       const draw = stream(`starvation-select.${score.id}`).next();

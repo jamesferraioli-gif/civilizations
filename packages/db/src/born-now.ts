@@ -2,6 +2,8 @@ import { type Ruleset, isOpenForBirth, populationCap } from "@civ/rules";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "./client";
 import { characters, lineages, queueEntries, regions, worlds } from "./schema";
+import { loadGoalCatalogue } from "./catalogue";
+import { awardTitles, drawGoalsForNewborns } from "./progress";
 import { peakLiving } from "./world";
 import { takeResolverLock } from "./year";
 
@@ -40,7 +42,13 @@ export async function bornNow(
   return db.transaction(async (tx) => {
     await takeResolverLock(tx, active.id);
     const [world] = await tx
-      .select({ id: worlds.id, status: worlds.status, year: worlds.currentYear, era: worlds.era })
+      .select({
+        id: worlds.id,
+        status: worlds.status,
+        year: worlds.currentYear,
+        era: worlds.era,
+        seed: worlds.seed,
+      })
       .from(worlds)
       .where(eq(worlds.id, active.id))
       .for("update");
@@ -91,11 +99,21 @@ export async function bornNow(
         createdAt: input.now,
       })
       .returning({ id: characters.id });
+    await drawGoalsForNewborns(tx, {
+      seed: world.seed,
+      year: bornYear,
+      era: world.era,
+      newborns: [{ id: character!.id, lineageId: input.lineageId }],
+      catalogue: await loadGoalCatalogue(tx),
+    });
     await tx.delete(queueEntries).where(eq(queueEntries.id, entry.id));
     await tx
       .update(lineages)
       .set({ lives: sql`${lineages.lives} + 1` })
       .where(eq(lineages.id, input.lineageId));
+
+    // A birth adds a life, which can earn a title.
+    await awardTitles(tx, [input.lineageId], world.year, input.ruleset);
 
     return { status: "born" as const, characterId: character!.id, year: world.year };
   });

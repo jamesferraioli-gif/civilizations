@@ -119,8 +119,8 @@ describe("dashboard", () => {
     expect(screen.getByText("Year 11: 20 births, 30 deaths")).toBeTruthy();
     expect(screen.getByText(/Deaths: 20 of famine, 10 of sickness\./)).toBeTruthy();
     expect(screen.getByText("1,240 people living here")).toBeTruthy();
-    // It asks for nothing but the public totals.
-    expect(new Set(requested)).toEqual(new Set(["/api/world/dashboard"]));
+    // It asks for nothing but public totals: the world's, and each skill's share.
+    expect(new Set(requested)).toEqual(new Set(["/api/world/dashboard", "/api/world/adoption"]));
   });
 
   it("shows food in store, knowledge and stability", async () => {
@@ -427,6 +427,57 @@ describe("landing page", () => {
   });
 });
 
+describe("adoption on the dashboard", () => {
+  const entry = (id: string, name: string, share: number, status: "inside" | "above") => ({
+    skill_id: id,
+    name,
+    role: "producer",
+    era: 2,
+    share,
+    band_min: 0.2,
+    band_max: 0.6,
+    status,
+    judged: true,
+    indicator:
+      status === "inside"
+        ? `${name} adoption at ${Math.round(share * 100)}%, within its safe range`
+        : `${name} adoption at ${Math.round(share * 100)}%, transition risk elevated`,
+  });
+
+  it("draws one bar per skill with its band behind it, and flags and lists a skill outside it", async () => {
+    serve({
+      "/api/world/dashboard": () => json(200, dashboard()),
+      "/api/world/adoption": () =>
+        json(200, {
+          year: 11,
+          era: 2,
+          skills: [
+            entry("farming", "Farming", 0.68, "above"),
+            entry("herding", "Herding", 0.3, "inside"),
+          ],
+        }),
+    });
+    render(<DashboardScreen />);
+    const section = await screen.findByRole("region", { name: "Skills against their safe bands" });
+    const bars = section.querySelectorAll("li[data-skill]");
+    expect(bars).toHaveLength(2);
+    for (const bar of bars) expect(bar.querySelectorAll("svg rect")).toHaveLength(2);
+    const farming = section.querySelector('li[data-skill="farming"]')!;
+    expect(farming.getAttribute("data-status")).toBe("above");
+    expect(farming.textContent).toContain("⚠ Farming");
+    expect(farming.textContent).toContain("68% · safe 20% to 60%");
+    expect(section.querySelector('li[data-skill="herding"]')!.textContent).not.toContain("⚠");
+    // In words, for everyone: the skill outside its band is listed.
+    expect(
+      within(section).getByText("Farming adoption at 68%, transition risk elevated"),
+    ).toBeTruthy();
+    expect(
+      within(section).getByText("Herding adoption at 30%, within its safe range"),
+    ).toBeTruthy();
+    expect(section.textContent).toContain("As of year 11.");
+  });
+});
+
 describe("year in review", () => {
   const review = (you: YearReview["you"]): YearReview => ({
     year: 11,
@@ -492,6 +543,58 @@ describe("year in review", () => {
     ]);
     // The reasons replace the bare food line.
     expect(world.textContent).not.toContain("gathered");
+  });
+
+  it("shows the player's own gold for the year by reason, and their goals with progress", () => {
+    render(
+      <ReviewView
+        review={review({
+          ...lived,
+          gold_earned: 16,
+          gold: [
+            { reason: "learn_spend", amount: -5 },
+            { reason: "daily", amount: 1 },
+            { reason: "discovery", amount: 10 },
+            { reason: "goal", amount: 5 },
+          ],
+          goals: [
+            {
+              id: "survive_ten_years",
+              description: "Survive ten years",
+              type: "survive_years",
+              progress: 10,
+              target: 10,
+              completed: true,
+              completed_year: 11,
+              completed_this_year: true,
+            },
+            {
+              id: "make_discovery",
+              description: "Make a discovery",
+              type: "make_discovery",
+              progress: 0,
+              target: 1,
+              completed: false,
+              completed_year: null,
+            },
+          ],
+        })}
+      />,
+    );
+    const yours = screen.getByRole("region", { name: "Your year" });
+    expect(
+      within(within(yours).getByRole("list", { name: "Your gold that year" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "−5 spent on learning",
+      "+1 for the year survived",
+      "+10 for a discovery",
+      "+5 for a goal completed",
+    ]);
+    expect(yours.textContent).toContain("✓ Survive ten years · completed in year 11, +5 gold");
+    expect(yours.textContent).toContain("10 / 10 years");
+    expect(yours.textContent).toContain("0 / 1");
   });
 
   it("says when the default action was played for a missed turn", () => {

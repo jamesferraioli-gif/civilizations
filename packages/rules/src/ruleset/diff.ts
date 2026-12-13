@@ -23,8 +23,17 @@ function collectLeaves(value: unknown, prefix: string, leaves: Leaves): Leaves {
 
 /** A list parameter counts as one value: equal when it holds the same entries in the same order. */
 function sameLeaf(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b);
+  if (Array.isArray(a) && Array.isArray(b)) return canonical(a) === canonical(b);
   return Object.is(a, b);
+}
+
+/** JSON with every object's keys in order, so the same entries always read the same. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    isBranch(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => a.localeCompare(b)))
+      : inner,
+  );
 }
 
 /**

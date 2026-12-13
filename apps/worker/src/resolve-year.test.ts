@@ -124,7 +124,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
     // Gold is paid from the first era here, so payment can be seen in a Stone Age world.
     await publishRuleset(
       database.db,
-      { ...RULESET_DEFAULTS, gold: { survivorPay: 1, paidFromEra: 1 } },
+      { ...RULESET_DEFAULTS, gold: { ...RULESET_DEFAULTS.gold, survivorPay: 1, paidFromEra: 1 } },
       { notes: "test" },
     );
     const [row] = await database.sql`
@@ -267,11 +267,19 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
       gold: 5,
       died_year: null,
     });
+    // The dead keep nothing: their gold is destroyed, and the ledger records it.
     expect(rows.find((row) => Number(row.id) === victim)).toMatchObject({
-      gold: 7,
+      gold: 0,
       died_year: YEAR,
       cause_of_death: "famine",
     });
+    const ledger = await database.sql`
+      select character_id, amount, reason from gold_entries order by character_id
+    `;
+    expect(ledger.map((row) => [Number(row.character_id), row.amount, row.reason])).toEqual([
+      [survivor, 1, "daily"],
+      [victim, -7, "destroyed"],
+    ]);
   });
 
   it("applies a cataclysm only to characters who survived attrition", async () => {
@@ -428,7 +436,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
     expect(await tickRun()).toMatchObject({ status: "finished", error: null });
     expect(await database.sql`select id from tick_runs`).toHaveLength(1);
     const rows = await people();
-    expect(rows.find((row) => Number(row.id) === ash)).toMatchObject({ died_year: YEAR, gold: 2 });
+    expect(rows.find((row) => Number(row.id) === ash)).toMatchObject({ died_year: YEAR, gold: 0 });
     expect(rows.find((row) => Number(row.id) === birch)).toMatchObject({
       died_year: null,
       gold: 3,

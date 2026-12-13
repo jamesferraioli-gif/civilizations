@@ -169,6 +169,74 @@ export interface UpgradeResult {
   upgradedTo: number | null;
   /** Parameters that were missing and were filled with their default values. */
   added: string[];
+  /** Parameters whose starting value this release changed, and which still held the old one. */
+  retuned: string[];
+}
+
+/**
+ * Starting values a release changed after worlds were already running on the
+ * old ones. Filling in missing parameters never touches an existing value, so
+ * without this a running world would keep the old number for ever.
+ *
+ * Each change applies once, and only where the stored value is still exactly
+ * the old starting value: a number somebody has tuned by hand is left alone.
+ * Once a retune has been applied it is never applied again, so setting a value
+ * back to the old number afterwards sticks.
+ */
+export const RULESET_RETUNES: readonly {
+  id: string;
+  why: string;
+  changes: readonly { path: string; from: number; to: number }[];
+}[] = [
+  {
+    id: "famine-odds-2026-12",
+    why: "Famine strikes in proportion to how much food is missing.",
+    changes: [
+      { path: "attrition.triggers.food_shortage_or_surplus.baseChance", from: 0.1, to: 0.05 },
+      { path: "attrition.triggers.food_shortage_or_surplus.growth", from: 0.3, to: 0.5 },
+      { path: "attrition.triggers.food_shortage_or_surplus.maxChance", from: 0.7, to: 0.9 },
+    ],
+  },
+  {
+    id: "skill-protection-2026-12",
+    why: "A fully prepared character is half as likely to die, without having to rest.",
+    changes: [
+      { path: "survival.resilienceWeight", from: 0.07, to: 0.2 },
+      { path: "survival.levelWeight", from: 0.05, to: 0.15 },
+      { path: "survival.relevanceBonus", from: 0.05, to: 0.15 },
+    ],
+  },
+];
+
+const retuneMark = (id: string) => `[retune:${id}]`;
+
+/** Applies the retunes not yet recorded in any version's notes. Returns what changed. */
+function applyRetunes(
+  config: unknown,
+  appliedNotes: string,
+): { config: unknown; retuned: string[]; marks: string[] } {
+  const next = structuredClone(config) as Record<string, unknown>;
+  const retuned: string[] = [];
+  const marks: string[] = [];
+  for (const retune of RULESET_RETUNES) {
+    if (appliedNotes.includes(retuneMark(retune.id))) continue;
+    let changed = false;
+    for (const change of retune.changes) {
+      const keys = change.path.split(".");
+      const last = keys.pop()!;
+      let branch: unknown = next;
+      for (const key of keys) {
+        branch = branch && typeof branch === "object" ? (branch as never)[key] : undefined;
+      }
+      if (branch && typeof branch === "object" && (branch as never)[last] === change.from) {
+        (branch as Record<string, unknown>)[last] = change.to;
+        retuned.push(change.path);
+        changed = true;
+      }
+    }
+    if (changed) marks.push(retuneMark(retune.id));
+  }
+  return { config: next, retuned, marks };
 }
 
 /**
@@ -176,29 +244,43 @@ export interface UpgradeResult {
  *
  * When a part adds new parameters, an existing database's active ruleset does not
  * have them. This publishes a new version that keeps every stored value and adds
- * only the missing parameters, at their defaults. It runs on every deploy.
+ * only the missing parameters, at their defaults. It also applies any retune
+ * (see RULESET_RETUNES) that has not been applied yet. It runs on every deploy.
  *
  * It never guesses at a bad value: a stored ruleset that is invalid for any other
  * reason makes this throw, and the deploy fails with the field named.
  */
 export async function upgradeActiveRuleset(db: Database): Promise<UpgradeResult> {
   const row = await readActiveRow(db);
-  if (!row) return { upgradedTo: null, added: [] };
-
-  try {
-    parseRuleset(row.config);
-    return { upgradedTo: null, added: [] };
-  } catch (error) {
-    if (!(error instanceof RulesetValidationError)) throw error;
-  }
+  if (!row) return { upgradedTo: null, added: [], retuned: [] };
 
   const { filled, added } = fillMissingParameters(row.config, RULESET_DEFAULTS);
-  const result = await publishRuleset(db, filled, {
+  const notes = await db.select({ notes: rulesetVersions.notes }).from(rulesetVersions);
+  const { config, retuned, marks } = applyRetunes(
+    filled,
+    notes.map((entry) => entry.notes ?? "").join("\n"),
+  );
+  if (added.length === 0 && retuned.length === 0) {
+    // Nothing to add or retune. A stored ruleset that is still invalid is a
+    // real problem: this throws, naming the field, and the deploy fails.
+    parseRuleset(row.config);
+    return { upgradedTo: null, added: [], retuned: [] };
+  }
+
+  const parts = [
+    added.length > 0
+      ? `added ${added.length} new parameters at their default values (${added.join(", ")})`
+      : null,
+    retuned.length > 0
+      ? `moved ${retuned.length} starting values that this release changed (${retuned.join(", ")}) ${marks.join(" ")}`
+      : null,
+  ].filter(Boolean);
+  const result = await publishRuleset(db, config, {
     notes:
-      `Automatic upgrade from version ${row.version}: added ${added.length} new ` +
-      `parameters at their default values (${added.join(", ")}). No existing value changed.`,
+      `Automatic upgrade from version ${row.version}: ${parts.join("; ")}.` +
+      (retuned.length === 0 ? " No existing value changed." : ""),
   });
-  return { upgradedTo: result.version, added };
+  return { upgradedTo: result.version, added, retuned };
 }
 
 /**

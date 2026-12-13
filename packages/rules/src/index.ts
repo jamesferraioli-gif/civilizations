@@ -14,3 +14,7 @@ export * from "./rng";
 export * from "./ruleset";
 export * from "./ruleset-defaults";
 export * from "./year";
+export * from "./skills";
+export * from "./goals";
+export * from "./gold";
+export * from "./lineage-record";

@@ -1,6 +1,8 @@
 import { type Rng, rngFor } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { type YearState, withSummary } from "./state";
+import { goals } from "../goals/engine";
+import { learning, payGold } from "../gold";
+import type { YearState } from "./state";
 
 /**
  * The fixed order in which a year resolves. This array is the only place the
@@ -65,34 +67,9 @@ export interface YearStepHandler {
 export type YearStepRegistry = Record<YearStepName, YearStepHandler[]>;
 
 /**
- * Pays the survivors. A character is paid when they are alive at the end of the
- * year, the civilization has reached the era in which gold begins, and they did
- * not spend the year resting.
- */
-export const payGold: YearStepHandler = {
-  name: "payGold",
-  run(state, { ruleset }) {
-    const { survivorPay, paidFromEra } = ruleset.gold;
-    const earning = state.world.era >= paidFromEra;
-    const eligible = (character: YearState["characters"][number]) =>
-      earning && character.alive && character.action !== "rest";
-    const paid = state.characters.filter(eligible).length;
-    return withSummary(
-      {
-        ...state,
-        characters: state.characters.map((character) =>
-          eligible(character) ? { ...character, gold: character.gold + survivorPay } : character,
-        ),
-      },
-      "gold",
-      { paidCharacters: paid, perCharacter: earning ? survivorPay : 0, total: paid * survivorPay },
-    );
-  },
-};
-
-/**
- * A new registry holding only what the resolver itself owns: the gold payment.
- * Every other step is empty until its part registers a handler.
+ * A new registry holding only what closes every year: Learn actions take
+ * effect, goals are judged, and gold is paid, in that order. Every other step
+ * is empty until its part registers a handler.
  */
 export function createStepRegistry(): YearStepRegistry {
   return {
@@ -101,7 +78,7 @@ export function createStepRegistry(): YearStepRegistry {
     eraCheck: [],
     attrition: [],
     cataclysmAndWindfall: [],
-    goldAndPublish: [payGold],
+    goldAndPublish: [learning, goals, payGold],
   };
 }
 

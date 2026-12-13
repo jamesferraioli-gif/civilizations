@@ -17,7 +17,13 @@ const rulesSource = ["packages/rules/src/**/*.ts"];
 const rulesTests = ["packages/rules/src/**/*.test.ts"];
 // The only rules engine files where numbers may be written: the ruleset's starting
 // values, and the fixed constants of the hash and random generator algorithms.
-const numbersAllowed = ["packages/rules/src/ruleset-defaults.ts", "packages/rules/src/rng.ts"];
+const numbersAllowed = [
+  "packages/rules/src/ruleset-defaults.ts",
+  "packages/rules/src/rng.ts",
+  // Catalogues: data seeded into the database, not formulas.
+  "packages/rules/src/skills/catalogue.ts",
+  "packages/rules/src/goals/catalogue.ts",
+];
 
 const pureMessage =
   "The rules engine must stay pure: no database, network, filesystem or other packages. " +
