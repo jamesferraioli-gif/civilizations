@@ -23,6 +23,7 @@ const numbersAllowed = [
   // Catalogues: data seeded into the database, not formulas.
   "packages/rules/src/skills/catalogue.ts",
   "packages/rules/src/goals/catalogue.ts",
+  "packages/rules/src/politics/catalogue.ts",
 ];
 
 const pureMessage =

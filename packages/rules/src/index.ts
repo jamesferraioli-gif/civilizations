@@ -16,5 +16,6 @@ export * from "./ruleset-defaults";
 export * from "./year";
 export * from "./skills";
 export * from "./goals";
+export * from "./politics";
 export * from "./gold";
 export * from "./lineage-record";

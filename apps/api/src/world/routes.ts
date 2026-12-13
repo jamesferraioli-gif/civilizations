@@ -89,6 +89,22 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         warnings: dashboard.warnings,
         knowledge: dashboard.knowledge,
         stability: dashboard.stability,
+        // The political structure: nobody chooses it. A level and a cause for
+        // the strain on it, never when or whether it will break.
+        politics: {
+          structure: {
+            id: dashboard.politics.structure.id,
+            name: dashboard.politics.structure.name,
+            since_year: dashboard.politics.structure.sinceYear,
+            strengths: dashboard.politics.structure.strengths,
+            costs: dashboard.politics.structure.costs,
+          },
+          scales: dashboard.politics.scales,
+          turnout: dashboard.politics.turnout,
+          strain: dashboard.politics.strain,
+          can_break: dashboard.politics.canBreak,
+          readings: dashboard.politics.readings,
+        },
         previous_world: dashboard.previousWorld
           ? {
               number: dashboard.previousWorld.number,

@@ -422,9 +422,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("gold and skills, through the wor
       await setup(2);
       await crowd(10);
       await resolve();
-      expect(withFarmers).toBe(40);
+      // A world this far on with no politics recorded starts as a chiefdom, which
+      // takes a twentieth of the food in tribute: 40 x 0.95.
+      expect(withFarmers).toBe(38);
       // Unskilled, they are still hunting and gathering: a quarter less in a later era.
-      expect((await summary()).tally.food.produced).toBe(15);
+      expect((await summary()).tally.food.produced).toBe(14.25);
     });
   });
 

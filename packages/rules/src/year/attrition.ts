@@ -3,7 +3,8 @@ import type { Ruleset } from "../ruleset/schema";
 import { populationCap } from "./births";
 import type { YearStepHandler } from "./pipeline";
 import { type YearState, killCharacters, livingCharacters, withSummary } from "./state";
-import { computeAdoptionShares } from "../skills/adoption";
+import { computeAdoptionShares, withBandWidth } from "../skills/adoption";
+import { politicalEffects } from "../politics/structures";
 import { computeSurvivalScores, survivalInputs } from "./survival";
 
 /**
@@ -351,7 +352,7 @@ export function selectDeaths(
     "attrition",
     ruleset,
     stream("attrition-luck-share"),
-    { causeTags },
+    { causeTags, evenness: politicalEffects(state, ruleset).evenDieOff },
   );
   return scores.scores.map((score) => {
     const roll = stream(`attrition-select.${score.id}`).next();
@@ -405,7 +406,11 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
     era: state.world.era,
     transition: null,
     // Only skills whose band is judged in this era can add risk.
-    skills: computeAdoptionShares(state.characters, state.skills ?? [], state.world.era)
+    skills: computeAdoptionShares(
+      state.characters,
+      withBandWidth(state.skills ?? [], politicalEffects(state, ruleset).bandWidth),
+      state.world.era,
+    )
       .filter((entry) => entry.judged)
       .map(({ name, share, bandMin, bandMax }) => ({ name, share, bandMin, bandMax })),
     food: {

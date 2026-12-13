@@ -1,5 +1,6 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
+import { politicalEffects } from "../politics/structures";
 import type { YearStepHandler } from "./pipeline";
 import { type YearState, livingCharacters, withSummary } from "./state";
 import { applyToll } from "./survival";
@@ -120,7 +121,8 @@ export function strike(
   stream: (key: string | number) => Rng,
 ): YearState {
   const { state: after, record } = applyToll(state, {
-    toll: result.toll,
+    // The political structure can soften a disaster or make it worse.
+    toll: Math.min(result.toll * politicalEffects(state, ruleset).disasterToll, 1),
     cause: "cataclysm",
     causeOfDeath: result.type.id,
     causeTags: result.type.tags,

@@ -14,6 +14,7 @@ import {
 } from "../../lib/world";
 import { QueryProvider } from "../query-provider";
 import { DeadlineCountdown, useServerNow } from "../turn/deadline-countdown";
+import { PoliticsPanel } from "./politics-panel";
 import { type Loaded, useWorldQuery, useYearResolved } from "./use-world";
 
 /** The public state of the world. Totals only: nothing here is about any one player. */
@@ -130,6 +131,8 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
       )}
 
       <Warnings warnings={data.warnings ?? []} />
+
+      {data.politics && <PoliticsPanel politics={data.politics} year={data.world.year} />}
 
       <AdoptionChart />
 

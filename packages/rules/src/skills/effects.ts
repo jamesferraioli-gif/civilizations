@@ -64,10 +64,12 @@ export function outputMultiplier(
   kind: OutputKind,
   era: number,
   ruleset: Ruleset,
+  /** What each upgrade's bonus is multiplied by. A political structure can change it. */
+  levelFactor = 1,
 ): number {
   const { skill, level } = holding;
   if (!skill || level < 1 || !skillUsable(skill, era)) return 1;
-  const atLevel = skill.output[kind] + skill.output.perLevel * (level - 1);
+  const atLevel = skill.output[kind] + skill.output.perLevel * (level - 1) * levelFactor;
   return skill.era < era ? atLevel * (1 - ruleset.skills.oldEraOutputPenalty) : atLevel;
 }
 

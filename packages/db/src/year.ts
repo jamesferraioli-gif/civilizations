@@ -1,4 +1,5 @@
 import {
+  type PoliticsState,
   type YearBirth,
   type YearCharacter,
   type YearRegion,
@@ -6,6 +7,7 @@ import {
   type YearStepName,
   buildFinalRecord,
   checkExtinction,
+  initialPolitics,
   populationCap,
   projectBirthYears,
   rngFor,
@@ -113,6 +115,8 @@ export interface OpenWorld {
   lastCataclysmYear: number | null;
   outputMultiplier: number;
   outputPenaltyUntilYear: number | null;
+  /** Null for a world whose politics have not been recorded yet. */
+  politics: PoliticsState | null;
 }
 
 export type YearStanding =
@@ -148,6 +152,7 @@ export async function lockWorldForYear(
       lastCataclysmYear: worlds.lastCataclysmYear,
       outputMultiplier: worlds.outputMultiplier,
       outputPenaltyUntilYear: worlds.outputPenaltyUntilYear,
+      politics: worlds.politics,
     })
     .from(worlds)
     .where(eq(worlds.id, worldId))
@@ -322,6 +327,8 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       eraStartedYear,
       peakLiving: peak,
       learnedBefore,
+      // A world from before politics starts in the structure its era begins with.
+      politics: world.politics ?? initialPolitics(world.era, world.year),
     },
     skills: skillCatalogue,
     goalCatalogue,
@@ -548,6 +555,7 @@ export async function saveYear(
     lastCataclysmYear: after.world.lastCataclysmYear,
     outputMultiplier: after.world.outputMultiplier,
     outputPenaltyUntilYear: after.world.outputPenaltyUntilYear,
+    politics: after.world.politics ?? null,
   };
 
   // Attrition comes before a cataclysm in the year, and is saved first.

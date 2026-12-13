@@ -1,6 +1,7 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
 import { NO_PROTECTION, indexSkills, skillProtection } from "../skills/effects";
+import { politicalEffects } from "../politics/structures";
 import { missedTurnMultiplier } from "./neglect";
 import {
   type YearActionType,
@@ -40,6 +41,10 @@ export interface SurvivalInput {
   resilience: number;
   /** The causes their skill protects against. */
   riskTags?: readonly string[];
+  /** What their exposure is multiplied by. Missing: 1. */
+  exposure?: number;
+  /** What their protection is multiplied by. Missing: 1. */
+  protectionFactor?: number;
 }
 
 /**
@@ -49,6 +54,7 @@ export interface SurvivalInput {
  */
 export function survivalInputs(state: YearState, ruleset?: Ruleset): SurvivalInput[] {
   const skills = indexSkills(state.skills);
+  const effects = ruleset ? politicalEffects(state, ruleset) : null;
   return livingCharacters(state).map((character: YearCharacter) => {
     const protection =
       ruleset && character.skillId
@@ -70,6 +76,13 @@ export function survivalInputs(state: YearState, ruleset?: Ruleset): SurvivalInp
       skillLevel: protection.level,
       resilience: protection.resilience,
       riskTags: protection.riskTags,
+      // What the political structure makes of having a skill, or having none.
+      ...(effects && effects.unskilledExposure !== 1 && !character.skillId
+        ? { exposure: effects.unskilledExposure }
+        : {}),
+      ...(effects && effects.skillProtection !== 1
+        ? { protectionFactor: effects.skillProtection }
+        : {}),
     };
   });
 }
@@ -81,6 +94,11 @@ export interface SurvivalOptions {
   causeTags?: readonly string[];
   /** How much more dangerous each region is than normal, by region id. 1 where not given. */
   regionFactors?: ReadonlyMap<number, number>;
+  /**
+   * The least indiscriminate this die-off can be: 0 leaves it to the roll, 1
+   * gives everyone the same chance. Set where a structure shares a loss evenly.
+   */
+  evenness?: number;
 }
 
 /** How one character's chance was arrived at. Every factor that weighed is here. */
@@ -144,7 +162,10 @@ export function computeSurvivalScores(
   const luckWeight =
     cause === "cataclysm" ? ruleset.cataclysm.indiscriminateShare : attritionLuckWeight;
   // Drawn evenly between nothing and twice the weight, so it averages the weight.
-  const luckShare = Math.min((luckWeight + luckWeight) * rng.next(), 1);
+  const luckShare = Math.min(
+    Math.max((luckWeight + luckWeight) * rng.next(), options.evenness ?? 0),
+    1,
+  );
 
   const share = (value: number) => Math.min(Math.max(value, 0), 1);
   const partial = characters.map((character) => {
@@ -164,7 +185,10 @@ export function computeSurvivalScores(
       relevance: relevant ? relevanceBonus : 0,
       total: 0,
     };
-    protection.total = share(protection.resilience + protection.level + protection.relevance);
+    protection.total = share(
+      (protection.resilience + protection.level + protection.relevance) *
+        (character.protectionFactor ?? 1),
+    );
     const missed = missedTurnMultiplier(character.missedTurns, ruleset);
     const regionFactor = options.regionFactors?.get(character.regionId) ?? 1;
     return {
@@ -173,7 +197,8 @@ export function computeSurvivalScores(
       missedTurnMultiplier: missed,
       regionFactor,
       protection,
-      weight: actionFactor * (1 - protection.total) * missed * regionFactor,
+      weight:
+        actionFactor * (1 - protection.total) * missed * regionFactor * (character.exposure ?? 1),
     };
   });
 

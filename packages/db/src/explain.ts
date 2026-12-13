@@ -29,6 +29,125 @@ interface YearSummary {
   births?: { heldBack?: "famine" | "unrest" | null };
   starvation?: { deaths?: number };
   attrition?: { fired?: string[] };
+  politics?: {
+    structure?: { name?: string };
+    strain?: { level?: string; cause?: StrainCauseLike | null };
+    change?: {
+      kind?: "drift" | "snap";
+      from?: { name?: string };
+      to?: { name?: string };
+      outcome?: string;
+      deaths?: number;
+      worsenedBy?: string[];
+      easedBy?: string[];
+      cause?: StrainCauseLike | null;
+    } | null;
+  };
+}
+
+interface StrainCauseLike {
+  scale?: string;
+  side?: number;
+}
+
+/**
+ * What it means for a scale to have gone too far, at each end. Plain
+ * description: what is the case, with no praise or blame for either end.
+ */
+const STRAIN_WORDS: Record<string, { high: string; low: string }> = {
+  power: {
+    high: "Power had gathered in very few hands",
+    low: "Power was spread so thin that nothing could be commanded",
+  },
+  economy: {
+    high: "Almost everything was held in common",
+    low: "Almost nothing was held in common",
+  },
+  rule: {
+    high: "Order had hardened until little could change",
+    low: "So little was enforced that little could be finished",
+  },
+};
+const STRAIN_WORDS_NOW: Record<string, { high: string; low: string }> = {
+  power: {
+    high: "Power is gathering in very few hands",
+    low: "Power is spread so thin that little can be commanded",
+  },
+  economy: {
+    high: "Almost everything is held in common",
+    low: "Almost nothing is held in common",
+  },
+  rule: {
+    high: "Order is hardening, and little can change",
+    low: "So little is enforced that little gets finished",
+  },
+};
+
+/** The sentence for a strain's cause. With no scale to blame, the age has moved on. */
+export function strainReason(
+  cause: StrainCauseLike | null | undefined,
+  tense: "now" | "then" = "now",
+): string {
+  const words = (tense === "now" ? STRAIN_WORDS_NOW : STRAIN_WORDS)[cause?.scale ?? ""];
+  if (!words) {
+    return tense === "now"
+      ? "The age has left this way of ruling behind"
+      : "The age had left that way of ruling behind";
+  }
+  return (cause?.side ?? 1) >= 0 ? words.high : words.low;
+}
+
+const SEVERITY_WORDS: Record<string, string> = {
+  hunger: "hunger",
+  pressure: "years of built-up pressure",
+  instability: "low stability",
+  weapons: "an armed population",
+  timing: "troubled times",
+  institutions: "strong institutions",
+  turnout: "high turnout",
+};
+
+/** The sentences for a change of political structure. Empty when there was none. */
+function explainPolitics(summary: YearSummary): string[] {
+  const change = summary.politics?.change;
+  const from = change?.from?.name;
+  const to = change?.to?.name;
+  if (!change || !from || !to) {
+    const strain = summary.politics?.strain;
+    const name = summary.politics?.structure?.name;
+    if (strain?.level === "high" && name) {
+      return [`The ${name} is under heavy strain. ${strainReason(strain.cause)}.`];
+    }
+    return [];
+  }
+  const why = `${strainReason(change.cause, "then")}.`;
+  if (change.kind === "drift") {
+    return [
+      `The political structure changed without a break: ${from} gave way to ${to}. Nobody died of it. ${why}`,
+    ];
+  }
+  const deaths = change.deaths ?? 0;
+  const ending: Record<string, string> = {
+    peaceful: "It was a peaceful handover, and nobody died of it.",
+    unrest: `Unrest followed, and ${people(deaths)} died.`,
+    civil_war: `Civil war followed, and ${people(deaths)} died.`,
+    collapse: `Order collapsed, and ${people(deaths)} died.`,
+  };
+  const words = (keys: string[] | undefined) =>
+    (keys ?? []).map((key) => SEVERITY_WORDS[key]).filter((word): word is string => !!word);
+  const worse = words(change.worsenedBy);
+  const eased = words(change.easedBy);
+  const reasons = [
+    `The political structure broke: ${from} was replaced by ${to}. ${ending[change.outcome ?? ""] ?? ""} ${why}`.replace(
+      /\s+/g,
+      " ",
+    ),
+  ];
+  if (worse.length > 0 && change.outcome !== "peaceful") {
+    reasons.push(`It was made worse by ${list(worse)}.`);
+  }
+  if (eased.length > 0) reasons.push(`It was eased by ${list(eased)}.`);
+  return reasons;
 }
 
 type StabilityChange = "hunger" | "missedTurns" | "crowding" | "surplus" | "recovery";
@@ -102,6 +221,8 @@ export function explainYear(raw: unknown): string[] {
 
   const sick = causes.sickness ?? 0;
   if (sick > 0) reasons.push(`${people(sick)} died of sickness after missing turns.`);
+
+  reasons.push(...explainPolitics(summary));
 
   const stability = summary.tally?.stability;
   if (stability?.before !== undefined && stability.after !== undefined) {

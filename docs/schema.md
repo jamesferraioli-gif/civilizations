@@ -174,6 +174,7 @@ One run of the game, from the Stone Age until its population reaches zero.
 | `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                            |
 | `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise. |
 | `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.        |
+| `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.      |
 | `started_at`                | timestamptz      |                                                                                  |
 | `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                            |
 | `final_record`              | jsonb            | Written once when the world ends.                                                |

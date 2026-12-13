@@ -1,6 +1,18 @@
-import { explainYear } from "./explain";
+import { explainYear, strainReason } from "./explain";
 import { type GoalView, loadGoalViews, loadGoldEntries } from "./progress";
-import { type Ruleset, populationCap, projectBirthYears } from "@civ/rules";
+import {
+  type PoliticsState,
+  type PoliticsSummary,
+  type Ruleset,
+  SCALE_IDS,
+  type ScaleId,
+  type StrainLevel,
+  initialPolitics,
+  populationCap,
+  projectBirthYears,
+  strainLevel,
+  structureOf,
+} from "@civ/rules";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database, Executor } from "./client";
 import {
@@ -32,6 +44,7 @@ interface ActiveWorldRow {
   knowledge: number;
   stability: number;
   startedAt: Date;
+  politics: PoliticsState | null;
 }
 
 async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
@@ -44,6 +57,7 @@ async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
       knowledge: worlds.knowledge,
       stability: worlds.stability,
       startedAt: worlds.startedAt,
+      politics: worlds.politics,
     })
     .from(worlds)
     .where(eq(worlds.status, "active"))
@@ -170,6 +184,100 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
   };
 }
 
+/** One of the three public scales, as the dashboard shows it. */
+export interface ScaleView {
+  id: ScaleId;
+  /** From -1 (the low end) to 1 (the high end). Neither end is the good one. */
+  value: number;
+  /** What each end is called. */
+  low: string;
+  high: string;
+}
+
+/** The world's political structure, as anyone may see it. */
+export interface PoliticsView {
+  structure: {
+    id: string;
+    name: string;
+    sinceYear: number;
+    /** What it does well and what it costs, in plain description. */
+    strengths: string[];
+    costs: string[];
+  };
+  scales: ScaleView[];
+  /** Share who submitted a turn in the last resolved year. Null before any year. */
+  turnout: number | null;
+  /** A level and a cause. Never a chance and never a date. */
+  strain: { level: StrainLevel; reason: string | null };
+  /** False while no structure can break: in the first era there is nowhere else to go. */
+  canBreak: boolean;
+  /** What people hold, in plain statements. Never who did what. */
+  readings: string[];
+}
+
+const SCALE_ENDS: Record<ScaleId, { low: string; high: string }> = {
+  power: { low: "Dispersed", high: "Concentrated" },
+  economy: { low: "Individual", high: "Collective" },
+  rule: { low: "Free", high: "Ordered" },
+};
+
+const asPercent = (share: number) =>
+  new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 }).format(share);
+
+/** The politics of a world, from what it has stored and its last year's result. */
+export function politicsView(
+  world: { era: number; year: number; politics: PoliticsState | null },
+  lastSummary: unknown,
+  ruleset: Ruleset,
+): PoliticsView {
+  const politics = world.politics ?? initialPolitics(world.era, world.year);
+  const structure = structureOf(politics);
+  const last = (lastSummary as { politics?: Partial<PoliticsSummary> } | null)?.politics;
+  const level = strainLevel(politics.strain, ruleset);
+  const share = (id: string) => last?.signals?.find((signal) => signal.id === id)?.value;
+
+  const readings: string[] = [];
+  const gold = share("goldTopShare");
+  if (gold !== undefined) {
+    readings.push(
+      `The richest ${asPercent(ruleset.politics.topShareOf)} hold ${asPercent(gold)} of the gold.`,
+    );
+  }
+  const hoarded = share("hoarding");
+  if (hoarded !== undefined) {
+    readings.push(
+      `${asPercent(hoarded)} of the living hold ${ruleset.politics.hoardGold} gold or more, unspent.`,
+    );
+  }
+  const order = share("orderSkills");
+  if (order !== undefined) {
+    readings.push(`${asPercent(order)} of the living hold a skill that keeps order.`);
+  }
+
+  return {
+    structure: {
+      id: structure.id,
+      name: structure.name,
+      sinceYear: politics.sinceYear,
+      strengths: [...structure.strengths],
+      costs: [...structure.costs],
+    },
+    // To two places: enough to see a scale move from year to year.
+    scales: SCALE_IDS.map((id) => ({
+      id,
+      value: Math.round(politics.scales[id] * 100) / 100,
+      ...SCALE_ENDS[id],
+    })),
+    turnout: last?.turnout ?? null,
+    strain: {
+      level,
+      reason: level === "none" ? null : `${strainReason(last?.strain?.cause ?? null)}.`,
+    },
+    canBreak: world.era >= ruleset.politics.snapsFromEra,
+    readings,
+  };
+}
+
 export interface Dashboard {
   world: { id: number; number: number; year: number; era: number };
   /** Food in store across every discovered region. */
@@ -186,6 +294,8 @@ export interface Dashboard {
   };
   knowledge: number;
   stability: { value: number; max: number };
+  /** The political structure, the three scales and the strain on it. */
+  politics: PoliticsView;
   /** The world before this one, if this is not the first. */
   previousWorld: { number: number; yearsLasted: number; furthestEra: number; cause: string } | null;
   yearStartedAt: Date;
@@ -267,6 +377,7 @@ export async function loadDashboard(
       )?.attrition?.risks ?? [],
     knowledge: world.knowledge,
     stability: { value: world.stability, max: ruleset.stability.max },
+    politics: politicsView(world, recent[0]?.summary ?? null, ruleset),
     previousWorld:
       previous && record
         ? {

@@ -1,3 +1,5 @@
+import { politicalEffects } from "./politics/structures";
+import type { Rng } from "./rng";
 import type { Ruleset } from "./ruleset/schema";
 import { indexSkills } from "./skills/effects";
 import { checkLearn } from "./skills/learn";
@@ -173,10 +175,26 @@ export const learning: YearStepHandler = {
  * Pays the survivors and destroys the gold of the dead. Runs last, after the
  * final death of the year, so nobody is paid and then killed.
  */
+/**
+ * The year's pay multiplied by a factor, kept whole: the fraction left over is
+ * paid as one coin with that chance. Only the pay for the year survived is
+ * scaled; a discovery or a goal is worth what it always is.
+ */
+export function scalePay(entries: readonly GoldEntry[], factor: number, rng: Rng): GoldEntry[] {
+  return entries.flatMap((entry) => {
+    if (entry.reason !== "daily") return [entry];
+    const exact = Math.max(entry.amount * factor, 0);
+    const whole = Math.floor(exact);
+    const amount = whole + (rng.chance(exact - whole) ? 1 : 0);
+    return amount > 0 ? [{ ...entry, amount }] : [];
+  });
+}
+
 export const payGold: YearStepHandler = {
   name: "payGold",
-  run(state, { ruleset }) {
+  run(state, { ruleset, stream }) {
     const { survivorPay, paidFromEra } = ruleset.gold;
+    const politics = politicalEffects(state, ruleset);
     const earning = state.world.era >= paidFromEra;
     const deficit = foodDeficit(state);
     const commonGoodCarried =
@@ -203,7 +221,7 @@ export const payGold: YearStepHandler = {
         entries.push({ characterId: character.id, amount: -character.gold, reason: "destroyed" });
         return { ...character, gold: 0 };
       }
-      const earned = computeEarnings(
+      const base = computeEarnings(
         character,
         {
           earning,
@@ -214,6 +232,12 @@ export const payGold: YearStepHandler = {
         },
         ruleset,
       );
+      // The political structure can raise or lower the year's pay. Gold is whole,
+      // so a part of a coin is settled by the character's own roll.
+      const upgrades = Math.max((character.skillLevel ?? 0) - 1, 0);
+      const payFactor = politics.goldPay * (1 + politics.goldPerLevel * upgrades);
+      const earned =
+        payFactor === 1 ? base : scalePay(base, payFactor, stream(`pay.${character.id}`));
       if (earned.length === 0) return character;
       let sum = 0;
       for (const entry of earned) {
