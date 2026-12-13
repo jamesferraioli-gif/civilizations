@@ -10,8 +10,8 @@ import { type YearQueueEntry, type YearState, livingCharacters, withSummary } fr
  * into a baby boom only as fast as the survivors can raise one.
  */
 
-/** Most characters that may be alive at once in the given era. */
-export function populationCap(ruleset: Ruleset, era: number): number {
+/** The era's own cap, whoever is playing. */
+function eraCap(ruleset: Ruleset, era: number): number {
   const caps = ruleset.births.populationCapByEra;
   let best = 0;
   let cap = 0;
@@ -23,6 +23,30 @@ export function populationCap(ruleset: Ruleset, era: number): number {
     }
   }
   return cap;
+}
+
+/**
+ * Most characters that may be alive at once in the given era.
+ *
+ * A world opened after a wipe-out is sized for the people then playing, so that
+ * all of them can get back in: its cap is never below that number, in any era.
+ * `sizedFor` is that number; missing or null for a world of the ordinary size.
+ */
+export function populationCap(ruleset: Ruleset, era: number, sizedFor?: number | null): number {
+  return Math.max(eraCap(ruleset, era), sizedFor ?? 0);
+}
+
+/**
+ * How many times larger than an ordinary world this one is: 1 for an ordinary
+ * world, 5 for one sized for five times the first era's cap. Every limit that
+ * is written as a number of people (the homeland's room, the size a tribal
+ * council holds together) is multiplied by it, so a large world is no more
+ * crowded or strained than a small one at the same stage.
+ */
+export function worldScale(ruleset: Ruleset, sizedFor?: number | null): number {
+  const ordinary = eraCap(ruleset, 1);
+  if (ordinary <= 0) return 1;
+  return Math.max((sizedFor ?? 0) / ordinary, 1);
 }
 
 /** Whether a year falls in the baby boom at the start of a new era (never era 1). */
@@ -142,7 +166,7 @@ export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEnt
   const allowed = birthsAllowed(
     {
       living: livingCharacters(state).length,
-      cap: populationCap(ruleset, state.world.era),
+      cap: populationCap(ruleset, state.world.era, state.world.sizedFor),
       queueLength: state.queue.length,
       newAge: isNewAge(state.world, ruleset),
       peakLiving: state.world.peakLiving ?? 0,
@@ -213,7 +237,7 @@ export const births: YearStepHandler = {
       {
         born: admitted.length,
         waiting: state.queue.length - admitted.length,
-        populationCap: populationCap(ruleset, state.world.era),
+        populationCap: populationCap(ruleset, state.world.era, state.world.sizedFor),
         newAge: isNewAge(state.world, ruleset),
         // Why fewer were born than usual, if they were: published so the year can explain itself.
         heldBack:

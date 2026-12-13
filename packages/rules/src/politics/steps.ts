@@ -1,4 +1,5 @@
 import type { Ruleset } from "../ruleset/schema";
+import { worldScale } from "../year/births";
 import type { YearStepHandler } from "../year/pipeline";
 import { type YearState, livingCharacters, withSummary } from "../year/state";
 import { applyToll } from "../year/survival";
@@ -116,6 +117,8 @@ export function advanceScales(
     year: number;
     /** A number from 0 to 1, used only when a new ruler takes over. */
     rulerDraw: number;
+    /** How many times larger than an ordinary world this one is. Missing: 1. */
+    worldScale?: number;
   },
   ruleset: Ruleset,
 ): { politics: PoliticsState; strain: Strain } {
@@ -129,7 +132,7 @@ export function advanceScales(
           politics,
           structure,
           scaleTargets(input.readings, structure, ruleset),
-          { turnout: input.turnout, living: input.living },
+          { turnout: input.turnout, living: input.living, worldScale: input.worldScale },
           ruleset,
         )
       : politics.scales;
@@ -181,6 +184,7 @@ export const politicalScales: YearStepHandler = {
         year: state.world.year,
         // Always drawn, so a replay rolls the same numbers.
         rulerDraw: stream("ruler").next(),
+        worldScale: worldScale(ruleset, state.world.sizedFor),
       },
       ruleset,
     );

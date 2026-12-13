@@ -207,6 +207,10 @@ export const worlds = pgTable(
     // The political structure and where the three scales sit. Null until the
     // first year is resolved with politics: read as the era's starting structure.
     politics: jsonb("politics").$type<PoliticsState>(),
+    // How many people the world was sized for when it opened after a wipe-out:
+    // its cap is never below this, and its land and tribal limits scale with
+    // it. Null for a world of the ordinary size.
+    sizedFor: integer("sized_for"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.

@@ -47,6 +47,7 @@ export async function bornNow(
         status: worlds.status,
         year: worlds.currentYear,
         era: worlds.era,
+        sizedFor: worlds.sizedFor,
         seed: worlds.seed,
       })
       .from(worlds)
@@ -68,7 +69,7 @@ export async function bornNow(
     const open = isOpenForBirth(
       {
         living: living?.count ?? 0,
-        cap: populationCap(input.ruleset, world.era),
+        cap: populationCap(input.ruleset, world.era, world.sizedFor),
         peakLiving: await peakLiving(tx, world.id),
       },
       input.ruleset,

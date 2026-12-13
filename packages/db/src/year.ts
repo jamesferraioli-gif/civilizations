@@ -9,10 +9,12 @@ import {
   checkExtinction,
   initialPolitics,
   populationCap,
+  worldScale,
   projectBirthYears,
   rngFor,
 } from "@civ/rules";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { countLineages } from "./bots";
 import type { Database, Executor, Transaction } from "./client";
 import { loadGoalCatalogue, loadSkillCatalogue } from "./catalogue";
 import {
@@ -117,6 +119,8 @@ export interface OpenWorld {
   outputPenaltyUntilYear: number | null;
   /** Null for a world whose politics have not been recorded yet. */
   politics: PoliticsState | null;
+  /** The people the world was sized for. Null for one of the ordinary size. */
+  sizedFor: number | null;
 }
 
 export type YearStanding =
@@ -153,6 +157,7 @@ export async function lockWorldForYear(
       outputMultiplier: worlds.outputMultiplier,
       outputPenaltyUntilYear: worlds.outputPenaltyUntilYear,
       politics: worlds.politics,
+      sizedFor: worlds.sizedFor,
     })
     .from(worlds)
     .where(eq(worlds.id, worldId))
@@ -331,6 +336,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       learnedBefore,
       // A world from before politics starts in the structure its era begins with.
       politics: world.politics ?? initialPolitics(world.era, world.year),
+      sizedFor: world.sizedFor,
     },
     skills: skillCatalogue,
     goalCatalogue,
@@ -597,6 +603,7 @@ export async function saveYear(
       era: after.world.era,
       nextYear: year + 1,
       ruleset: input.ruleset,
+      sizedFor: after.world.sizedFor,
     });
   }
 
@@ -619,9 +626,18 @@ const MAX_SEED = 2 ** 48 - 1;
  */
 export async function createWorld(
   tx: Transaction,
-  input: { number: number; seed: number; ruleset: ActiveRuleset; now: Date },
+  input: {
+    number: number;
+    seed: number;
+    ruleset: ActiveRuleset;
+    now: Date;
+    /** The people the world must have room for. Left out: the ordinary size. */
+    sizedFor?: number;
+  },
 ): Promise<{ id: number; number: number }> {
   const { world, stability } = input.ruleset.ruleset;
+  // Land is scaled with the cap, so a large world is no more crowded.
+  const scale = worldScale(input.ruleset.ruleset, input.sizedFor);
   const [created] = await tx
     .insert(worlds)
     .values({
@@ -629,13 +645,14 @@ export async function createWorld(
       seed: input.seed,
       startedAt: input.now,
       stability: stability.max,
+      sizedFor: input.sizedFor ?? null,
     })
     .returning({ id: worlds.id, number: worlds.number });
   await tx.insert(regions).values({
     worldId: created!.id,
     name: "Homeland",
     terrain: world.homelandTerrain,
-    capacity: world.homelandCapacity,
+    capacity: Math.round(world.homelandCapacity * scale),
     discovered: true,
   });
   return created!;
@@ -665,11 +682,15 @@ async function openNextWorld(
     .from(worlds)
     .where(eq(worlds.id, input.endedWorldId));
 
+  // Sized for the people playing now, not the computer-run lineages, so that
+  // every one of them can get back in. Fewer than the era's cap changes nothing.
+  const { humans } = await countLineages(tx);
   const world = await createWorld(tx, {
     number: (ended?.number ?? 0) + 1,
     seed: rngFor(input.endedSeed, input.endedYear, "newWorld").int(1, MAX_SEED),
     ruleset: input.ruleset,
     now: input.now,
+    sizedFor: humans,
   });
 
   await tx
@@ -682,6 +703,7 @@ async function openNextWorld(
     era: 1,
     nextYear: 1,
     ruleset: input.ruleset,
+    sizedFor: humans,
   });
 
   return world;
@@ -693,7 +715,14 @@ async function openNextWorld(
  */
 export async function refreshProjectedBirthYears(
   tx: Transaction,
-  input: { worldId: number; living: number; era: number; nextYear: number; ruleset: ActiveRuleset },
+  input: {
+    worldId: number;
+    living: number;
+    era: number;
+    nextYear: number;
+    ruleset: ActiveRuleset;
+    sizedFor?: number | null;
+  },
 ): Promise<void> {
   const waiting = await tx
     .select({ id: queueEntries.id })
@@ -707,7 +736,7 @@ export async function refreshProjectedBirthYears(
     {
       queueLength: waiting.length,
       living: input.living,
-      cap: populationCap(input.ruleset.ruleset, input.era),
+      cap: populationCap(input.ruleset.ruleset, input.era, input.sizedFor),
       nextYear: input.nextYear,
       peakLiving: await peakLiving(tx, input.worldId),
     },

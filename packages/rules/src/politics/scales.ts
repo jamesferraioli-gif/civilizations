@@ -220,10 +220,16 @@ export function moveScales(
   politics: Pick<PoliticsState, "scales">,
   structure: StructureDef,
   targets: Scales,
-  input: { turnout: number; living: number },
+  input: {
+    turnout: number;
+    living: number;
+    /** How many times larger than an ordinary world this one is. Missing: 1. */
+    worldScale?: number;
+  },
   ruleset: Ruleset,
 ): Scales {
-  const { inertia, driftPerYear, turnoutDriftWeight, sizeDriftMax, comfortSize } = ruleset.politics;
+  const { inertia, driftPerYear, turnoutDriftWeight, sizeDriftMax } = ruleset.politics;
+  const comfortSize = ruleset.politics.comfortSize * (input.worldScale ?? 1);
   const absent = 1 - Math.min(Math.max(input.turnout, 0), 1);
   const size = structure.driftGrowsWithSize
     ? Math.min(input.living / comfortSize, sizeDriftMax)

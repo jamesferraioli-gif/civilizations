@@ -45,6 +45,7 @@ interface ActiveWorldRow {
   stability: number;
   startedAt: Date;
   politics: PoliticsState | null;
+  sizedFor: number | null;
 }
 
 async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
@@ -58,6 +59,7 @@ async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
       stability: worlds.stability,
       startedAt: worlds.startedAt,
       politics: worlds.politics,
+      sizedFor: worlds.sizedFor,
     })
     .from(worlds)
     .where(eq(worlds.status, "active"))
@@ -389,7 +391,7 @@ export async function loadDashboard(
         : null,
     yearStartedAt: recent[0]?.resolvedAt ?? world.startedAt,
     tickRunning: await isTickRunning(db, world),
-    population: { living, cap: populationCap(ruleset, world.era) },
+    population: { living, cap: populationCap(ruleset, world.era, world.sizedFor) },
     queueLength: await queueLength(db, world.id),
     regions: regionRows,
     history: recent.map(totalsOf).reverse(),
@@ -474,7 +476,7 @@ export async function loadQueueStanding(
   const position = (ahead?.count ?? 0) + 1;
   const length = await queueLength(db, world.id);
   const living = await livingCount(db, world.id);
-  const cap = populationCap(ruleset, world.era);
+  const cap = populationCap(ruleset, world.era, world.sizedFor);
 
   // Worked out now, from the present, so it is right for someone who joined a
   // moment ago as well as after a resolution. The next births are born in the

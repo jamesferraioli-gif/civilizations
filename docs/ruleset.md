@@ -311,6 +311,22 @@ The outcome lines are `unrestFrom` 0.45, `civilWarFrom` 0.6, `collapseFrom` 0.8.
 `tollMax` (0; 0.05 to 0.1; 0.15 to 0.3; 0.4 to 0.7), `stabilityCost` (15, 25, 40, 60),
 `outputMultiplier` (1, 0.9, 0.75, 0.5) and `effectYears` (1, 2, 4, 8).
 
+### The size of a world opened after a wipe-out
+
+Not a parameter, but it changes what three of them mean. When a world is wiped out and the
+next one opens, it is sized for the human lineages then in the game (`worlds.sized_for`),
+so that all of them can get back in:
+
+- The population cap in every era is the larger of `births.populationCapByEra` and that number.
+- `world.homelandCapacity` and `politics.comfortSize` are multiplied by that number divided
+  by the first era's cap, when that is more than 1, so a large world is no more crowded or
+  strained than an ordinary one at the same stage.
+
+The pace of births is unchanged: the founding band on the first night, then at most
+`births.maxGrowthRate` more each year, and never more than `births.maxBirthsPerYear`.
+Computer-run lineages are not counted. The first world, and any world sized for fewer
+people than the first era's cap, is the ordinary size.
+
 ### bots
 
 Computer-run lineages that fill out a world while few people are playing. They make no
