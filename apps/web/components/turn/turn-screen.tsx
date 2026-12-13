@@ -8,6 +8,7 @@ import { DeadlineCountdown, useServerNow } from "./deadline-countdown";
 import { NewbornBriefing } from "./newborn-briefing";
 import { CharacterStatus, GoalsList, MissedTurnWarning, SituationPanel } from "./panels";
 import { type LoadedTurn, useTurn } from "./use-turn";
+import { WorldState } from "./world-state";
 
 const go = (path: string) => window.location.assign(path);
 
@@ -150,6 +151,8 @@ function LoadedView({
           <SituationPanel turn={turn} answer={answer} closed={closed} onAnswer={chooseAnswer} />
         </div>
       </div>
+
+      <WorldState year={turn.world.year} onOpenDashboard={() => navigate("/dashboard")} />
 
       <ActionCards
         turn={turn}

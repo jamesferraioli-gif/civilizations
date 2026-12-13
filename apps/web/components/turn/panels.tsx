@@ -94,8 +94,11 @@ export function SituationPanel({
 
       {!situation && (
         <>
-          <p className="mt-1 text-lg font-semibold">A quiet year</p>
-          <p className="mt-1 text-sm text-stone-400">Nothing unusual is happening.</p>
+          <p className="mt-1 text-lg font-semibold">No special conditions</p>
+          <p className="mt-1 text-sm text-stone-400">
+            Nothing out of the ordinary changes this year&rsquo;s rules. The state of the world is
+            below.
+          </p>
         </>
       )}
 
