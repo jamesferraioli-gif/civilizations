@@ -177,6 +177,16 @@ export const RULESET_DEFAULTS = {
   },
 
   // What each era's transition puts at risk. One block for each era's rule.
+  // When too few are left to keep a civilization going, it ends. The line is a
+  // share of the most alive in recent years, and it rises every era.
+  collapse: {
+    fromEra: 2,
+    baseShare: 0.45,
+    sharePerEra: 0.005,
+    windowYears: 10,
+    minPeak: 20,
+  },
+
   transitionRules: {
     stoneAge: { smallBand: 30, bufferYears: 1, threshold: 0.5 },
     agricultural: { hunterFloor: 0.2, failedHarvestMultiplier: 3 },
@@ -361,9 +371,13 @@ export const RULESET_DEFAULTS = {
     // Learning and building are a year's hard labour too, and use as much.
     learnFoodCost: 0.5, // placeholder
     buildFoodCost: 0.5, // placeholder
-    exploreDiscoveryChance: 0.02, // placeholder
+    // Tuned with the balance simulator: knowledge keeps pace with the eras' minimum years.
+    exploreDiscoveryChance: 0.035,
     foodPerPerson: 1, // placeholder
     knowledgePerDiscovery: 1, // placeholder
     reserveCapYears: 5, // placeholder
+    // Food in store beyond this many years' eating rots, this share of it a year.
+    spoilFromYears: 2,
+    spoilShare: 0.3,
   },
 } as const satisfies Ruleset;

@@ -16,6 +16,11 @@ import {
   applyRegression,
   attrition,
   checkAdvancement,
+  checkCollapse,
+  checkExtinction,
+  collapse,
+  collapseShare,
+  livingCharacters,
   checkEraTable,
   checkFloor,
   eraCheck,
@@ -954,6 +959,78 @@ describe("the upkeep floor and falling back", () => {
     const fallen = applyRegression(state, ruleset);
     expect(fallen.world.era).toBe(2);
     expect(fallen.world.politics!.structureId).toBe("chiefdom");
+  });
+});
+
+describe("collapse", () => {
+  /** An era-`number` world of `living`, with the most alive in recent years as given. */
+  const civilization = (number: number, living: number, recentLiving: number[]): YearState => ({
+    ...world(
+      crowd(living, () => ({})),
+      { era: number, highestEra: number, recentLiving },
+      [living * 2],
+    ),
+    skills: SKILL_CATALOGUE,
+  });
+
+  it("has no line in the Stone Age, and a line that rises every era after", () => {
+    expect(collapseShare(1, ruleset)).toBe(0);
+    expect(collapseShare(2, ruleset)).toBe(ruleset.collapse.baseShare);
+    for (let number = 3; number <= 15; number++) {
+      expect(collapseShare(number, ruleset), `era ${number}`).toBeGreaterThan(
+        collapseShare(number - 1, ruleset),
+      );
+    }
+    expect(collapseShare(15, ruleset)).toBeLessThan(0.75);
+  });
+
+  it("ends a civilization that finishes a year below its line: nobody survives", () => {
+    // 300 within memory, so the Agricultural era needs 135. 134 are left.
+    const state = civilization(2, 134, [300, 290, 280]);
+    expect(checkCollapse(state, ruleset)).toEqual({
+      line: 135,
+      living: 134,
+      recentPeak: 300,
+      share: 0.45,
+      collapsed: true,
+    });
+    const after = run(collapse, { ...state, births: [{ lineageId: 999, regionId: 1 }] });
+    expect(livingCharacters(after)).toHaveLength(0);
+    expect(after.characters.every((entry) => entry.causeOfDeath === "wipe_out")).toBe(true);
+    // Nobody is born into a civilization that has just ended, so the world is over.
+    expect(after.births).toEqual([]);
+    expect(checkExtinction(after)).toBe(true);
+    expect(after.summary.collapse).toMatchObject({ collapsed: true, line: 135, living: 134 });
+  });
+
+  it("leaves a civilization on or above its line alone", () => {
+    const after = run(collapse, civilization(2, 135, [300]));
+    expect(livingCharacters(after)).toHaveLength(135);
+    expect(after.summary.collapse).toMatchObject({ collapsed: false, line: 135 });
+  });
+
+  it("asks more of a later era: the same loss ends one and not the other", () => {
+    const left = 145;
+    expect(checkCollapse(civilization(2, left, [300]), ruleset).collapsed).toBe(false);
+    expect(checkCollapse(civilization(15, left, [300]), ruleset).collapsed).toBe(true);
+  });
+
+  it("measures against the recent peak only: a slow decline over generations is not a collapse", () => {
+    // 1,000 a lifetime ago, 200 for the last ten years, 180 now.
+    const recent = [...Array(ruleset.collapse.windowYears).fill(200), 1000, 1000];
+    expect(checkCollapse(civilization(5, 180, recent), ruleset)).toMatchObject({
+      recentPeak: 200,
+      collapsed: false,
+    });
+    // The same people after a sudden loss from 1,000.
+    expect(checkCollapse(civilization(5, 180, [1000, 990]), ruleset).collapsed).toBe(true);
+  });
+
+  it("cannot end the Stone Age, a founding band, or an empty world", () => {
+    expect(checkCollapse(civilization(1, 3, [400]), ruleset).collapsed).toBe(false);
+    expect(checkCollapse(civilization(2, 4, [ruleset.collapse.minPeak - 1]), ruleset).line).toBe(0);
+    const empty = run(collapse, civilization(4, 0, [400]));
+    expect(empty.summary.collapse).toBeUndefined();
   });
 });
 

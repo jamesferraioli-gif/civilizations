@@ -1,0 +1,6 @@
+{
+  "population": 400,
+  "missedTurns": 0.15,
+  "lazyMissedTurns": 0.5,
+  "shares": { "prepared": 0.15, "follower": 0.55, "unprepared": 0.2, "lazy": 0.1 }
+}

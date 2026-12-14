@@ -159,6 +159,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
           label,
           effect: expect.any(String),
           risk_note: expect.any(String),
+          food_note: expect.stringMatching(/^Food: /),
           enabled: label !== "Migrate" && label !== "Build",
           reason:
             label === "Migrate"

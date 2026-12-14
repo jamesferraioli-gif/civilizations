@@ -208,6 +208,11 @@ export const RULESET_RETUNES: readonly {
       { path: "survival.relevanceBonus", from: 0.05, to: 0.15 },
     ],
   },
+  {
+    id: "balance-knowledge-2026-12",
+    why: "Tuned with the balance simulator: knowledge keeps pace with the eras' minimum years.",
+    changes: [{ path: "stoneAge.exploreDiscoveryChance", from: 0.02, to: 0.035 }],
+  },
 ];
 
 const retuneMark = (id: string) => `[retune:${id}]`;

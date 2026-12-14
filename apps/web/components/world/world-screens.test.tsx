@@ -132,7 +132,9 @@ describe("dashboard", () => {
     // Plenty in store: no warning.
     expect(screen.queryByRole("alert")).toBeNull();
     const stat = (label: string) => screen.getByText(label).parentElement!.textContent;
-    expect(stat("Food in store")).toContain("3,100.5");
+    // Whole numbers only: a fraction of a meal tells nobody anything.
+    expect(stat("Food in store")).toContain("3,101");
+    expect(stat("Food in store")).not.toContain("3,100.5");
     expect(stat("Food in store")).toContain("Last year: 2,400 gathered, 1,250 eaten");
     expect(stat("Knowledge")).toContain("14");
     expect(stat("Stability")).toContain("72");

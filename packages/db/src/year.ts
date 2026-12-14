@@ -24,7 +24,7 @@ import {
   saveProgress,
 } from "./progress";
 import { type ActiveRuleset, stampYearSummary } from "./ruleset";
-import { peakLiving } from "./world";
+import { loadRecentLiving, peakLiving } from "./world";
 import {
   type ActionType,
   actions,
@@ -314,6 +314,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
 
   const peak = await peakLiving(tx, world.id);
+  const recentLiving = await loadRecentLiving(tx, world.id);
   const [eraTable, skillCatalogue, goalCatalogue, learnedBefore, goalsByCharacter] = [
     await loadEraTable(tx),
     await loadSkillCatalogue(tx),
@@ -353,6 +354,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       regressionCount: world.regressionCount,
       highestEra: Math.max(world.highestEraReached, world.era),
       accumulatedIndustry: world.accumulatedIndustry,
+      recentLiving,
     },
     eras: eraTable,
     skills: skillCatalogue,

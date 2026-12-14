@@ -198,6 +198,25 @@ describe("era progress on the dashboard", () => {
     expect(document.querySelector("li[data-condition]")).toBeNull();
   });
 
+  it("shows the collapse line and how far above it the civilization stands", () => {
+    render(
+      <EraPanelView
+        era={agricultural({ collapse: { line: 100, living: 140, recent_peak: 200, margin: 40 } })}
+      />,
+    );
+    const box = document.querySelector("[data-collapse]")!;
+    expect(box.getAttribute("data-collapse")).toBe("above");
+    expect(box.textContent).toContain("Collapse line: 100 people");
+    expect(box.querySelector("[data-collapse-margin]")!.textContent).toBe(
+      "140 are alive, +40 against the line.",
+    );
+    expect(box.textContent).toContain("everyone begins again in the Stone Age");
+    cleanup();
+    // None in the Stone Age.
+    render(<EraPanelView era={progress({ collapse: null })} />);
+    expect(document.querySelector("[data-collapse]")).toBeNull();
+  });
+
   it("says when the world has fallen back, and when an era was held before", () => {
     const fallen = agricultural({ regressions: 2, highest_era: 4 });
     fallen.next!.held_before = true;

@@ -2,6 +2,7 @@ import {
   type EraRiskLevel,
   type Ruleset,
   advancementFor,
+  collapseFor,
   eraOf,
   floorFor,
   indexSkills,
@@ -10,6 +11,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { loadEraTable, loadSkillCatalogue } from "./catalogue";
 import type { Database } from "./client";
 import { characters, worlds, yearResults } from "./schema";
+import { loadRecentLiving } from "./world";
 
 /**
  * The era, as anyone may see it: how far the civilization is toward the next
@@ -58,6 +60,11 @@ export interface EraProgress {
     /** The era fallen back to if the count runs out. */
     fallsTo: string;
   } | null;
+  /**
+   * The collapse line: the fewest people who can keep the civilization going.
+   * Below it at the end of a year, the world ends. Null where there is none.
+   */
+  collapse: { line: number; living: number; recentPeak: number; margin: number } | null;
   /** One line for the top of the section. */
   summary: string;
 }
@@ -151,6 +158,11 @@ export async function loadEraProgress(db: Database, ruleset: Ruleset): Promise<E
     last.eraProgress?.number === world.era ? levelOf(last.eraProgress?.prospect) : null;
 
   const floor = world.era > 1 ? floorFor(state, source, counts, ruleset) : null;
+  const ending = collapseFor(
+    { era: world.era, recentLiving: await loadRecentLiving(db, world.id) },
+    counts.population,
+    ruleset,
+  );
   const need = Math.ceil(floor?.population.need ?? 0);
 
   let summary: string;
@@ -229,6 +241,15 @@ export async function loadEraProgress(db: Database, ruleset: Ruleset): Promise<E
           fallsTo: eraOf(source, world.era - 1).name,
         }
       : null,
+    collapse:
+      ending.line > 0
+        ? {
+            line: ending.line,
+            living: ending.living,
+            recentPeak: ending.recentPeak,
+            margin: ending.living - ending.line,
+          }
+        : null,
     summary,
   };
 }

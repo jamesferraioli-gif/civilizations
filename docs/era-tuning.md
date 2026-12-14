@@ -45,10 +45,12 @@ How to read a row:
 ## Why these values
 
 **Knowledge** starts at 4 for the Agricultural era and each era needs half as much again
-(rounded), so the ratio between neighbours stays between 1.4 and 1.6. A world where about
-one in seven explores gathers a little under one knowledge a year, which keeps knowledge
-ahead of the calendar early on and makes it the thing that holds a careless civilization
-back later. A world where few explore is held back by knowledge from about the Modern era.
+(rounded), so the ratio between neighbours stays between 1.4 and 1.6. A world of 400
+where about one in eight explores gathers a little under two knowledge a year, which keeps
+knowledge ahead of the calendar until the Present and makes it the thing that paces the
+space eras: Interstellar needs 778, which such a world could have by about year 450 and in
+the simulator's worlds has by about year 600. A world
+where few explore is held back by knowledge much sooner.
 
 **Gateway share** starts at 30% and rises a point each era. Later eras need more of the
 population to have made the change before the civilization counts as having made it, and

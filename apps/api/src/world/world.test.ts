@@ -530,6 +530,22 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
       });
     });
 
+    it("shows the collapse line: none in the Stone Age, a share of the recent peak after", async () => {
+      await crowd(140);
+      expect((await era()).collapse).toBeNull();
+      await database.sql`update worlds set era = 2, era_started_year = 2, highest_era_reached = 2`;
+      // 140 now, and 200 two years ago: the line is 45% of the most within memory.
+      await database.sql`
+        update year_results set summary = '{"population": {"end": 200}}'::jsonb where year = ${YEAR - 2}
+      `;
+      expect((await era()).collapse).toEqual({
+        line: 90,
+        living: 140,
+        recent_peak: 200,
+        margin: 50,
+      });
+    });
+
     it("says when an era was held before, and regains it after fewer years", async () => {
       await crowd(100);
       await database.sql`
@@ -556,6 +572,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         expect(signedOut.body.toLowerCase(), hidden).not.toContain(hidden);
       }
       expect(Object.keys(signedOut.json()).sort()).toEqual([
+        "collapse",
         "era",
         "highest_era",
         "next",

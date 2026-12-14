@@ -33,6 +33,7 @@ interface YearSummary {
   starvation?: { deaths?: number };
   attrition?: { fired?: string[]; transition?: string };
   eraProgress?: { advanced?: { from?: string; to?: string; risk?: string } | null };
+  collapse?: { collapsed?: boolean; line?: number; living?: number; recentPeak?: number };
   upkeep?: {
     yearsBelowFloor?: number;
     yearsToFall?: number;
@@ -244,6 +245,13 @@ export function explainYear(raw: unknown): string[] {
     if (fired.includes("era_transition") && summary.attrition?.transition) {
       reasons.push(`The new era's transition is over. ${summary.attrition.transition}.`);
     }
+  }
+
+  const ended = summary.collapse;
+  if (ended?.collapsed) {
+    reasons.push(
+      `The civilization collapsed. Only ${people(ended.living ?? 0)} were left, where it had been ${whole(ended.recentPeak ?? 0)} within memory and needed ${whole(ended.line ?? 0)} to keep going. Nobody survived. Everyone begins again in the Stone Age of a new world.`,
+    );
   }
 
   const upkeep = summary.upkeep;

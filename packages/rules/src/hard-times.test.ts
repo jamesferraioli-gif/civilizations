@@ -184,14 +184,26 @@ describe("stability under pressure", () => {
     expect(nextStability(80, calm, ruleset, { missedShare: 0.1 })).toBe(85);
   });
 
+  // A fed year mends 5 points whatever else presses, so each loss is net of that.
   it("falls with many missed turns: all missing loses the full penalty", () => {
-    expect(nextStability(80, calm, ruleset, { missedShare: 1 })).toBe(40);
-    expect(nextStability(80, calm, ruleset, { missedShare: 0.55 })).toBe(60);
+    expect(nextStability(80, calm, ruleset, { missedShare: 1 })).toBe(45);
+    expect(nextStability(80, calm, ruleset, { missedShare: 0.55 })).toBe(65);
+  });
+
+  it("absorbs a small pressure, so a mild surplus or a few missed turns never drain it to nothing", () => {
+    // A surplus a quarter over the line costs 2.5 and the year mends 5.
+    expect(nextStability(80, calm, ruleset, { surplus: 0.25 })).toBe(82.5);
+    // Exactly cancelled: half over the line.
+    expect(nextStability(80, calm, ruleset, { surplus: 0.5 })).toBe(80);
+    // A large one still pulls it down.
+    expect(nextStability(80, calm, ruleset, { surplus: 1.5 })).toBe(70);
+    // Hunger mends nothing.
+    expect(nextStability(80, { needed: 100, shortfall: 1 }, ruleset)).toBeLessThan(80);
   });
 
   it("falls with crowding and with a hoarded surplus, and pressures add up", () => {
-    expect(nextStability(80, calm, ruleset, { crowding: 0.5 })).toBe(70);
-    expect(nextStability(80, calm, ruleset, { surplus: 0.25 })).toBe(77.5);
+    expect(nextStability(80, calm, ruleset, { crowding: 0.5 })).toBe(75);
+    expect(nextStability(80, calm, ruleset, { crowding: 0.5, surplus: 0.5 })).toBe(70);
     expect(
       nextStability(80, { needed: 100, shortfall: 25 }, ruleset, { crowding: 0.5, surplus: 0 }),
     ).toBe(60);
@@ -207,7 +219,8 @@ describe("stability under pressure", () => {
     });
     const after = tally.run(state, stepContext(state.world, "tally", ruleset));
     // 60% missed: half of the penalty above the tolerance, 40 x 0.5/0.9.
-    expect(after.world.stability).toBeCloseTo(80 - (40 * 0.5) / 0.9);
+    // The year was fed, so it also mends 5.
+    expect(after.world.stability).toBeCloseTo(80 - (40 * 0.5) / 0.9 + 5);
   });
 });
 

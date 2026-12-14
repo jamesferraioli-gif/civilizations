@@ -31,7 +31,7 @@ describe("the year's tally", () => {
       exploreFoodCost: 0.5,
       learnFoodCost: 0.5,
       buildFoodCost: 0.5,
-      exploreDiscoveryChance: 0.02,
+      exploreDiscoveryChance: 0.035,
       foodPerPerson: 1,
       knowledgePerDiscovery: 1,
       reserveCapYears: 5,
@@ -87,9 +87,9 @@ describe("the year's tally", () => {
     it("exploring, learning and building each use extra food; working, resting and moving do not", () => {
       for (const action of ["explore", "learn", "build"] as const) {
         expect(effortFoodCost(action, ruleset), action).toBe(0.5);
-        const result = run(at(doing(10, action), [40]));
+        const result = run(at(doing(10, action), [30]));
         // 10 eaten and 5 used in the effort.
-        expect(result.food, action).toMatchObject({ effortCost: 5, consumed: 10, reserve: 25 });
+        expect(result.food, action).toMatchObject({ effortCost: 5, consumed: 10, reserve: 15 });
       }
       for (const action of ["work", "rest", "migrate"] as const) {
         expect(effortFoodCost(action, ruleset), action).toBe(0);
@@ -137,14 +137,30 @@ describe("the year's tally", () => {
   });
 
   it("never lets the reserve pass the cap: five years of what the region eats", () => {
-    // 10 people eat 10 a year, so at most 50 can be kept.
-    const result = run(at(doing(10, "work"), [45]));
+    // Without rot: 10 people eat 10 a year, so at most 50 can be kept.
+    const noRot = { ...ruleset, stoneAge: { ...ruleset.stoneAge, spoilShare: 0 } };
+    const result = run(at(doing(10, "work"), [45]), noRot);
     expect(result.food).toMatchObject({ produced: 20, consumed: 10, reserve: 50, spoiled: 5 });
-    const tighter = { ...ruleset, stoneAge: { ...ruleset.stoneAge, reserveCapYears: 2 } };
+    const tighter = { ...noRot, stoneAge: { ...noRot.stoneAge, reserveCapYears: 2 } };
     expect(run(at(doing(10, "work"), [45]), tighter).food).toMatchObject({
       reserve: 20,
       spoiled: 35,
     });
+  });
+
+  it("rots a share of whatever is kept beyond two years' eating, so a store settles", () => {
+    // 10 people eat 10. 45 in store and 20 gathered leaves 55: 35 beyond two years, 30% of it rots.
+    const result = run(at(doing(10, "work"), [45]));
+    expect(result.food).toMatchObject({ produced: 20, consumed: 10, reserve: 44.5, spoiled: 10.5 });
+    // Up to two years' eating, nothing rots.
+    expect(run(at(doing(10, "migrate"), [30])).food).toMatchObject({ reserve: 20, spoiled: 0 });
+    // Everyone working, year after year, settles under the surplus line and never at the cap.
+    let reserve = 0;
+    for (let year = 0; year < 60; year++)
+      reserve = run(at(doing(10, "work"), [reserve])).food.reserve;
+    expect(reserve / 10).toBeGreaterThan(3);
+    expect(reserve / 10).toBeLessThan(ruleset.attrition.foodSurplusYears + 0.5);
+    expect(reserve / 10).toBeLessThan(ruleset.stoneAge.reserveCapYears);
   });
 
   it("flags a low reserve when it would not feed the living for a year", () => {
@@ -152,7 +168,7 @@ describe("the year's tally", () => {
       [0, true], // 10 gathered and eaten by 10 Rest and Work... see below
       [9.75, true],
       [10, false], // exactly one year: not low
-      [25, false],
+      [20, false],
     ];
     for (const [target, low] of cases) {
       // 10 people who all Migrate: nothing gathered, 10 eaten. Start with target + 10.
@@ -200,9 +216,10 @@ describe("the year's tally", () => {
         const state = at(doing(100, "explore"), [1000]);
         discoveries += run({ ...state, world: { ...state.world, seed } }).knowledge.discoveries;
       }
-      // 2 percent of 100 explorers.
-      expect(discoveries / trials).toBeGreaterThan(1.75);
-      expect(discoveries / trials).toBeLessThan(2.25);
+      // The ruleset's chance, for each of 100 explorers.
+      const each = 100 * ruleset.stoneAge.exploreDiscoveryChance;
+      expect(discoveries / trials).toBeGreaterThan(each * 0.88);
+      expect(discoveries / trials).toBeLessThan(each * 1.12);
     });
 
     it("gives each explorer their own roll: adding someone changes nobody else's", () => {

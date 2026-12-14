@@ -133,7 +133,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("eras, played through the worker"
     expect(Object.keys(registry).indexOf("eraCheck")).toBeLessThan(
       Object.keys(registry).indexOf("attrition"),
     );
-    expect(names("cataclysmAndWindfall")).toEqual(["cataclysm", "upkeepFloor"]);
+    expect(names("cataclysmAndWindfall")).toEqual(["cataclysm", "collapse", "upkeepFloor"]);
   });
 
   it("seeds the fifteen eras, and reads back exactly the table in the rules", async () => {
@@ -279,6 +279,51 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("eras, played through the worker"
       select count(*)::int as n from characters where skill_id = 'blacksmithing' and skill_level = 1
     `;
     expect(smiths!.n).toBe(5);
+  });
+
+  it("ends the world when too few are left to keep an era going, and opens the next", async () => {
+    await database.sql`
+      update worlds set era = 4, era_started_year = 1, highest_era_reached = 4 where id = ${worldId}
+    `;
+    await people(60, 30, "blacksmithing");
+    // 200 were alive two years ago: the Iron Age needs 92 of them. 60 are left.
+    await database.sql`
+      insert into year_results (world_id, year, summary) values
+        (${worldId}, ${YEAR - 2}, '{"population": {"end": 200}}'),
+        (${worldId}, ${YEAR - 1}, '{"population": {"end": 60}}')
+    `;
+    const result = await resolve();
+    expect(result).toMatchObject({ deaths: 60, living: 0 });
+    const [ended] =
+      await database.sql`select status, final_record from worlds where id = ${worldId}`;
+    expect(ended!.status).toBe("ended");
+    expect(ended!.final_record).toMatchObject({ cause: "wipe_out", furthest_era: 4 });
+    const summary = await summaryOf(YEAR);
+    expect(summary.collapse).toMatchObject({
+      collapsed: true,
+      line: 92,
+      living: 60,
+      recentPeak: 200,
+    });
+    // Everyone goes to the queue of a new world, in the Stone Age.
+    const [next] = await database.sql`select era, current_year from worlds where status = 'active'`;
+    expect(next).toMatchObject({ era: 1, current_year: 1 });
+    expect((await database.sql`select 1 from queue_entries`).length).toBe(60);
+  });
+
+  it("does not end a world that has only shrunk slowly", async () => {
+    await database.sql`
+      update worlds set era = 4, era_started_year = 1, highest_era_reached = 4 where id = ${worldId}
+    `;
+    await people(60, 30, "blacksmithing");
+    await database.sql`
+      insert into year_results (world_id, year, summary) values
+        (${worldId}, ${YEAR - 2}, '{"population": {"end": 64}}'),
+        (${worldId}, ${YEAR - 1}, '{"population": {"end": 60}}')
+    `;
+    await resolve();
+    expect((await world()).status).toBe("active");
+    expect((await summaryOf(YEAR)).collapse).toMatchObject({ collapsed: false });
   });
 
   it("starts the count again in any year back above the floor", async () => {

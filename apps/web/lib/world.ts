@@ -33,8 +33,7 @@ export function cataclysmText(cataclysm: { name: string; tier: string }): string
 }
 
 /** Food to one decimal place at most: 12, 12.5. */
-export const foodText = (amount: number) =>
-  amount.toLocaleString("en", { maximumFractionDigits: 1 });
+export const foodText = (amount: number) => Math.round(amount).toLocaleString("en");
 
 /** One of the three public scales. Neither end is the good one. */
 export interface PoliticalScale {
@@ -158,6 +157,7 @@ const CAUSE_PHRASES: Record<string, string> = {
   unrest: "in unrest",
   civil_war: "in a civil war",
   collapse: "in a collapse of order",
+  wipe_out: "when the civilization collapsed",
 };
 
 /** "2 of famine, 1 of sickness", largest first. Empty when nobody died. */
@@ -207,4 +207,6 @@ export interface EraProgress {
     years_to_fall: number;
     falls_to: string;
   } | null;
+  /** The fewest people who can keep the civilization going. Null in the Stone Age. */
+  collapse?: { line: number; living: number; recent_peak: number; margin: number } | null;
 }

@@ -174,6 +174,28 @@ export function EraPanelView({ era }: { era: EraProgress }) {
         </p>
       )}
 
+      {era.collapse && (
+        <div
+          data-collapse={era.collapse.margin < 0 ? "below" : "above"}
+          className="rounded-lg border border-stone-800 p-3 text-sm text-stone-300"
+        >
+          <span className="font-semibold">
+            Collapse line: {era.collapse.line.toLocaleString("en")} people
+          </span>
+          <p className="mt-1" data-collapse-margin>
+            {era.collapse.living.toLocaleString("en")} are alive, {signed(era.collapse.margin)}{" "}
+            against the line.
+          </p>
+          <p className="mt-1 text-xs opacity-80">
+            If fewer than this are alive when a year ends, the civilization is over: nobody survives
+            and everyone begins again in the Stone Age of a new world. The line is a share of the
+            most alive in recent years ({era.collapse.recent_peak.toLocaleString("en")}
+            ), and that share is higher in every era. The further a civilization has come, the less
+            it can afford to lose.
+          </p>
+        </div>
+      )}
+
       {era.regressions > 0 && (
         <p className="text-xs text-stone-500" data-regressions={era.regressions}>
           This world has fallen back {plural(era.regressions, "time")}. The furthest it has reached

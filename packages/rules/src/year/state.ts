@@ -180,6 +180,8 @@ export interface YearState {
      * the living, year on year. The Present era's climate stress reads it.
      */
     accumulatedIndustry?: number;
+    /** How many were alive at the end of each recent year, newest first. Collapse is measured against the most. */
+    recentLiving?: readonly number[];
     /** True once a Library stands: knowledge is kept through a fall. No project exists yet. */
     hasLibrary?: boolean;
   };
