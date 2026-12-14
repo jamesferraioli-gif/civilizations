@@ -386,6 +386,8 @@ words before real players arrive, by publishing a new version.
 | `workFood`               | 2       | food      | Placeholder | Food from one character's year of Work.                                              |
 | `restFood`               | 0.25    | food      | Placeholder | Food from one character's year of Rest.                                              |
 | `exploreFoodCost`        | 0.5     | food      | Placeholder | Extra food one year of Explore uses up.                                              |
+| `learnFoodCost`          | 0.5     | food      | Placeholder | Extra food one year of Learn uses up.                                                |
+| `buildFoodCost`          | 0.5     | food      | Placeholder | Extra food one year of Build uses up.                                                |
 | `exploreDiscoveryChance` | 0.02    | chance    | Placeholder | Chance that one year of Explore makes a discovery.                                   |
 | `foodPerPerson`          | 1       | food      | Placeholder | Food one character eats in a year.                                                   |
 | `knowledgePerDiscovery`  | 1       | knowledge | Placeholder | Knowledge gained from one discovery.                                                 |

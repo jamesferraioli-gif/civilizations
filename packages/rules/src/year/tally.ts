@@ -43,6 +43,21 @@ export function foodProduced(action: YearActionType, era: number, ruleset: Rules
   return (table[era] ?? table[1]!)[action] ?? 0;
 }
 
+/**
+ * Extra food one character uses in a year, by what they did, on top of what
+ * everyone eats. Exploring, learning and building are harder labour than the
+ * rest, and each uses more.
+ */
+export function effortFoodCost(action: YearActionType, ruleset: Ruleset): number {
+  const { exploreFoodCost, learnFoodCost, buildFoodCost } = ruleset.stoneAge;
+  const table: Partial<Record<YearActionType, number>> = {
+    explore: exploreFoodCost,
+    learn: learnFoodCost,
+    build: buildFoodCost,
+  };
+  return table[action] ?? 0;
+}
+
 // eslint-disable-next-line civ/no-numeric-literals -- The precision food is kept to, not a game number.
 const FOOD_PARTS = 1000;
 
@@ -59,7 +74,8 @@ export interface RegionTally {
   people: number;
   produced: number;
   /** Food spent on exploring. */
-  exploreCost: number;
+  /** Extra food used by those who explored, learned or built, on top of what they ate. */
+  effortCost: number;
   /** Food eaten: the people times what one person eats. */
   consumed: number;
   /** How much of what was needed could not be found, even from the reserve. */
@@ -73,7 +89,8 @@ export interface TallyResult {
   regions: RegionTally[];
   food: {
     produced: number;
-    exploreCost: number;
+    /** Extra food used by those who explored, learned or built, on top of what they ate. */
+    effortCost: number;
     consumed: number;
     shortfall: number;
     spoiled: number;
@@ -177,7 +194,7 @@ export function tallyYear(
   ruleset: Ruleset,
   stream: (key: string) => Rng,
 ): TallyResult {
-  const { exploreFoodCost, foodPerPerson } = ruleset.stoneAge;
+  const { foodPerPerson } = ruleset.stoneAge;
   const skills = indexSkills(state.skills);
   const starting = startingSkill(skills);
   // What the political structure changes. Nothing, in a world without one.
@@ -205,24 +222,24 @@ export function tallyYear(
   const regions = state.regions.map((region): RegionTally => {
     const here = living.filter((character) => character.regionId === region.id);
     let gathered = 0;
-    let explorers = 0;
+    let effort = 0;
     for (const character of here) {
       gathered +=
         foodProduced(character.action, era, ruleset) *
         (character.action === "work" ? factor(character, "food") : 1);
-      if (character.action === "explore") explorers++;
+      effort += effortFoodCost(character.action, ruleset);
     }
     const produced = roundFood(gathered * multiplier * politics.foodFactor);
-    const exploreCost = roundFood(explorers * exploreFoodCost);
+    const effortCost = roundFood(effort);
     const consumed = roundFood(here.length * foodPerPerson);
-    const balance = roundFood(region.foodReserve + produced - exploreCost - consumed);
+    const balance = roundFood(region.foodReserve + produced - effortCost - consumed);
     const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap);
     const kept = Math.min(Math.max(balance, 0), cap);
     return {
       regionId: region.id,
       people: here.length,
       produced,
-      exploreCost,
+      effortCost,
       consumed,
       shortfall: Math.max(-balance, 0),
       spoiled: roundFood(Math.max(balance, 0) - kept),
@@ -265,7 +282,7 @@ export function tallyYear(
     roundFood(regions.reduce((total, region) => total + pick(region), 0));
   const food = {
     produced: sum((region) => region.produced),
-    exploreCost: sum((region) => region.exploreCost),
+    effortCost: sum((region) => region.effortCost),
     consumed: sum((region) => region.consumed),
     shortfall: sum((region) => region.shortfall),
     spoiled: sum((region) => region.spoiled),
@@ -273,7 +290,7 @@ export function tallyYear(
     outputMultiplier: multiplier,
   };
 
-  const stabilityFood = { needed: food.consumed + food.exploreCost, shortfall: food.shortfall };
+  const stabilityFood = { needed: food.consumed + food.effortCost, shortfall: food.shortfall };
   const pressures: StabilityPressures = {
     missedShare: living.length > 0 ? missed / living.length : 0,
     crowding,

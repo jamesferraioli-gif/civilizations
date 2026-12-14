@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  effortFoodCost,
   RULESET_DEFAULTS,
   type Ruleset,
   type TallyResult,
@@ -28,6 +29,8 @@ describe("the year's tally", () => {
       workFood: 2,
       restFood: 0.25,
       exploreFoodCost: 0.5,
+      learnFoodCost: 0.5,
+      buildFoodCost: 0.5,
       exploreDiscoveryChance: 0.02,
       foodPerPerson: 1,
       knowledgePerDiscovery: 1,
@@ -41,7 +44,7 @@ describe("the year's tally", () => {
       const result = run(at(doing(10, "work"), [3]));
       expect(result.food).toEqual({
         produced: 20,
-        exploreCost: 0,
+        effortCost: 0,
         consumed: 10,
         shortfall: 0,
         spoiled: 0,
@@ -67,12 +70,39 @@ describe("the year's tally", () => {
     it("heavy explore: 6 explorers cost 3 food and gather none", () => {
       const result = run(at([...doing(4, "work"), ...doing(6, "explore", 10)], [10]));
       // 8 gathered, 3 spent exploring, 10 eaten: 10 + 8 - 3 - 10 = 5.
-      expect(result.food).toMatchObject({ produced: 8, exploreCost: 3, consumed: 10, reserve: 5 });
+      expect(result.food).toMatchObject({ produced: 8, effortCost: 3, consumed: 10, reserve: 5 });
     });
 
-    it("Learn and Migrate add nothing", () => {
+    it("Learn and Migrate add nothing, and learning uses extra food", () => {
       const result = run(at([...doing(5, "learn"), ...doing(5, "migrate", 10)], [30]));
-      expect(result.food).toMatchObject({ produced: 0, consumed: 10, reserve: 20 });
+      // 10 eaten, and the 5 learners use 2.5 more: 30 - 10 - 2.5 = 17.5.
+      expect(result.food).toMatchObject({
+        produced: 0,
+        effortCost: 2.5,
+        consumed: 10,
+        reserve: 17.5,
+      });
+    });
+
+    it("exploring, learning and building each use extra food; working, resting and moving do not", () => {
+      for (const action of ["explore", "learn", "build"] as const) {
+        expect(effortFoodCost(action, ruleset), action).toBe(0.5);
+        const result = run(at(doing(10, action), [40]));
+        // 10 eaten and 5 used in the effort.
+        expect(result.food, action).toMatchObject({ effortCost: 5, consumed: 10, reserve: 25 });
+      }
+      for (const action of ["work", "rest", "migrate"] as const) {
+        expect(effortFoodCost(action, ruleset), action).toBe(0);
+        expect(run(at(doing(10, action), [40])).food.effortCost, action).toBe(0);
+      }
+    });
+
+    it("counts the effort toward a shortfall: builders with nothing in store go hungry sooner", () => {
+      // 5 work and gather 10; 10 eat 10. Level with everyone else resting, short with them building.
+      const idle = run(at([...doing(5, "work"), ...doing(5, "migrate", 10)]));
+      const building = run(at([...doing(5, "work"), ...doing(5, "build", 10)]));
+      expect(idle.food.shortfall).toBe(0);
+      expect(building.food.shortfall).toBe(2.5);
     });
 
     it("an empty world tallies to nothing", () => {
@@ -99,10 +129,11 @@ describe("the year's tally", () => {
   });
 
   it("never lets the reserve go below zero", () => {
+    // Ten builders eat 10 and use 5 more in the effort.
     const covered = run(at(doing(10, "build"), [25]));
-    expect(covered.food).toMatchObject({ reserve: 15, shortfall: 0 });
+    expect(covered.food).toMatchObject({ reserve: 10, shortfall: 0 });
     const short = run(at(doing(10, "build"), [4]));
-    expect(short.food).toMatchObject({ reserve: 0, shortfall: 6 });
+    expect(short.food).toMatchObject({ reserve: 0, shortfall: 11 });
   });
 
   it("never lets the reserve pass the cap: five years of what the region eats", () => {
@@ -124,15 +155,15 @@ describe("the year's tally", () => {
       [25, false],
     ];
     for (const [target, low] of cases) {
-      // 10 people who all Learn: nothing gathered, 10 eaten. Start with target + 10.
-      const result = run(at(doing(10, "learn"), [target + 10]));
+      // 10 people who all Migrate: nothing gathered, 10 eaten. Start with target + 10.
+      const result = run(at(doing(10, "migrate"), [target + 10]));
       expect(result.food.reserve).toBe(target);
       expect(result.indicators.foodReserveLow, `reserve ${target}`).toBe(low);
     }
   });
 
   it("feeds each region from its own food only", () => {
-    const state = at([...doing(10, "work", 1, 1), ...doing(10, "learn", 20, 2)], [0, 2]);
+    const state = at([...doing(10, "work", 1, 1), ...doing(10, "migrate", 20, 2)], [0, 2]);
     const result = run(state);
     expect(result.regions.map((entry) => entry.reserve)).toEqual([10, 0]);
     expect(result.regions.map((entry) => entry.shortfall)).toEqual([0, 8]);
@@ -290,7 +321,8 @@ describe("the year's tally", () => {
 
     it("moves food, knowledge and stability into the world", () => {
       const after = step(at([...doing(9, "work"), ...doing(1, "learn", 30)], [1]));
-      expect(after.regions[0]!.foodReserve).toBe(9);
+      // 1 + 18 gathered - 10 eaten - 0.5 used by the learner.
+      expect(after.regions[0]!.foodReserve).toBe(8.5);
       expect(after.world).toMatchObject({ knowledge: 4, stability: 65 });
     });
 

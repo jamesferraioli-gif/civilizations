@@ -311,6 +311,9 @@ export const RULESET_DEFAULTS = {
     workFood: 2, // placeholder
     restFood: 0.25, // placeholder
     exploreFoodCost: 0.5, // placeholder
+    // Learning and building are a year's hard labour too, and use as much.
+    learnFoodCost: 0.5, // placeholder
+    buildFoodCost: 0.5, // placeholder
     exploreDiscoveryChance: 0.02, // placeholder
     foodPerPerson: 1, // placeholder
     knowledgePerDiscovery: 1, // placeholder

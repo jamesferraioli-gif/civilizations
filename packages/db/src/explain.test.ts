@@ -31,7 +31,7 @@ describe("why a year went as it did", () => {
     expect(
       explainYear({
         tally: {
-          food: { produced: 130, consumed: 100, exploreCost: 5, shortfall: 0, reserve: 160 },
+          food: { produced: 130, consumed: 100, effortCost: 5, shortfall: 0, reserve: 160 },
           stability: { before: 90, after: 95, changes: { recovery: 5 } },
         },
         births: { heldBack: null },
@@ -167,5 +167,16 @@ describe("why a year went as it did", () => {
     for (const line of ends) {
       expect(line).not.toMatch(/\b(good|bad|greed|tyrann|oppress|fair|unfair|corrupt|deserv)/i);
     }
+  });
+
+  it("counts the food explorers, learners and builders used as needed, under either name", () => {
+    const short = (food: Record<string, number>) =>
+      explainYear({
+        tally: { food: { produced: 90, consumed: 100, shortfall: 20, reserve: 0, ...food } },
+      })[0];
+    // 100 eaten and 10 used in the effort: 110 was needed.
+    expect(short({ effortCost: 10 })).toContain("90 was grown and 110 was needed");
+    // A year resolved before learning and building cost food recorded it under the old name.
+    expect(short({ exploreCost: 10 })).toContain("90 was grown and 110 was needed");
   });
 });
