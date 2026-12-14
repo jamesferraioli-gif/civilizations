@@ -16,7 +16,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { countLineages } from "./bots";
 import type { Database, Executor, Transaction } from "./client";
-import { loadGoalCatalogue, loadSkillCatalogue } from "./catalogue";
+import { loadEraTable, loadGoalCatalogue, loadSkillCatalogue } from "./catalogue";
 import {
   drawGoalsForNewborns,
   loadCharacterGoals,
@@ -121,6 +121,14 @@ export interface OpenWorld {
   politics: PoliticsState | null;
   /** The people the world was sized for. Null for one of the ordinary size. */
   sizedFor: number | null;
+  eraStartedYear: number | null;
+  transitionStartYear: number | null;
+  transitionEra: number | null;
+  transitionSyncScore: number | null;
+  yearsBelowFloor: number;
+  regressionCount: number;
+  highestEraReached: number;
+  accumulatedIndustry: number;
 }
 
 export type YearStanding =
@@ -158,6 +166,14 @@ export async function lockWorldForYear(
       outputPenaltyUntilYear: worlds.outputPenaltyUntilYear,
       politics: worlds.politics,
       sizedFor: worlds.sizedFor,
+      eraStartedYear: worlds.eraStartedYear,
+      transitionStartYear: worlds.transitionStartYear,
+      transitionEra: worlds.transitionEra,
+      transitionSyncScore: worlds.transitionSyncScore,
+      yearsBelowFloor: worlds.yearsBelowFloor,
+      regressionCount: worlds.regressionCount,
+      highestEraReached: worlds.highestEraReached,
+      accumulatedIndustry: worlds.accumulatedIndustry,
     })
     .from(worlds)
     .where(eq(worlds.id, worldId))
@@ -262,6 +278,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       learnFromYear: characters.learnFromYear,
       skillId: characters.skillId,
       skillLevel: characters.skillLevel,
+      skillSinceYear: characters.skillSinceYear,
       actionType: actions.actionType,
       dilemmaAnswer: actions.dilemmaAnswer,
       targetRegionId: actions.targetRegionId,
@@ -296,19 +313,9 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .where(eq(queueEntries.worldId, world.id))
     .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
 
-  // The first year played in the current era: the year after the first result
-  // that recorded it. A new age's baby boom is counted from there.
-  const [eraStart] = await tx
-    .select({ year: sql<number | null>`min(${yearResults.year})` })
-    .from(yearResults)
-    .where(
-      and(
-        eq(yearResults.worldId, world.id),
-        sql`(${yearResults.summary}->>'era')::int = ${world.era}`,
-      ),
-    );
   const peak = await peakLiving(tx, world.id);
-  const [skillCatalogue, goalCatalogue, learnedBefore, goalsByCharacter] = [
+  const [eraTable, skillCatalogue, goalCatalogue, learnedBefore, goalsByCharacter] = [
+    await loadEraTable(tx),
     await loadSkillCatalogue(tx),
     await loadGoalCatalogue(tx),
     await loadLearnedBefore(tx, world.id),
@@ -317,9 +324,6 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       characterRows.map((row) => row.id),
     ),
   ];
-  const eraStartedYear =
-    eraStart?.year === null || eraStart?.year === undefined ? null : Number(eraStart.year) + 1;
-
   return {
     world: {
       id: world.id,
@@ -331,13 +335,26 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       lastCataclysmYear: world.lastCataclysmYear,
       outputMultiplier: world.outputMultiplier,
       outputPenaltyUntilYear: world.outputPenaltyUntilYear,
-      eraStartedYear,
+      eraStartedYear: world.eraStartedYear,
       peakLiving: peak,
       learnedBefore,
       // A world from before politics starts in the structure its era begins with.
       politics: world.politics ?? initialPolitics(world.era, world.year),
       sizedFor: world.sizedFor,
+      transition:
+        world.transitionStartYear !== null && world.transitionEra !== null
+          ? {
+              startYear: world.transitionStartYear,
+              era: world.transitionEra,
+              syncScore: world.transitionSyncScore ?? 0,
+            }
+          : null,
+      yearsBelowFloor: world.yearsBelowFloor,
+      regressionCount: world.regressionCount,
+      highestEra: Math.max(world.highestEraReached, world.era),
+      accumulatedIndustry: world.accumulatedIndustry,
     },
+    eras: eraTable,
     skills: skillCatalogue,
     goalCatalogue,
     regions: regionRows,
@@ -359,6 +376,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         targetProjectId: row.targetProjectId,
         skillId: row.skillId,
         skillLevel: row.skillLevel,
+        skillSinceYear: row.skillSinceYear,
         // Rows older than the column have no stored year; they are long past childhood.
         learnFromYear: row.learnFromYear ?? row.bornYear,
         learn:
@@ -436,11 +454,15 @@ export async function saveYear(
     if ((character.skillLevel ?? 0) !== (was.skillLevel ?? 0)) {
       changes.skillLevel = character.skillLevel ?? 0;
     }
+    if ((character.skillSinceYear ?? null) !== (was.skillSinceYear ?? null)) {
+      changes.skillSinceYear = character.skillSinceYear ?? null;
+    }
     if (!character.alive) {
       // Nothing carries past death: the gold is destroyed and the skill is lost.
       changes.gold = 0;
       changes.skillId = null;
       changes.skillLevel = 0;
+      changes.skillSinceYear = null;
       deaths++;
       const cause = character.causeOfDeath ?? "unknown";
       causes[cause] = (causes[cause] ?? 0) + 1;
@@ -564,6 +586,15 @@ export async function saveYear(
     outputMultiplier: after.world.outputMultiplier,
     outputPenaltyUntilYear: after.world.outputPenaltyUntilYear,
     politics: after.world.politics ?? null,
+    eraStartedYear: after.world.eraStartedYear ?? null,
+    transitionStartYear: after.world.transition?.startYear ?? null,
+    transitionEra: after.world.transition?.era ?? null,
+    transitionSyncScore: after.world.transition?.syncScore ?? null,
+    yearsBelowFloor: after.world.yearsBelowFloor ?? 0,
+    regressionCount: after.world.regressionCount ?? 0,
+    floorStatus: (after.world.yearsBelowFloor ?? 0) > 0 ? ("below" as const) : ("above" as const),
+    highestEraReached: Math.max(after.world.highestEra ?? 1, after.world.era),
+    accumulatedIndustry: after.world.accumulatedIndustry ?? 0,
   };
 
   // Attrition comes before a cataclysm in the year, and is saved first.

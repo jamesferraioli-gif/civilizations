@@ -1,4 +1,5 @@
 import type { Ruleset } from "../ruleset/schema";
+import { eraOf } from "../eras/table";
 import { politicalEffects } from "../politics/structures";
 import type { YearStepHandler } from "../year/pipeline";
 import { withSummary } from "../year/state";
@@ -156,7 +157,11 @@ export function adoptionIndicator(entry: AdoptionShare, ruleset: Ruleset): strin
 export const adoption: YearStepHandler = {
   name: "adoption",
   run(state, { ruleset }) {
-    const skills = withBandWidth(state.skills ?? [], politicalEffects(state, ruleset).bandWidth);
+    // The era narrows every band; a political structure can widen or narrow them further.
+    const skills = withBandWidth(
+      state.skills ?? [],
+      eraOf(state, state.world.era).bandNarrowing * politicalEffects(state, ruleset).bandWidth,
+    );
     if (skills.length === 0) return state;
     const shares = computeAdoptionShares(state.characters, skills, state.world.era);
     const risk = adoptionRiskModifier(shares, ruleset);

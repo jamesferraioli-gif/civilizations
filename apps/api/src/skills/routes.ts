@@ -7,7 +7,7 @@ import {
   loadSkillCatalogue,
   longestLifeEver,
 } from "@civ/db";
-import type { SkillDef } from "@civ/rules";
+import { type SkillDef, isSkillActive } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { optionalUser } from "../auth/plugin";
 
@@ -16,12 +16,16 @@ export interface SkillsDeps {
   now?: () => Date;
 }
 
+const FIRST_ERA = 1;
+
 /** How long the public catalogue is served from memory. */
 const CATALOGUE_CACHE_MS = 60_000;
 
 /** A skill as anyone may see it. The whole catalogue is public; nothing here is about a player. */
-const publicSkill = (skill: SkillDef) => ({
+const publicSkill = (skill: SkillDef, worldEra: number) => ({
   id: skill.id,
+  // False for a skill from an era the civilization does not hold: it does nothing until then.
+  active: isSkillActive(skill, worldEra),
   name: skill.name,
   era: skill.era,
   role: skill.role,
@@ -90,7 +94,12 @@ export function installSkills(app: FastifyInstance, deps: SkillsDeps): void {
     app.get("/api/skills", { preHandler: optionalUser }, async (_request, reply) => {
       const at = now().getTime();
       if (!cached || at - cached.at >= CATALOGUE_CACHE_MS) {
-        cached = { at, body: { skills: (await loadSkillCatalogue(db)).map(publicSkill) } };
+        // The active world's era decides which skills do anything. With no world, the first.
+        const era = (await loadAdoption(db))?.era ?? FIRST_ERA;
+        cached = {
+          at,
+          body: { skills: (await loadSkillCatalogue(db)).map((skill) => publicSkill(skill, era)) },
+        };
       }
       reply.header("cache-control", "public, max-age=60");
       return cached.body;

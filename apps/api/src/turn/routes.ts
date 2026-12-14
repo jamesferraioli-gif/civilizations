@@ -122,6 +122,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       learnFromYear: turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
       childhoodYears,
       otherRegionCount: turn.otherRegions.length,
+      era: turn.world.era,
     });
 
   /** True once the year's deadline has passed or the resolver has started on it. */

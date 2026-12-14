@@ -178,6 +178,15 @@ One run of the game, from the Stone Age until its population reaches zero.
 | `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.                |
 | `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.              |
 | `sized_for`                 | integer          | The people the world was sized for when it opened after a wipe-out. Null: ordinary size. |
+| `era_started_year`          | integer          | The year the current era began, or was fallen back into. Null reads as year 1.           |
+| `transition_start_year`     | integer          | The year the transition in progress began. Null when there is none.                      |
+| `transition_era`            | integer          | The era that transition is into.                                                         |
+| `transition_sync_score`     | double precision | 0 to 1: how much of the gateway skill was taken up together. Fixed when the era began.   |
+| `years_below_floor`         | integer          | Years in a row below the era's upkeep floor. 0 in any year above it.                     |
+| `floor_status`              | text             | `above` or `below`, as of the last year resolved.                                        |
+| `regression_count`          | integer          | How many times this world has fallen back an era.                                        |
+| `highest_era_reached`       | integer          | The furthest era this world has held.                                                    |
+| `accumulated_industry`      | double precision | Industrial output added up since the Industrial era, for the Present's climate rule.     |
 | `started_at`                | timestamptz      |                                                                                          |
 | `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                                    |
 | `final_record`              | jsonb            | Written once when the world ends.                                                        |
@@ -420,6 +429,32 @@ A year pays a character at most once for each reason: a unique index on
 `(character_id, year, reason)` refuses a second row, except for `donation`. Gold is
 returned only by routes under `/api/me`. `lineages.titles`, the array from the first
 schema, is no longer written; titles live in `lineage_titles`.
+
+### eras
+
+Added by the Eras parts (migration `0013_eras`). The era table: one row for each of the 15
+eras, keyed by `number`. Seeded from `packages/rules` on every deploy, after the skills, and
+the seed fails with a named error if a row disagrees with the skill catalogue. See
+`docs/era-tuning.md` for every value.
+
+| Column                                       | Notes                                                                 |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `number`, `name`                             | 1 to 15, in order.                                                    |
+| `gateway_skill_id`                           | The skill that opens the era. Null for the Stone Age.                 |
+| `knowledge_target`, `gateway_share`          | What entering the era needs.                                          |
+| `min_years`                                  | How long the era lasts at least before the next can begin.            |
+| `floor_population`, `floor_share`            | The upkeep floor: fall below either for five years and the era falls. |
+| `transition_risk`                            | What the era's transition puts at risk, in words. Never empty.        |
+| `transition_size_min`, `transition_size_max` | The share of the living its die-off takes, before luck.               |
+| `band_narrowing`                             | What every skill's safe band is multiplied by in this era.            |
+| `core_skill_ids`, `new_skill_ids`            | The skills that keep the era going, and the skills it opens.          |
+
+Also added: `characters.skill_since_year`, the year a character took up their present skill
+(cleared on death). It is how the game tells a skill everyone took up together from one that
+spread over years. Public, like the skill itself.
+
+Nothing in these tables or columns says when a transition's die-off will come: it is rolled
+each year and never stored.
 
 ## What later parts are expected to add
 

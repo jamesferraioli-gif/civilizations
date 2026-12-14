@@ -14,6 +14,7 @@ import {
 } from "../../lib/world";
 import { QueryProvider } from "../query-provider";
 import { DeadlineCountdown, useServerNow } from "../turn/deadline-countdown";
+import { EraPanel } from "./era-panel";
 import { PoliticsPanel } from "./politics-panel";
 import { type Loaded, useWorldQuery, useYearResolved } from "./use-world";
 
@@ -129,6 +130,8 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
           </span>
         </p>
       )}
+
+      <EraPanel />
 
       <Warnings warnings={data.warnings ?? []} />
 

@@ -329,11 +329,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("births and the rebirth queue", (
     );
     clearRulesetCache();
     // The world entered era 2 in the year just resolved.
-    await database.sql`update worlds set era = 2 where id = ${worldId}`;
     await database.sql`
-      insert into year_results (world_id, year, summary) values
-        (${worldId}, ${YEAR - 2}, '{"era": 1}'),
-        (${worldId}, ${YEAR - 1}, '{"era": 2}')
+      update worlds set era = 2, era_started_year = ${YEAR - 1}, highest_era_reached = 2
+      where id = ${worldId}
     `;
     await living(await lineages("alive", 200));
     await enqueue(await lineages("waiting", 500), "2026-12-01T00:00:00Z");

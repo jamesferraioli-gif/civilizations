@@ -1,14 +1,17 @@
 import {
+  ERA_TABLE,
+  type EraDef,
   GOAL_CATALOGUE,
   type GoalDef,
   SKILL_CATALOGUE,
   type SkillDef,
   parseGoalCatalogue,
+  checkEraTable,
   parseSkillCatalogue,
 } from "@civ/rules";
 import { asc, notInArray, sql } from "drizzle-orm";
 import type { Executor } from "./client";
-import { goals, skills } from "./schema";
+import { eras, goals, skills } from "./schema";
 
 /**
  * The skill and goal catalogues: seeded from the rules package, read back for
@@ -22,11 +25,18 @@ import { goals, skills } from "./schema";
  */
 export async function seedCatalogues(
   db: Executor,
-  catalogue: { skills?: readonly SkillDef[]; goals?: readonly GoalDef[] } = {},
-): Promise<{ skills: number; goals: number }> {
+  catalogue: {
+    skills?: readonly SkillDef[];
+    goals?: readonly GoalDef[];
+    eras?: readonly unknown[];
+  } = {},
+): Promise<{ skills: number; goals: number; eras: number }> {
   // Validated before anything is written: a bad role or band fails here, by name.
   const skillRows = parseSkillCatalogue(catalogue.skills ?? SKILL_CATALOGUE);
   const goalRows = parseGoalCatalogue(catalogue.goals ?? GOAL_CATALOGUE);
+  // The era table must agree with the skills: an era whose skill list does not
+  // match the catalogue, or with no transition risk, fails here with its name.
+  const eraRows = checkEraTable(catalogue.eras ?? ERA_TABLE, skillRows);
 
   if (skillRows.length > 0) {
     await db
@@ -75,7 +85,30 @@ export async function seedCatalogues(
         ),
       );
   }
-  return { skills: skillRows.length, goals: goalRows.length };
+  if (eraRows.length > 0) {
+    await db
+      .insert(eras)
+      .values(eraRows)
+      .onConflictDoUpdate({
+        target: eras.number,
+        set: {
+          name: sql`excluded.name`,
+          gatewaySkillId: sql`excluded.gateway_skill_id`,
+          knowledgeTarget: sql`excluded.knowledge_target`,
+          gatewayShare: sql`excluded.gateway_share`,
+          minYears: sql`excluded.min_years`,
+          floorPopulation: sql`excluded.floor_population`,
+          floorShare: sql`excluded.floor_share`,
+          transitionRisk: sql`excluded.transition_risk`,
+          transitionSizeMin: sql`excluded.transition_size_min`,
+          transitionSizeMax: sql`excluded.transition_size_max`,
+          bandNarrowing: sql`excluded.band_narrowing`,
+          coreSkillIds: sql`excluded.core_skill_ids`,
+          newSkillIds: sql`excluded.new_skill_ids`,
+        },
+      });
+  }
+  return { skills: skillRows.length, goals: goalRows.length, eras: eraRows.length };
 }
 
 /** The whole skill catalogue, in era order. */
@@ -114,4 +147,9 @@ export async function loadAllGoals(db: Executor): Promise<Map<string, GoalDef>> 
       },
     ]),
   );
+}
+
+/** The era table, first era first. Empty before it is seeded: the rules then use their own. */
+export async function loadEraTable(db: Executor): Promise<EraDef[]> {
+  return db.select().from(eras).orderBy(asc(eras.number));
 }

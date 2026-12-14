@@ -17,6 +17,8 @@ export interface Skill {
   safe_band_max: number;
   is_gateway: boolean;
   is_starting: boolean;
+  /** False for a skill from an era the civilization does not hold: it does nothing until then. */
+  active?: boolean;
 }
 
 /** GET /api/world/adoption. Public. */

@@ -65,7 +65,12 @@ export interface AvailabilityInput {
   childhoodYears: number;
   /** How many discovered regions exist besides the one the character lives in. */
   otherRegionCount: number;
+  /** The world's era. 1 is the Stone Age. */
+  era: number;
 }
+
+/** The first era in which anything can be built. */
+const FIRST_BUILDING_ERA = 2;
 
 const years = (count: number) => `${count} ${count === 1 ? "year" : "years"}`;
 
@@ -79,9 +84,11 @@ function disabledReason(action: ActionType, input: AvailabilityInput): string | 
       return input.otherRegionCount === 0
         ? "There is nowhere to migrate to yet. Only one region has been discovered"
         : null;
-    // Build needs a project to work on. Until shared projects exist it is
-    // allowed with no target, and stored as chosen.
+    // Nothing is built in the Stone Age. From the next era on, Build needs a
+    // project to work on; until shared projects exist it is allowed with no
+    // target, and stored as chosen.
     case "build":
+      return input.era < FIRST_BUILDING_ERA ? "Nothing can be built in the Stone Age" : null;
     case "work":
     case "explore":
     case "rest":

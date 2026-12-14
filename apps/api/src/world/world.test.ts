@@ -392,6 +392,188 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
     });
   });
 
+  describe("GET /api/world/era", () => {
+    /** Gives the first `count` of the crowd a skill, taken up in year 3. */
+    const skilled = (count: number, skillId: string) => database.sql`
+      update characters set skill_id = ${skillId}, skill_level = 1, skill_since_year = 3
+      where id in (select id from characters where died_year is null order by id limit ${count})
+    `;
+    const era = async () => (await get("/api/world/era")).json();
+    /** Replaces what the last resolved year published. */
+    const lastYear = (summary: object) => database.sql`
+      update year_results set summary = ${JSON.stringify(summary)}::jsonb where year = ${YEAR - 1}
+    `;
+
+    it("is public, and shows the three conditions for the next era", async () => {
+      await crowd(100);
+      await skilled(22, "farming");
+      await database.sql`update worlds set knowledge = 2`;
+      const response = await get("/api/world/era");
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body).toMatchObject({
+        year: YEAR,
+        era: { number: 1, name: "Stone Age" },
+        highest_era: 1,
+        regressions: 0,
+        transition: { state: "none" },
+        // The Stone Age has no floor.
+        upkeep: null,
+      });
+      expect(body.next).toEqual({
+        number: 2,
+        name: "Agricultural",
+        held_before: false,
+        knowledge: { have: 2, need: 4, percent: 50, met: false },
+        gateway: { skill_id: "farming", skill: "Farming", share: 0.22, required: 0.3, met: false },
+        years: { in_era: YEAR, minimum: 10, met: true },
+      });
+      expect(body.summary).toBe("Farming adoption at 22% of the 30% the next era needs");
+    });
+
+    it("reads 450 of 900 knowledge as 50%, and never more than 100%", async () => {
+      await crowd(10);
+      // Sized for many more people, so the target is far larger.
+      await database.sql`update worlds set knowledge = 450, sized_for = 225000`;
+      expect((await era()).next.knowledge).toEqual({
+        have: 450,
+        need: 900,
+        percent: 50,
+        met: false,
+      });
+      await database.sql`update worlds set knowledge = 5000`;
+      expect((await era()).next.knowledge).toMatchObject({ percent: 100, met: true });
+    });
+
+    it("shows a transition in progress as a risk word, with the summary line", async () => {
+      await crowd(100);
+      await skilled(68, "farming");
+      await database.sql`
+        update worlds set era = 2, era_started_year = ${YEAR - 2}, highest_era_reached = 2,
+          transition_start_year = ${YEAR - 2}, transition_era = 2, transition_sync_score = 0.8
+      `;
+      await lastYear({ attrition: { transitionNow: { level: "elevated", year: 2 } } });
+      const body = await era();
+      expect(body.transition).toEqual({
+        state: "in_progress",
+        at_risk: "Famine",
+        risk: "elevated",
+        gateway: { skill: "Farming", share: 0.68 },
+      });
+      expect(body.summary).toBe("Farming adoption at 68%, transition risk elevated");
+      for (const level of ["low", "high", "severe"]) {
+        await lastYear({ attrition: { transitionNow: { level } } });
+        expect((await era()).transition.risk).toBe(level);
+      }
+    });
+
+    it("never says when a transition's die-off will come: no date, countdown, chance or year of it", async () => {
+      await crowd(100);
+      await skilled(40, "farming");
+      await database.sql`
+        update worlds set era = 2, era_started_year = ${YEAR - 4}, highest_era_reached = 2,
+          transition_start_year = ${YEAR - 4}, transition_era = 2, transition_sync_score = 1
+      `;
+      await lastYear({ attrition: { transitionNow: { level: "high", year: 4 } } });
+      const response = await get("/api/world/era");
+      expect(Object.keys(response.json().transition).sort()).toEqual([
+        "at_risk",
+        "gateway",
+        "risk",
+        "state",
+      ]);
+      for (const hidden of [
+        "chance",
+        "countdown",
+        "sync",
+        "start_year",
+        "resolve",
+        "luck",
+        "toll",
+      ]) {
+        expect(response.body.toLowerCase(), hidden).not.toContain(hidden);
+      }
+      // The same answer however long the transition has lasted.
+      await database.sql`update worlds set transition_start_year = ${YEAR - 8}`;
+      expect((await get("/api/world/era")).json().transition).toEqual(response.json().transition);
+    });
+
+    it("shows what entering the next era would put at risk, as a word", async () => {
+      await crowd(50);
+      await lastYear({ eraProgress: { number: 1, prospect: "high" } });
+      expect((await era()).prospect).toEqual({ at_risk: "Famine", risk: "high" });
+      // An outlook worked out for another era is not shown.
+      await database.sql`update worlds set era = 2, highest_era_reached = 2`;
+      expect((await era()).prospect).toBeNull();
+    });
+
+    it("shows the margin above the upkeep floor, and the years spent below it", async () => {
+      await crowd(140);
+      await skilled(20, "farming");
+      await database.sql`update worlds set era = 2, era_started_year = 2, highest_era_reached = 2`;
+      // The Agricultural floor: 20 people, a tenth holding its skills.
+      expect((await era()).upkeep).toEqual({
+        status: "above",
+        population: { have: 140, need: 20, margin: 120 },
+        core_skills: { share: 20 / 140, required: 0.1, margin: 4 },
+        years_below: 0,
+        years_to_fall: 5,
+        falls_to: "Stone Age",
+      });
+      await database.sql`update characters set skill_id = null, skill_level = 0`;
+      await database.sql`update worlds set years_below_floor = 3, floor_status = 'below'`;
+      expect((await era()).upkeep).toMatchObject({
+        status: "below",
+        core_skills: { share: 0, margin: -10 },
+        years_below: 3,
+        years_to_fall: 5,
+      });
+    });
+
+    it("says when an era was held before, and regains it after fewer years", async () => {
+      await crowd(100);
+      await database.sql`
+        update worlds set era = 2, era_started_year = ${YEAR - 4}, highest_era_reached = 3,
+          regression_count = 1
+      `;
+      const body = await era();
+      expect(body).toMatchObject({ highest_era: 3, regressions: 1 });
+      expect(body.next).toMatchObject({
+        name: "Bronze Age",
+        held_before: true,
+        years: { in_era: 5, minimum: 5, met: true },
+      });
+    });
+
+    it("holds nothing about any player: no action, dilemma answer, gold or character", async () => {
+      const ash = await user("Ash");
+      await alive(ash);
+      await database.sql`update characters set gold = 777`;
+      const signedOut = await get("/api/world/era");
+      const signedIn = await get("/api/world/era", ash);
+      expect(signedIn.json()).toEqual(signedOut.json());
+      for (const hidden of ["gold", "777", "action", "dilemma", "character", "lineage", "ash"]) {
+        expect(signedOut.body.toLowerCase(), hidden).not.toContain(hidden);
+      }
+      expect(Object.keys(signedOut.json()).sort()).toEqual([
+        "era",
+        "highest_era",
+        "next",
+        "prospect",
+        "regressions",
+        "summary",
+        "transition",
+        "upkeep",
+        "year",
+      ]);
+    });
+
+    it("answers 503 when there is no world", async () => {
+      await database.sql`update worlds set status = 'ended', ended_at = now()`;
+      expect((await get("/api/world/era")).statusCode).toBe(503);
+    });
+  });
+
   describe("GET /api/me/queue", () => {
     it("shows position, queue length and the projected birth year against the current year", async () => {
       await crowd(100);
@@ -688,6 +870,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
     it("lets a signed-out visitor read every public route and none of the private ones", async () => {
       for (const url of [
         "/api/world/dashboard",
+        "/api/world/era",
         "/health",
         "/health/tick",
         "/api/auth/providers",
