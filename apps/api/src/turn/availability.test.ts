@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actionAvailability } from "./availability";
 
-const base = { worldYear: 10, learnFromYear: 4, childhoodYears: 3, otherRegionCount: 1 };
+const base = { worldYear: 10, learnFromYear: 4, childhoodYears: 3, otherRegionCount: 1, era: 2 };
 const find = (input: typeof base, action: string) =>
   actionAvailability(input).find((entry) => entry.action_type === action)!;
 
@@ -52,6 +52,20 @@ describe("action availability", () => {
       expect(entry.risk_note.length).toBeGreaterThan(5);
       expect(`${entry.effect} ${entry.risk_note}`).not.toMatch(/[0-9]/);
     }
+  });
+
+  it("disables Build in the Stone Age, and in no later era", () => {
+    const build = find({ ...base, era: 1 }, "build");
+    expect(build.enabled).toBe(false);
+    expect(build.reason).toBe("Nothing can be built in the Stone Age");
+    // Nothing else is locked by the era.
+    expect(
+      actionAvailability({ ...base, era: 1 })
+        .filter((entry) => !entry.enabled)
+        .map((entry) => entry.action_type),
+    ).toEqual(["build"]);
+    for (const era of [2, 3, 15])
+      expect(find({ ...base, era }, "build").enabled, `era ${era}`).toBe(true);
   });
 
   it("disables Migrate while there is only one region", () => {

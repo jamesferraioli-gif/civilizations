@@ -51,12 +51,21 @@ export function worldScale(ruleset: Ruleset, sizedFor?: number | null): number {
 
 /** Whether a year falls in the baby boom at the start of a new era (never era 1). */
 export function isNewAge(
-  world: { year: number; era: number; eraStartedYear?: number | null },
+  world: {
+    year: number;
+    era: number;
+    eraStartedYear?: number | null;
+    transition?: { era: number } | null;
+  },
   ruleset: Ruleset,
 ): boolean {
   const started = world.eraStartedYear;
   if (world.era <= 1 || started === null || started === undefined) return false;
-  return world.year - started < ruleset.births.newAgeYears;
+  // The boom lasts the era's first years, and as long as its transition does.
+  if (world.transition && world.transition.era === world.era) return true;
+  // The era began during the year `started`, after that year's births: the boom
+  // is counted from the year after.
+  return world.year > started && world.year - started <= ruleset.births.newAgeYears;
 }
 
 /**

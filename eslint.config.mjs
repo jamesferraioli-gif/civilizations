@@ -24,6 +24,7 @@ const numbersAllowed = [
   "packages/rules/src/skills/catalogue.ts",
   "packages/rules/src/goals/catalogue.ts",
   "packages/rules/src/politics/catalogue.ts",
+  "packages/rules/src/eras/catalogue.ts",
 ];
 
 const pureMessage =

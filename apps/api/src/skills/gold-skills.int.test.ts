@@ -101,6 +101,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("gold and skills, through the API
       expect(skills).toHaveLength(54);
       expect(skills.find((skill: { id: string }) => skill.id === "farming")).toEqual({
         id: "farming",
+        // The next era's gateway skill works from the era before.
+        active: true,
         name: "Farming",
         era: 2,
         role: "producer",
@@ -114,6 +116,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("gold and skills, through the API
         is_gateway: true,
         is_starting: false,
       });
+      // In the Stone Age only its own skills and the next era's gateway do anything.
+      const active = skills
+        .filter((skill: { active: boolean }) => skill.active)
+        .map((skill: { id: string }) => skill.id);
+      expect(active).toEqual(
+        skills
+          .filter((skill: { era: number; id: string }) => skill.era === 1 || skill.id === "farming")
+          .map((skill: { id: string }) => skill.id),
+      );
       // The same for a signed-in player: the catalogue never changes with who asks.
       expect((await get("/api/skills", rich)).json()).toEqual(response.json());
       expect(response.body).not.toMatch(/gold|lineage|character/i);

@@ -6,6 +6,7 @@ import {
   outputMultiplier as skillOutput,
   startingSkill,
 } from "../skills/effects";
+import { inTransition } from "../eras/transition";
 import { politicalEffects } from "../politics/structures";
 import { crowdingCapacity } from "./attrition";
 import { resolveExplore } from "./explore";
@@ -210,8 +211,11 @@ export function tallyYear(
     );
   const living = livingCharacters(state);
   const { era, year, outputMultiplier, outputPenaltyUntilYear } = state.world;
-  const multiplier =
+  const penalty =
     outputPenaltyUntilYear !== null && year <= outputPenaltyUntilYear ? outputMultiplier : 1;
+  // While a transition lasts, the new era's tools raise output.
+  const multiplier =
+    penalty * (inTransition(state.world) ? ruleset.eras.transition.outputMultiplier : 1);
 
   const actionCounts = Object.fromEntries(YEAR_ACTION_TYPES.map((action) => [action, 0])) as Record<
     YearActionType,

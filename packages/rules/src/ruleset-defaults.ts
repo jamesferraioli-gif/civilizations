@@ -148,6 +148,53 @@ export const RULESET_DEFAULTS = {
     cap: 3, // placeholder
   },
 
+  // Eras: how a transition into a new era runs, and how a civilization falls back.
+  // The era table itself (targets, shares, years, floors, sizes) is data in
+  // packages/rules/src/eras/catalogue.ts. Every value here is a placeholder.
+  eras: {
+    transition: {
+      // The die-off cannot come in the year the era begins. From the second
+      // year its chance is base + growth for each year since, and by the
+      // tenth it is certain: never a date, only a chance that keeps rising.
+      firstYear: 2,
+      baseChance: 0.14,
+      growthPerYear: 0.06,
+      certainFromYear: 10,
+      // While the transition lasts, a new era's tools raise output.
+      outputMultiplier: 1.25,
+      // Gateway holders who took the skill within this many years count as synchronised.
+      syncWindowYears: 2,
+      syncWeight: 1,
+      ruleWeight: 1,
+    },
+    regression: {
+      yearsBelowFloor: 5,
+      knowledgeLoss: 0.5,
+      // An era held before is regained without waiting out its full length.
+      reclimbMinYears: 5,
+    },
+    risk: { elevatedFrom: 0.25, highFrom: 0.5, severeFrom: 0.75 },
+  },
+
+  // What each era's transition puts at risk. One block for each era's rule.
+  transitionRules: {
+    stoneAge: { smallBand: 30, bufferYears: 1, threshold: 0.5 },
+    agricultural: { hunterFloor: 0.2, failedHarvestMultiplier: 3 },
+    bronzeAge: { producerFloor: 0.4 },
+    ironAge: { warfareFull: 0.4 },
+    classical: { adminBase: 0.05, adminPerFullness: 0.1 },
+    medieval: { medicineFloor: 0.05, densityHigh: 0.8 },
+    renaissance: { navigatorsLimit: 0.3, bubbleWeight: 0.5, diseaseWeight: 0.5 },
+    industrial: { industryLimit: 0.5, publicHealthFloor: 0.05, densityHigh: 0.8 },
+    modern: { warfareFull: 0.2, nuclearFull: 0.1, tollMultiplier: 2 },
+    information: { allRegions: true },
+    present: { industryFromEra: 8, climateFull: 30, renewableOffset: 1 },
+    nearFuture: { producerFloor: 0.3, foodSkillLossFrom: 0.5 },
+    interplanetary: { offWorldFull: 0.5, ecosystemsFloor: 0.1 },
+    solar: { settlementsSafe: 4 },
+    interstellar: { governanceFloor: 0.05, shipsFull: 10 },
+  },
+
   // Computer-run lineages that fill out a world while few people are playing.
   // With 20 for each human: 1 human makes a world of 100, 10 make 210, 100 make
   // 2,100, and from 477 humans the total stays at 10,000 while they make room.

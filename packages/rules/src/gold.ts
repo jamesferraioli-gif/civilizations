@@ -147,6 +147,8 @@ export const learning: YearStepHandler = {
         gold: character.gold - check.cost,
         skillId: check.skillId,
         skillLevel: check.level,
+        // When a skill is first taken up: how synchronised an era's arrival was is read from it.
+        skillSinceYear: check.level === 1 ? state.world.year : character.skillSinceYear,
       };
     });
 

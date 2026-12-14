@@ -18,5 +18,6 @@ export * from "./skills";
 export * from "./goals";
 export * from "./politics";
 export * from "./bots";
+export * from "./eras";
 export * from "./gold";
 export * from "./lineage-record";

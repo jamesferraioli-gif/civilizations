@@ -57,6 +57,37 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
 /**
+ * The era table. Owned by the part "Era table and tuning data". Seeded from the
+ * rules package on every deploy, one row for each of the fifteen eras, keyed by
+ * its number. Everything here is public.
+ */
+export const eras = pgTable(
+  "eras",
+  {
+    number: integer("number").primaryKey(),
+    name: text("name").notNull(),
+    // Null for the first era only.
+    gatewaySkillId: text("gateway_skill_id").references(() => skills.id, { onDelete: "restrict" }),
+    knowledgeTarget: doublePrecision("knowledge_target").notNull(),
+    gatewayShare: doublePrecision("gateway_share").notNull(),
+    minYears: integer("min_years").notNull(),
+    floorPopulation: doublePrecision("floor_population").notNull(),
+    floorShare: doublePrecision("floor_share").notNull(),
+    transitionRisk: text("transition_risk").notNull(),
+    transitionSizeMin: doublePrecision("transition_size_min").notNull(),
+    transitionSizeMax: doublePrecision("transition_size_max").notNull(),
+    bandNarrowing: doublePrecision("band_narrowing").notNull(),
+    coreSkillIds: text("core_skill_ids").array().notNull(),
+    newSkillIds: text("new_skill_ids").array().notNull(),
+  },
+  (t) => [
+    check("eras_number_positive", sql`${t.number} >= 1`),
+    check("eras_risk_named", sql`length(trim(${t.transitionRisk})) > 0`),
+    check("eras_sizes_in_order", sql`${t.transitionSizeMin} <= ${t.transitionSizeMax}`),
+  ],
+);
+
+/**
  * The skill catalogue. Owned by the part "Skill catalogue data". Seeded from the
  * rules package on every deploy, keyed by a stable text id such as `farming`.
  * Everything here is public.
@@ -211,6 +242,21 @@ export const worlds = pgTable(
     // its cap is never below this, and its land and tribal limits scale with
     // it. Null for a world of the ordinary size.
     sizedFor: integer("sized_for"),
+    // The first year of the present era. Null for a world that has never changed era.
+    eraStartedYear: integer("era_started_year"),
+    // The transition into the present era, while its die-off has not come.
+    // All three are null when no transition is in progress. No date is stored
+    // for the die-off: there is none.
+    transitionStartYear: integer("transition_start_year"),
+    transitionEra: integer("transition_era"),
+    transitionSyncScore: doublePrecision("transition_sync_score"),
+    // The upkeep floor: years in a row below it, and how often the world has fallen.
+    yearsBelowFloor: integer("years_below_floor").notNull().default(0),
+    regressionCount: integer("regression_count").notNull().default(0),
+    floorStatus: text("floor_status").$type<"above" | "below">().notNull().default("above"),
+    highestEraReached: integer("highest_era_reached").notNull().default(1),
+    // Industrial output added up since the Industrial era, for the climate.
+    accumulatedIndustry: doublePrecision("accumulated_industry").notNull().default(0),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.
@@ -295,6 +341,9 @@ export const characters = pgTable(
     // Cleared on death, with the gold.
     skillId: text("skill_id").references(() => skills.id, { onDelete: "restrict" }),
     skillLevel: integer("skill_level").notNull().default(0),
+    // The year the present skill was first learned. Null with no skill, or for
+    // a skill learned before this was recorded.
+    skillSinceYear: integer("skill_since_year"),
     createdAt: createdAt(),
   },
   (t) => [

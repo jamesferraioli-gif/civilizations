@@ -6,6 +6,7 @@
  * and return a state, so a year can be replayed anywhere from the same inputs.
  */
 
+import type { EraDef } from "../eras/schema";
 import type { GoalDef, GoalProgress, GoalUpdate } from "../goals/schema";
 import type { GoldEntry } from "../gold";
 import type { PoliticsState } from "../politics/schema";
@@ -36,6 +37,8 @@ export interface YearCharacter {
   targetProjectId: number | null;
   /** The skill held when the year began, by catalogue id. Null or missing: none. */
   skillId?: string | null;
+  /** The year the present skill was first learned. Null or missing: not known. */
+  skillSinceYear?: number | null;
   /** 0 with no skill; 1 when first learned; one more for each upgrade. */
   skillLevel?: number;
   /** The first year this character may learn. Missing: no childhood lock. */
@@ -89,6 +92,19 @@ export interface YearLearned {
   /** The level now held. */
   level: number;
   cost: number;
+}
+
+/** A transition into an era, from the year the era began until its die-off comes. */
+export interface EraTransition {
+  /** The year the era began. */
+  startYear: number;
+  /** The era being entered. */
+  era: number;
+  /**
+   * How synchronised the gateway skill's adoption was, from 0 (taken up over
+   * many years) to 1 (everyone at once). Fixed when the era begins.
+   */
+  syncScore: number;
 }
 
 /** A cataclysm, as it is recorded. */
@@ -147,9 +163,32 @@ export interface YearState {
      * wipe-out. Missing or null: a world of the ordinary size.
      */
     sizedFor?: number | null;
+    /**
+     * The transition into the current era, while its die-off has not yet come.
+     * Null or missing: no transition is in progress. It holds no date for the
+     * die-off: there is none.
+     */
+    transition?: EraTransition | null;
+    /** Years in a row the civilization has been below its era's upkeep floor. */
+    yearsBelowFloor?: number;
+    /** How many times this world has fallen back an era. */
+    regressionCount?: number;
+    /** The furthest era this world has reached. */
+    highestEra?: number;
+    /**
+     * Industrial output added up since the Industrial era began, as shares of
+     * the living, year on year. The Present era's climate stress reads it.
+     */
+    accumulatedIndustry?: number;
+    /** True once a Library stands: knowledge is kept through a fall. No project exists yet. */
+    hasLibrary?: boolean;
   };
   /** Shared projects open to Build this year. Missing: there are none to build. */
   projects?: { open: number };
+  /** The era table. Missing or empty: the built-in table. */
+  eras?: readonly EraDef[];
+  /** Other worlds the civilization has settled. Missing: one planet, nobody off it. */
+  planets?: { offWorldShare: number; settlements: number; ships: number };
   /** The skill catalogue. Missing or empty: no skill does anything. */
   skills?: readonly SkillDef[];
   /** The goal catalogue, for judging progress. */

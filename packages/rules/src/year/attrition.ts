@@ -6,6 +6,16 @@ import { type YearState, killCharacters, livingCharacters, withSummary } from ".
 import { computeAdoptionShares, withBandWidth } from "../skills/adoption";
 import { politicalEffects } from "../politics/structures";
 import { computeSurvivalScores, survivalInputs } from "./survival";
+import { eraOf } from "../eras/table";
+import { transitionOutlook } from "../eras/transition";
+
+/**
+ * How wide every safe band is this year: the era narrows them, and a political
+ * structure can widen or narrow them further.
+ */
+export function bandWidthOf(state: YearState, ruleset: Ruleset): number {
+  return eraOf(state, state.world.era).bandNarrowing * politicalEffects(state, ruleset).bandWidth;
+}
 
 /**
  * Attrition: the die-offs a civilization brings on itself.
@@ -46,8 +56,27 @@ export type RiskLevel = "low" | "elevated" | "high";
 /** Everything the triggers look at. Built from the year's state; see triggerState. */
 export interface TriggerState {
   era: number;
-  /** The era transition in progress, if one is. Eras do not advance yet, so null for now. */
-  transition: { gatewaySkill: string; gatewayAdoption: number } | null;
+  /**
+   * The era transition in progress, if one is. Its chance and its toll are
+   * worked out from the era's own row and rule (see eras/transition.ts), not
+   * from the trigger settings the other four use.
+   */
+  transition: {
+    gatewaySkill: string;
+    gatewayAdoption: number;
+    /** 0 to 1: how lopsided the transition is. Missing: read from the adoption alone. */
+    severity?: number;
+    /** This year's chance that the die-off comes. Missing: from the trigger's settings. */
+    chance?: number;
+    /** The share of the living it is expected to take. Missing: from the trigger's range. */
+    expectedToll?: number;
+    /** The level shown, where it differs from the level the severity alone gives. */
+    level?: RiskLevel;
+    /** What the era's rule found, for the public calculation. */
+    label?: string;
+    /** The era's rule and how together the gateway skill was taken up, as recorded. */
+    rule?: TransitionFactor;
+  } | null;
   /** Each skill's share of the living and its safe band. There are no skills yet. */
   skills: readonly { name: string; share: number; bandMin: number; bandMax: number }[];
   /** Food in store and what the living eat in a year. */
@@ -71,6 +100,24 @@ export interface TriggerResult {
   level: RiskLevel;
   /** Plain words for the dashboard: the cause and the level, never a date. Null when inactive. */
   reason: string | null;
+  /** The toll this trigger brings when it is not read from the trigger's range. */
+  expectedToll?: number;
+  /** What lay behind it, for the public calculation. */
+  label?: string;
+  rule?: TransitionFactor;
+}
+
+/** What an era's transition rule found, kept with the die-off it sized. */
+export interface TransitionFactor {
+  era: number;
+  /** 0 to 1, from the era's own rule. */
+  factor: number;
+  label: string;
+  /** 0 to 1: how much of the gateway skill was taken up together. */
+  syncScore: number;
+  tollMultiplier?: number;
+  /** For example all_regions or food_skill_loss. */
+  flags?: string[];
 }
 
 const PERCENT = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
@@ -93,9 +140,13 @@ const BALANCED: Imbalance = { imbalance: 0, reason: () => "" };
  */
 export function eraTransitionImbalance(state: TriggerState): Imbalance {
   if (!state.transition) return BALANCED;
-  const { gatewaySkill, gatewayAdoption } = state.transition;
+  const { gatewaySkill, gatewayAdoption, severity } = state.transition;
   return {
-    imbalance: gatewayAdoption + gatewayAdoption,
+    // A transition is always a risk while it lasts, however well balanced.
+    imbalance:
+      severity === undefined
+        ? gatewayAdoption + gatewayAdoption
+        : Math.max(severity, Number.EPSILON),
     reason: (level) =>
       `${gatewaySkill} adoption at ${percent(gatewayAdoption)}, transition risk ${level}`,
   };
@@ -233,10 +284,12 @@ export function evaluateTriggers(
   return ATTRITION_TRIGGERS.map((trigger) => {
     const found = IMBALANCES[trigger](state, ruleset);
     const imbalance = Math.max(found.imbalance, 0);
-    const chance = triggerChance(trigger, imbalance, ruleset);
+    // The transition's chance rises with the years, not with the imbalance.
+    const transition = trigger === "era_transition" ? state.transition : null;
+    const chance = transition?.chance ?? triggerChance(trigger, imbalance, ruleset);
     const fired = stream(`attrition:${trigger}`).chance(chance);
     const active = imbalance > 0;
-    const level = riskLevel(imbalance, ruleset);
+    const level = transition?.level ?? riskLevel(imbalance, ruleset);
     return {
       trigger,
       active,
@@ -245,6 +298,9 @@ export function evaluateTriggers(
       fired: active && fired,
       level,
       reason: active ? found.reason(level) : null,
+      ...(transition?.expectedToll !== undefined ? { expectedToll: transition.expectedToll } : {}),
+      ...(transition?.label ? { label: transition.label } : {}),
+      ...(transition?.rule ? { rule: transition.rule } : {}),
     };
   });
 }
@@ -285,7 +341,13 @@ export function expectedToll(
 
 export interface AttritionSize {
   /** Each fired trigger's own expected toll. */
-  factors: { trigger: AttritionTrigger; imbalance: number; expectedToll: number }[];
+  factors: {
+    trigger: AttritionTrigger;
+    imbalance: number;
+    expectedToll: number;
+    label?: string;
+    rule?: TransitionFactor;
+  }[];
   /** The fired triggers' tolls added together, held to the stacking cap. */
   expectedToll: number;
   /** Between luckMin and luckMax. */
@@ -300,16 +362,22 @@ export interface AttritionSize {
  * luck can carry the toll past it.
  */
 export function sizeAttrition(
-  fired: readonly Pick<TriggerResult, "trigger" | "imbalance">[],
+  fired: readonly Pick<
+    TriggerResult,
+    "trigger" | "imbalance" | "expectedToll" | "label" | "rule"
+  >[],
   era: number,
   ruleset: Ruleset,
   rng: Rng,
 ): AttritionSize {
   const { luckMin, luckMax, stackingCap } = ruleset.attrition;
-  const factors = fired.map(({ trigger, imbalance }) => ({
-    trigger,
-    imbalance,
-    expectedToll: expectedToll(trigger, imbalance, era, ruleset),
+  const factors = fired.map((entry) => ({
+    trigger: entry.trigger,
+    imbalance: entry.imbalance,
+    // A transition brings its own toll, from its era's row and rule.
+    expectedToll: entry.expectedToll ?? expectedToll(entry.trigger, entry.imbalance, era, ruleset),
+    ...(entry.label ? { label: entry.label } : {}),
+    ...(entry.rule ? { rule: entry.rule } : {}),
   }));
   const sum = factors.reduce((total, factor) => total + factor.expectedToll, 0);
   const expected = Math.min(sum, stackingCap);
@@ -402,13 +470,35 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
         : character.regionId;
     people.set(here, (people.get(here) ?? 0) + 1);
   }
+  const outlook = transitionOutlook(state, ruleset);
   return {
     era: state.world.era,
-    transition: null,
+    transition: outlook
+      ? {
+          gatewaySkill: outlook.gatewaySkill,
+          gatewayAdoption: outlook.gatewayAdoption,
+          severity: outlook.severity,
+          chance: outlook.chance,
+          expectedToll: outlook.expectedToll,
+          // The dashboard's three levels: the era display has its own fourth.
+          level: outlook.level === "severe" ? "high" : outlook.level,
+          label: `${outlook.risk}. ${outlook.rule.label}`,
+          rule: {
+            era: outlook.era,
+            factor: outlook.rule.factor,
+            label: outlook.rule.label,
+            syncScore: outlook.syncScore,
+            ...(outlook.rule.tollMultiplier !== undefined
+              ? { tollMultiplier: outlook.rule.tollMultiplier }
+              : {}),
+            ...(outlook.rule.flags ? { flags: outlook.rule.flags } : {}),
+          },
+        }
+      : null,
     // Only skills whose band is judged in this era can add risk.
     skills: computeAdoptionShares(
       state.characters,
-      withBandWidth(state.skills ?? [], politicalEffects(state, ruleset).bandWidth),
+      withBandWidth(state.skills ?? [], bandWidthOf(state, ruleset)),
       state.world.era,
     )
       .filter((entry) => entry.judged)
@@ -438,10 +528,26 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
  */
 export const attrition: YearStepHandler = {
   name: "attrition",
-  run(state, { ruleset, stream }): YearState {
+  run(given, { ruleset, stream }): YearState {
+    let state = given;
     const triggers = evaluateTriggers(triggerState(state, ruleset), ruleset, stream);
     const fired = triggers.filter((result) => result.fired);
     const size = sizeAttrition(fired, state.world.era, ruleset, stream("attrition-luck"));
+    // The transition as the dashboard may show it: a level and what is at risk.
+    const outlook = transitionOutlook(state, ruleset);
+    const transitionNow = outlook
+      ? {
+          era: outlook.eraName,
+          risk: outlook.risk,
+          level: outlook.level,
+          year: outlook.year,
+          gatewaySkill: outlook.gatewaySkill,
+          gatewayAdoption: outlook.gatewayAdoption,
+        }
+      : null;
+    // The transition's die-off ends the transition: it comes once.
+    const resolved = fired.some((result) => result.trigger === "era_transition");
+    if (resolved) state = { ...state, world: { ...state.world, transition: null } };
     const risks = triggers
       .filter((result) => result.active)
       .map(({ trigger, level, reason }) => ({ trigger, level, reason }));
@@ -452,6 +558,7 @@ export const attrition: YearStepHandler = {
         fired: [],
         toll: 0,
         deaths: 0,
+        ...(transitionNow ? { transitionNow } : {}),
       });
     }
 
@@ -483,6 +590,11 @@ export const attrition: YearStepHandler = {
         fired: fired.map((result) => result.trigger),
         toll: size.finalToll,
         deaths: dead.length,
+        ...(transitionNow && !resolved ? { transitionNow } : {}),
+        // What lay behind a transition's die-off, in the era's own words.
+        ...(resolved
+          ? { transition: fired.find((result) => result.trigger === "era_transition")?.label }
+          : {}),
       },
     );
   },

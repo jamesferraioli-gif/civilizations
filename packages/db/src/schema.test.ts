@@ -51,8 +51,25 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "region_id",
     "skill_id",
     "skill_level",
+    "skill_since_year",
     "status",
     "world_id",
+  ],
+  eras: [
+    "band_narrowing",
+    "core_skill_ids",
+    "floor_population",
+    "floor_share",
+    "gateway_share",
+    "gateway_skill_id",
+    "knowledge_target",
+    "min_years",
+    "name",
+    "new_skill_ids",
+    "number",
+    "transition_risk",
+    "transition_size_max",
+    "transition_size_min",
   ],
   goals: ["condition", "description", "era", "id", "retired", "reward"],
   gold_entries: ["amount", "character_id", "created_at", "id", "reason", "year"],
@@ -106,10 +123,14 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   tick_runs: ["error", "finished_at", "id", "started_at", "status", "steps", "world_id", "year"],
   users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
   worlds: [
+    "accumulated_industry",
     "current_year",
     "ended_at",
     "era",
+    "era_started_year",
     "final_record",
+    "floor_status",
+    "highest_era_reached",
     "id",
     "knowledge",
     "last_cataclysm_year",
@@ -117,11 +138,16 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "output_multiplier",
     "output_penalty_until_year",
     "politics",
+    "regression_count",
     "seed",
     "sized_for",
     "stability",
     "started_at",
     "status",
+    "transition_era",
+    "transition_start_year",
+    "transition_sync_score",
+    "years_below_floor",
   ],
   year_results: ["id", "resolved_at", "summary", "world_id", "year"],
 };
@@ -397,6 +423,10 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0013_eras");
+    expect(Object.keys(await publicColumns())).not.toContain("eras");
+    expect((await publicColumns()).worlds).not.toContain("years_below_floor");
+    expect((await publicColumns()).characters).not.toContain("skill_since_year");
     expect(await rollbackLatest(sql)).toBe("0012_world-size");
     expect((await publicColumns()).worlds).not.toContain("sized_for");
     expect(await rollbackLatest(sql)).toBe("0011_bots");

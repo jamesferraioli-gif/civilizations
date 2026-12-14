@@ -120,7 +120,9 @@ describe("dashboard", () => {
     expect(screen.getByText(/Deaths: 20 of famine, 10 of sickness\./)).toBeTruthy();
     expect(screen.getByText("1,240 people living here")).toBeTruthy();
     // It asks for nothing but public totals: the world's, and each skill's share.
-    expect(new Set(requested)).toEqual(new Set(["/api/world/dashboard", "/api/world/adoption"]));
+    expect(new Set(requested)).toEqual(
+      new Set(["/api/world/dashboard", "/api/world/adoption", "/api/world/era"]),
+    );
   });
 
   it("shows food in store, knowledge and stability", async () => {

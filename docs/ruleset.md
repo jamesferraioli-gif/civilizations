@@ -341,6 +341,73 @@ decisions: each year each one plays a living human's turn. See `docs/bots.md`.
 | `yearlyGrowth` | 0.1     | share    | The most added in one year, as a share of every lineage already in the game.         |
 | `minPerYear`   | 2       | lineages | Added in a year regardless, while more are wanted.                                   |
 
+### eras
+
+How eras are entered, how their transitions end and how they are lost. The numbers that
+belong to one era each (knowledge target, gateway share, minimum years, floor, die-off
+size) are not here: they are the era table, in `docs/era-tuning.md`.
+
+| Parameter                     | Default | Unit       | Meaning                                                                                 |
+| ----------------------------- | ------- | ---------- | --------------------------------------------------------------------------------------- |
+| `transition.firstYear`        | 2       | year       | The first year of a transition in which its die-off can come. The era begins in year 1. |
+| `transition.baseChance`       | 0.14    | chance     | The chance in that first year.                                                          |
+| `transition.growthPerYear`    | 0.06    | chance     | Added to the chance each year after.                                                    |
+| `transition.certainFromYear`  | 10      | year       | From this year it comes without fail. Must be after `firstYear`.                        |
+| `transition.outputMultiplier` | 1.25    | multiplier | What everyone's output is multiplied by while a transition lasts.                       |
+| `transition.syncWindowYears`  | 2       | years      | Holders who took up the gateway skill within this many years count as "together".       |
+| `transition.syncWeight`       | 1       | weight     | The weight of synchrony in how large the die-off is.                                    |
+| `transition.ruleWeight`       | 1       | weight     | The weight of the era's own rule.                                                       |
+| `regression.yearsBelowFloor`  | 5       | years      | Years in a row below the era's floor that bring a fall of one era.                      |
+| `regression.knowledgeLoss`    | 0.5     | share      | Knowledge lost in a fall without a Library.                                             |
+| `regression.reclimbMinYears`  | 5       | years      | The minimum years before an era held before can be regained.                            |
+| `risk.elevatedFrom`           | 0.25    | severity   | From here the transition's risk reads "elevated".                                       |
+| `risk.highFrom`               | 0.5     | severity   | "high".                                                                                 |
+| `risk.severeFrom`             | 0.75    | severity   | "severe".                                                                               |
+
+While a transition lasts, births also run at the new-age rate (`births.newAgeMultiplier`).
+The transition's die-off takes its chance and size from here and the era table, not from
+`attrition.triggers.era_transition` or `attrition.transitionTollMin` and `Max`, which are
+no longer read for it.
+
+### transitionRules
+
+The thresholds inside each era's own imbalance rule. What each rule measures is in
+`docs/transition-rules.md`.
+
+| Parameter                              | Default | Meaning                                                                   |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------- |
+| `stoneAge.smallBand`                   | 30      | Below this many people a band is small. Scaled with the world.            |
+| `stoneAge.bufferYears`                 | 1       | Years of food in store that count as a buffer.                            |
+| `stoneAge.threshold`                   | 0.5     | The factor a small band with no buffer in a lean year must exceed.        |
+| `agricultural.hunterFloor`             | 0.2     | Herding and hunting together below this share is too few.                 |
+| `agricultural.failedHarvestMultiplier` | 3       | What the toll is multiplied by when the harvest fails on top.             |
+| `bronzeAge.producerFloor`              | 0.4     | Producers below this share is too few.                                    |
+| `ironAge.warfareFull`                  | 0.4     | The share of Warfare at which the rule reads its worst.                   |
+| `classical.adminBase`                  | 0.05    | Administration and Law needed in an empty land.                           |
+| `classical.adminPerFullness`           | 0.1     | Added as the land fills, up to its cap.                                   |
+| `medieval.medicineFloor`               | 0.05    | Medicine below this share is too thin.                                    |
+| `medieval.densityHigh`                 | 0.8     | People per place the land can hold at which crowding counts in full.      |
+| `renaissance.navigatorsLimit`          | 0.3     | Navigation above this share brings new diseases home.                     |
+| `renaissance.bubbleWeight`             | 0.5     | The weight of a banking bubble in the rule.                               |
+| `renaissance.diseaseWeight`            | 0.5     | The weight of new diseases.                                               |
+| `industrial.industryLimit`             | 0.5     | Manufacturing and Mining together above this share pollute.               |
+| `industrial.publicHealthFloor`         | 0.05    | Public health below this share leaves slums.                              |
+| `industrial.densityHigh`               | 0.8     | As for the Medieval rule.                                                 |
+| `modern.warfareFull`                   | 0.2     | The share of Warfare at which total war is at its worst.                  |
+| `modern.nuclearFull`                   | 0.1     | The share of Nuclear physics, likewise.                                   |
+| `modern.tollMultiplier`                | 2       | What the toll is multiplied by at its worst. The largest of any era.      |
+| `information.allRegions`               | true    | Whether a crash is flagged as reaching every region.                      |
+| `present.industryFromEra`              | 8       | The era from which industrial output starts adding up.                    |
+| `present.climateFull`                  | 30      | The accumulated industry at which climate stress is at its worst.         |
+| `present.renewableOffset`              | 1       | How much one holder of a clean skill takes back, against one of industry. |
+| `nearFuture.producerFloor`             | 0.3     | Producers below this share is too few.                                    |
+| `nearFuture.foodSkillLossFrom`         | 0.5     | The factor from which the loss of food-growing knowledge is flagged.      |
+| `interplanetary.offWorldFull`          | 0.5     | The share living off-world at which supply lines are fully exposed.       |
+| `interplanetary.ecosystemsFloor`       | 0.1     | Closed ecosystems below this share cannot keep them alive.                |
+| `solar.settlementsSafe`                | 4       | Settled worlds at which nothing rests on one of them.                     |
+| `interstellar.governanceFloor`         | 0.05    | Planetary governance below this share cannot hold the ships together.     |
+| `interstellar.shipsFull`               | 10      | Ships away at which fragmentation is at its worst.                        |
+
 ### survival
 
 | Parameter             | Default | Unit  | Source      | Meaning                                                  |

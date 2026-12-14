@@ -226,12 +226,14 @@ describe("births", () => {
         era,
         eraStartedYear,
       });
-      expect(isNewAge(world(40, 2, 40), rules)).toBe(true);
-      expect(isNewAge(world(41, 2, 40), rules)).toBe(false);
+      // The era began during year 40, after its births: the boom is year 41's.
+      expect(isNewAge(world(40, 2, 40), rules)).toBe(false);
+      expect(isNewAge(world(41, 2, 40), rules)).toBe(true);
+      expect(isNewAge(world(42, 2, 40), rules)).toBe(false);
       expect(isNewAge(world(5, 1, 1), rules)).toBe(false);
       expect(isNewAge(world(40, 2, null), rules)).toBe(false);
       const off = { ...rules, births: { ...rules.births, newAgeYears: 0 } };
-      expect(isNewAge(world(40, 2, 40), off)).toBe(false);
+      expect(isNewAge(world(41, 2, 40), off)).toBe(false);
     });
   });
 

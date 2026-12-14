@@ -167,3 +167,44 @@ export function deathsByCauseText(causes: Record<string, number>): string {
     .map(([cause, count]) => `${count} ${CAUSE_PHRASES[cause] ?? `of ${cause.replace(/_/g, " ")}`}`)
     .join(", ");
 }
+
+/** A transition's risk, as a word. The game never gives a date, a countdown or a chance. */
+export type EraRisk = "low" | "elevated" | "high" | "severe";
+
+/** GET /api/world/era. Public: totals and shares only, nothing about any player. */
+export interface EraProgress {
+  year: number;
+  era: { number: number; name: string };
+  highest_era: number;
+  regressions: number;
+  /** One line: "Farming adoption at 68%, transition risk elevated". */
+  summary: string;
+  /** What the next era needs. Null in the last era. */
+  next: {
+    number: number;
+    name: string;
+    held_before: boolean;
+    knowledge: { have: number; need: number; percent: number; met: boolean };
+    gateway: { skill_id: string; skill: string; share: number; required: number; met: boolean };
+    years: { in_era: number; minimum: number; met: boolean };
+  } | null;
+  transition:
+    | { state: "none" }
+    | {
+        state: "in_progress";
+        at_risk: string;
+        risk: EraRisk;
+        gateway: { skill: string; share: number } | null;
+      };
+  prospect: { at_risk: string; risk: EraRisk } | null;
+  /** Null in the Stone Age, which has no floor. */
+  upkeep: {
+    status: "above" | "below";
+    population: { have: number; need: number; margin: number };
+    /** `margin` is in percentage points. */
+    core_skills: { share: number; required: number; margin: number };
+    years_below: number;
+    years_to_fall: number;
+    falls_to: string;
+  } | null;
+}

@@ -31,7 +31,13 @@ interface YearSummary {
   };
   births?: { heldBack?: "famine" | "unrest" | null };
   starvation?: { deaths?: number };
-  attrition?: { fired?: string[] };
+  attrition?: { fired?: string[]; transition?: string };
+  eraProgress?: { advanced?: { from?: string; to?: string; risk?: string } | null };
+  upkeep?: {
+    yearsBelowFloor?: number;
+    yearsToFall?: number;
+    fell?: { from?: string; to?: string; knowledgeLost?: number } | null;
+  };
   politics?: {
     structure?: { name?: string };
     strain?: { level?: string; cause?: StrainCauseLike | null };
@@ -180,6 +186,12 @@ const list = (items: string[]) =>
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
+/** An era's name as it reads in a sentence: "the Bronze Age", "the Classical era". */
+function eraWords(name: string | undefined): string {
+  if (!name) return "its era";
+  return /(Age|Present|Future|Exploration)$/.test(name) ? `the ${name}` : `the ${name} era`;
+}
+
 export function explainYear(raw: unknown): string[] {
   const summary = (raw ?? {}) as YearSummary;
   const reasons: string[] = [];
@@ -215,11 +227,35 @@ export function explainYear(raw: unknown): string[] {
     reasons.push("Fewer children were born, because stability was low.");
   }
 
+  // A new era: the first thing anyone should know about the year.
+  const entered = summary.eraProgress?.advanced;
+  if (entered?.to) {
+    reasons.unshift(
+      `The civilization left ${eraWords(entered.from)} and entered ${eraWords(entered.to)}. Everyone produces more and more children are born while the change lasts. It will end in a die-off${entered.risk ? ` (${entered.risk.toLowerCase()})` : ""}, in a year nobody can know.`,
+    );
+  }
+
   const fired = summary.attrition?.fired ?? [];
   const dieOff = causes.attrition ?? 0;
   if (fired.length > 0 && dieOff > 0) {
     const words = fired.map((trigger) => TRIGGER_WORDS[trigger] ?? trigger.replace(/_/g, " "));
     reasons.push(`A die-off brought on by ${list(words)} took ${people(dieOff)}.`);
+    // What lay behind a transition's die-off, in the era's own words.
+    if (fired.includes("era_transition") && summary.attrition?.transition) {
+      reasons.push(`The new era's transition is over. ${summary.attrition.transition}.`);
+    }
+  }
+
+  const upkeep = summary.upkeep;
+  if (upkeep?.fell?.to) {
+    const lost = upkeep.fell.knowledgeLost ?? 0;
+    reasons.push(
+      `The civilization could not keep up ${eraWords(upkeep.fell.from)} and fell back to ${eraWords(upkeep.fell.to)}. Nobody lost a skill, but skills from the lost era do nothing until it is regained.${lost > 0 ? ` ${whole(lost)} knowledge was lost with it.` : ""}`,
+    );
+  } else if ((upkeep?.yearsBelowFloor ?? 0) > 0 && upkeep?.yearsToFall) {
+    reasons.push(
+      `The civilization is below what its era needs to keep going, for ${upkeep.yearsBelowFloor} of the ${upkeep.yearsToFall} years it takes to fall back an era.`,
+    );
   }
 
   const sick = causes.sickness ?? 0;

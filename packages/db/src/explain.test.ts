@@ -179,4 +179,38 @@ describe("why a year went as it did", () => {
     // A year resolved before learning and building cost food recorded it under the old name.
     expect(short({ exploreCost: 10 })).toContain("90 was grown and 110 was needed");
   });
+
+  it("says when a new era begins, what its transition's die-off was, and when the civilization falls back", () => {
+    const entered = explainYear({
+      eraProgress: { advanced: { from: "Stone Age", to: "Agricultural", risk: "Famine" } },
+    });
+    expect(entered[0]).toBe(
+      "The civilization left the Stone Age and entered the Agricultural era. Everyone produces more and more children are born while the change lasts. It will end in a die-off (famine), in a year nobody can know.",
+    );
+    // No date, countdown or chance.
+    expect(entered.join(" ")).not.toMatch(/[0-9]|chance/);
+
+    const resolved = explainYear({
+      deathsByCause: { attrition: 31 },
+      attrition: { fired: ["era_transition"], transition: "Famine. Nearly everyone farms" },
+    });
+    expect(resolved).toContain("A die-off brought on by a new age took 31 people.");
+    expect(resolved).toContain("The new era's transition is over. Famine. Nearly everyone farms.");
+
+    expect(explainYear({ upkeep: { yearsBelowFloor: 3, yearsToFall: 5, fell: null } })).toEqual([
+      "The civilization is below what its era needs to keep going, for 3 of the 5 years it takes to fall back an era.",
+    ]);
+    expect(explainYear({ upkeep: { yearsBelowFloor: 0, yearsToFall: 5, fell: null } })).toEqual([]);
+    expect(
+      explainYear({
+        upkeep: {
+          yearsBelowFloor: 0,
+          yearsToFall: 5,
+          fell: { from: "Classical", to: "Iron Age", knowledgeLost: 7 },
+        },
+      }),
+    ).toEqual([
+      "The civilization could not keep up the Classical era and fell back to the Iron Age. Nobody lost a skill, but skills from the lost era do nothing until it is regained. 7 knowledge was lost with it.",
+    ]);
+  });
 });

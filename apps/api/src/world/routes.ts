@@ -4,6 +4,7 @@ import {
   bornNow,
   findLineageForUser,
   loadDashboard,
+  loadEraProgress,
   loadQueueStanding,
   loadTickHealth,
   loadYearReview,
@@ -50,6 +51,7 @@ const totals = (year: YearTotals) => ({
  * The world as anyone may see it, and each player's own view of their place in it.
  *
  *   GET /api/world/dashboard   public    totals for the active world
+ *   GET /api/world/era         public    progress toward the next era, transition risk, upkeep
  *   GET /api/me/queue          private   the caller's place in the queue
  *   GET /api/me/review         private   one resolved year, as the caller lived it
  *   GET /health/tick           public    whether years are resolving on time
@@ -121,6 +123,62 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
           births: year.births,
           deaths: year.deaths,
         })),
+      };
+    });
+
+    app.get("/api/world/era", { preHandler: optionalUser }, async (_request, reply) => {
+      const progress = await loadEraProgress(db, await deps.ruleset());
+      if (!progress) return reply.code(503).send(NO_WORLD);
+      // Written out field by field, never spread: totals and shares only. The
+      // transition's risk is a word. No date, countdown or chance is ever sent.
+      return {
+        year: progress.year,
+        era: progress.era,
+        highest_era: progress.highestEra,
+        regressions: progress.regressions,
+        summary: progress.summary,
+        next: progress.next
+          ? {
+              number: progress.next.number,
+              name: progress.next.name,
+              held_before: progress.next.held,
+              knowledge: progress.next.knowledge,
+              gateway: {
+                skill_id: progress.next.gateway.skillId,
+                skill: progress.next.gateway.skill,
+                share: progress.next.gateway.share,
+                required: progress.next.gateway.required,
+                met: progress.next.gateway.met,
+              },
+              years: {
+                in_era: progress.next.years.inEra,
+                minimum: progress.next.years.minimum,
+                met: progress.next.years.met,
+              },
+            }
+          : null,
+        transition:
+          progress.transition.state === "in_progress"
+            ? {
+                state: "in_progress",
+                at_risk: progress.transition.atRisk,
+                risk: progress.transition.level,
+                gateway: progress.transition.gateway,
+              }
+            : { state: "none" },
+        prospect: progress.prospect
+          ? { at_risk: progress.prospect.atRisk, risk: progress.prospect.level }
+          : null,
+        upkeep: progress.upkeep
+          ? {
+              status: progress.upkeep.status,
+              population: progress.upkeep.population,
+              core_skills: progress.upkeep.coreSkills,
+              years_below: progress.upkeep.yearsBelow,
+              years_to_fall: progress.upkeep.yearsToFall,
+              falls_to: progress.upkeep.fallsTo,
+            }
+          : null,
       };
     });
 

@@ -159,11 +159,13 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
           label,
           effect: expect.any(String),
           risk_note: expect.any(String),
-          enabled: label !== "Migrate",
+          enabled: label !== "Migrate" && label !== "Build",
           reason:
             label === "Migrate"
               ? "There is nowhere to migrate to yet. Only one region has been discovered"
-              : null,
+              : label === "Build"
+                ? "Nothing can be built in the Stone Age"
+                : null,
         })),
       );
       expect(body.actions).toHaveLength(6);
@@ -359,10 +361,14 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
 
       const hills = await addRegion("Hills");
       const dayOne = await player("DayOne", { bornYear: WORLD_YEAR });
+      // Nothing can be built in the Stone Age.
+      expect((await put(dayOne, { action_type: "build" })).json()).toMatchObject({
+        code: "ACTION_UNAVAILABLE",
+        message: "Nothing can be built in the Stone Age",
+      });
       for (const body of [
         { action_type: "work" },
         { action_type: "explore" },
-        { action_type: "build" },
         { action_type: "rest" },
         { action_type: "migrate", target_region_id: hills },
       ]) {
@@ -545,8 +551,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       );
     });
 
-    it("stores Build with or without a target project", async () => {
+    it("stores Build with or without a target project, once the Stone Age is over", async () => {
       const ash = await player("Ash");
+      expect((await put(ash, { action_type: "build" })).statusCode).toBe(422);
+      expect(await actionRows()).toHaveLength(0);
+      await database.sql`update worlds set era = 2`;
       expect((await put(ash, { action_type: "build" })).statusCode).toBe(200);
       expect((await actionRows())[0]).toMatchObject({
         action_type: "build",

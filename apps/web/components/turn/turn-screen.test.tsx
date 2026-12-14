@@ -238,6 +238,25 @@ describe("home turn screen", () => {
       expect(puts(server)).toHaveLength(0);
     });
 
+    it("does not let Build be chosen in the Stone Age, and says why", async () => {
+      const turn = makeTurn();
+      turn.actions[2] = {
+        ...turn.actions[2]!,
+        enabled: false,
+        reason: "Nothing can be built in the Stone Age",
+      };
+      const server = fakeServer(turn);
+      await renderLoaded(server);
+
+      const build = card("Build");
+      expect(build.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        within(build).getByText("Not available: Nothing can be built in the Stone Age."),
+      ).toBeTruthy();
+      fireEvent.click(build);
+      expect(puts(server)).toHaveLength(0);
+    });
+
     it("sends the chosen region with Migrate", async () => {
       const turn = makeTurn({
         migrate_targets: [

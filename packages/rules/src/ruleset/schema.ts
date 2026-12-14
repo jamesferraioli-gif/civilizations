@@ -456,6 +456,97 @@ export const rulesetSchema = z.strictObject({
     }),
   }),
 
+  /** Eras: how a transition into a new era runs, and how a civilization falls back. */
+  eras: z.strictObject({
+    transition: z
+      .strictObject({
+        /** The first year of an era in which its die-off can come. The year the era begins is 1. */
+        firstYear: wholePositive,
+        /** The chance in that first year, and what each further year adds. */
+        baseChance: fraction,
+        growthPerYear: fraction.refine((value) => value > 0, "must be above 0"),
+        /** From this year of the era the die-off is certain. */
+        certainFromYear: wholePositive,
+        /** What food output is multiplied by while the transition lasts. */
+        outputMultiplier: positive,
+        /** Gateway holders who took the skill within this many years count as synchronised. */
+        syncWindowYears: wholePositive,
+        /** How much synchrony, and the era's own imbalance, each count toward the size. */
+        syncWeight: notNegative,
+        ruleWeight: notNegative,
+      })
+      .refine((value) => value.firstYear < value.certainFromYear, {
+        path: ["certainFromYear"],
+        message: "must be after firstYear",
+      }),
+    regression: z.strictObject({
+      /** Years in a row below the upkeep floor before the civilization falls back an era. */
+      yearsBelowFloor: wholePositive,
+      /** The share of knowledge lost in a fall, without a Library. */
+      knowledgeLoss: fraction,
+      /** The fewest years before regaining an era the world has held before. */
+      reclimbMinYears: wholePositive,
+    }),
+    /** Where the transition's risk is called elevated, high and severe. */
+    risk: z
+      .strictObject({ elevatedFrom: fraction, highFrom: fraction, severeFrom: fraction })
+      .refine(
+        (value) => value.elevatedFrom <= value.highFrom && value.highFrom <= value.severeFrom,
+        {
+          path: ["severeFrom"],
+          message: "the levels must be in order",
+        },
+      ),
+  }),
+
+  /** What each era's transition puts at risk: the thresholds of each era's rule. */
+  transitionRules: z.strictObject({
+    stoneAge: z.strictObject({
+      /** A band this small, at the ordinary world size, has no buffer of its own. */
+      smallBand: wholePositive,
+      /** A store of this many years' food is a buffer. */
+      bufferYears: positive,
+      /** The factor a small band with no buffer in a lean year exceeds. */
+      threshold: fraction,
+    }),
+    agricultural: z.strictObject({
+      /** The least share still herding or hunting. */
+      hunterFloor: fraction,
+      /** What a failed harvest multiplies the toll by when nearly everyone farms. */
+      failedHarvestMultiplier: positive,
+    }),
+    bronzeAge: z.strictObject({ producerFloor: fraction }),
+    ironAge: z.strictObject({ warfareFull: fraction }),
+    classical: z.strictObject({ adminBase: fraction, adminPerFullness: fraction }),
+    medieval: z.strictObject({ medicineFloor: fraction, densityHigh: positive }),
+    renaissance: z.strictObject({
+      navigatorsLimit: fraction,
+      bubbleWeight: notNegative,
+      diseaseWeight: notNegative,
+    }),
+    industrial: z.strictObject({
+      industryLimit: fraction,
+      publicHealthFloor: fraction,
+      densityHigh: positive,
+    }),
+    modern: z.strictObject({
+      warfareFull: fraction,
+      nuclearFull: fraction,
+      /** Total war is the largest die-off people bring on themselves. */
+      tollMultiplier: positive,
+    }),
+    information: z.strictObject({ allRegions: z.boolean() }),
+    present: z.strictObject({
+      industryFromEra: wholePositive,
+      climateFull: positive,
+      renewableOffset: notNegative,
+    }),
+    nearFuture: z.strictObject({ producerFloor: fraction, foodSkillLossFrom: fraction }),
+    interplanetary: z.strictObject({ offWorldFull: fraction, ecosystemsFloor: fraction }),
+    solar: z.strictObject({ settlementsSafe: wholePositive }),
+    interstellar: z.strictObject({ governanceFloor: fraction, shipsFull: wholePositive }),
+  }),
+
   /** Computer-run lineages that fill out a world while few people are playing. */
   bots: z.strictObject({
     /** False: none are created, and any that exist are removed at the next year. */

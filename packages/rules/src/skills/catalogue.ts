@@ -1,3 +1,4 @@
+import { ERA_TABLE } from "../eras/catalogue";
 import { type RiskTag, type SkillDef, type SkillRole, parseSkillCatalogue } from "./schema";
 
 /**
@@ -43,6 +44,22 @@ const ROLE_BAND: Record<SkillRole, { max: number; narrowing: number; floor: numb
   protector: { max: 0.2, narrowing: 0.008, floor: 0.1 },
 };
 const FIRST_BANDED_ERA = 2;
+
+/**
+ * A gateway skill has to be held by a set share of the population before its
+ * era can begin, so its safe band cannot be its role's: it must have room above
+ * that share. The room is widest for Farming and narrows with each era, which
+ * is how a later era is harder to enter without overshooting.
+ */
+const GATEWAY_HEADROOM = 0.3;
+const GATEWAY_HEADROOM_NARROWING = 0.015;
+function gatewayBandMax(era: number): number {
+  const required = ERA_TABLE[era - 1]?.gatewayShare ?? 0;
+  const headroom = GATEWAY_HEADROOM - GATEWAY_HEADROOM_NARROWING * (era - FIRST_BANDED_ERA);
+  // The era narrows every band, this one included: the room is what is left after that.
+  const narrowing = ERA_TABLE[era - 1]?.bandNarrowing ?? 1;
+  return Math.round(((required + headroom) / narrowing) * 1000) / 1000;
+}
 
 type Entry = [
   id: string,
@@ -179,6 +196,8 @@ function build(): SkillDef[] {
     const era = index + 1;
     return entries.map(([id, name, role, riskTags, overrides], position): SkillDef => {
       const band = ROLE_BAND[role];
+      // The Stone Age has no gateway: its one skill is where everyone starts.
+      const gateway = era > 1 && position === 0;
       return {
         id,
         name,
@@ -190,12 +209,13 @@ function build(): SkillDef[] {
         resilience: ROLE_RESILIENCE[role],
         riskTags,
         safeBandMin: 0,
-        safeBandMax: Math.max(
-          band.floor,
-          Math.round((band.max - band.narrowing * (era - FIRST_BANDED_ERA)) * 1000) / 1000,
-        ),
-        // The Stone Age has no gateway: its one skill is where everyone starts.
-        isGateway: era > 1 && position === 0,
+        safeBandMax: gateway
+          ? gatewayBandMax(era)
+          : Math.max(
+              band.floor,
+              Math.round((band.max - band.narrowing * (era - FIRST_BANDED_ERA)) * 1000) / 1000,
+            ),
+        isGateway: gateway,
         isStarting: false,
         ...overrides,
       };
