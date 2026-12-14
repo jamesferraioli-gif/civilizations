@@ -205,7 +205,7 @@ export function foodImbalance(state: TriggerState, ruleset: Ruleset): Imbalance 
     return {
       imbalance: (years - foodSurplusYears) / foodSurplusYears,
       reason: (level) =>
-        `Food stores far beyond need, ${years.toFixed(1)} times a year's eating, boom risk ${level}`,
+        `Food stores far beyond need, ${Math.round(years)} times a year's eating, boom risk ${level}`,
     };
   }
   return BALANCED;

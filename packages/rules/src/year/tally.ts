@@ -127,9 +127,9 @@ export interface StabilityPressures {
 }
 
 /**
- * Stability after a year. It climbs back a little in a calm year. Hunger, many
- * missed turns, crowding and a hoarded surplus each pull it down instead, by
- * more the worse they are, added together.
+ * Stability after a year. It climbs back a little in any year without hunger.
+ * Hunger, many missed turns, crowding and a hoarded surplus each pull it down,
+ * by more the worse they are, added together against that recovery.
  */
 /**
  * What moved stability this year, in points: each pressure as a loss (0 or
@@ -169,8 +169,10 @@ export function stabilityChanges(
     crowding: lose(crowdingPenalty * Math.max(pressures.crowding ?? 0, 0)),
     surplus: lose(surplusPenalty * Math.max(pressures.surplus ?? 0, 0)),
   };
-  const calm = Object.values(losses).every((loss) => loss === 0);
-  return { ...losses, recovery: calm ? recoveryPerYear * factors.recovery : 0 };
+  // A fed civilization mends a little every year, whatever else presses on it:
+  // a small pressure is absorbed, a large one still pulls stability down.
+  const fed = losses.hunger === 0;
+  return { ...losses, recovery: fed ? recoveryPerYear * factors.recovery : 0 };
 }
 
 export function nextStability(
@@ -238,7 +240,11 @@ export function tallyYear(
     const consumed = roundFood(here.length * foodPerPerson);
     const balance = roundFood(region.foodReserve + produced - effortCost - consumed);
     const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap);
-    const kept = Math.min(Math.max(balance, 0), cap);
+    // Food kept beyond a few years' eating rots: a share of the excess is lost each
+    // year, so a store settles at a level instead of filling without end.
+    const fresh = consumed * ruleset.stoneAge.spoilFromYears;
+    const rotted = roundFood(Math.max(balance - fresh, 0) * ruleset.stoneAge.spoilShare);
+    const kept = Math.min(Math.max(balance - rotted, 0), cap);
     return {
       regionId: region.id,
       people: here.length,

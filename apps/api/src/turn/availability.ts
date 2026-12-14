@@ -25,11 +25,11 @@ const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
     risk_note: "No extra risk.",
   },
   explore: {
-    effect: "Search for new lands and discoveries. Uses extra food.",
+    effect: "Search for new lands and discoveries.",
     risk_note: "Riskier than staying close to home.",
   },
   build: {
-    effect: "Put a year of labour into a shared project. Uses extra food.",
+    effect: "Put a year of labour into a shared project.",
     risk_note: "No extra risk.",
   },
   rest: {
@@ -37,7 +37,7 @@ const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
     risk_note: "Lowers your own risk this year. Earns no gold.",
   },
   learn: {
-    effect: "Spend the year learning a skill. Uses extra food.",
+    effect: "Spend the year learning a skill.",
     risk_note: "No extra risk.",
   },
   migrate: {
@@ -51,6 +51,8 @@ export interface ActionAvailability {
   label: string;
   effect: string;
   risk_note: string;
+  /** What the action does to the food store, in words. Everyone eats whatever they do. */
+  food_note: string;
   enabled: boolean;
   /** Why the action is disabled. Null when it is enabled. */
   reason: string | null;
@@ -67,6 +69,8 @@ export interface AvailabilityInput {
   otherRegionCount: number;
   /** The world's era. 1 is the Stone Age. */
   era: number;
+  /** Food a year of each action gathers and uses up, beyond what everyone eats. */
+  food: Record<ActionType, { gathered: number; extraUsed: number; eaten: number }>;
 }
 
 /** The first era in which anything can be built. */
@@ -96,6 +100,21 @@ function disabledReason(action: ActionType, input: AvailabilityInput): string | 
   }
 }
 
+/**
+ * What an action does to the food store. Whole numbers only: how many people a
+ * year of it feeds.
+ */
+function foodNote(food: { gathered: number; extraUsed: number; eaten: number }): string {
+  const fed = food.eaten > 0 ? Math.round(food.gathered / food.eaten) : 0;
+  if (fed >= 1) {
+    return `Food: gathers enough for ${fed} ${fed === 1 ? "person" : "people"}. A food skill gathers more.`;
+  }
+  if (food.gathered > 0) return "Food: gathers very little, less than you eat.";
+  return food.extraUsed > 0
+    ? "Food: gathers none, and uses extra on top of what you eat."
+    : "Food: gathers none.";
+}
+
 /** All six actions, in their fixed order, each enabled or disabled with a reason. */
 export function actionAvailability(input: AvailabilityInput): ActionAvailability[] {
   return ACTION_TYPES.map((action) => {
@@ -104,6 +123,7 @@ export function actionAvailability(input: AvailabilityInput): ActionAvailability
       action_type: action,
       label: ACTION_LABELS[action],
       ...ACTION_TEXT[action],
+      food_note: foodNote(input.food[action]),
       enabled: reason === null,
       reason,
     };

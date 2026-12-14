@@ -369,6 +369,26 @@ The transition's die-off takes its chance and size from here and the era table, 
 `attrition.triggers.era_transition` or `attrition.transitionTollMin` and `Max`, which are
 no longer read for it.
 
+### collapse
+
+When too few are left to keep a civilization going, it ends: nobody survives, the world
+closes and everyone begins again in a new world's Stone Age. The line is a share of the
+most alive at the end of any recent year, so it measures sudden loss, not slow decline.
+
+| Parameter     | Default | Unit   | Meaning                                                                  |
+| ------------- | ------- | ------ | ------------------------------------------------------------------------ |
+| `fromEra`     | 2       | era    | The first era with a collapse line. The Stone Age has none.              |
+| `baseShare`   | 0.45    | share  | The line in that era, as a share of the recent peak.                     |
+| `sharePerEra` | 0.005   | share  | Added for each era after. Interstellar's line is 51.5%.                  |
+| `windowYears` | 10      | years  | How many recent years the peak is taken over.                            |
+| `minPeak`     | 20      | people | A civilization whose recent peak is below this cannot collapse this way. |
+
+`baseShare` is the main dial for how hard the whole game is. With the default bots, 0.45
+lets about half of worlds reach the Present and about 1 in 250 reach Interstellar; 0.5 lets
+about a third reach the Present and almost none reach Interstellar. Because every era's
+transition die-off is larger than the last, the same line is harder to stay above each era.
+Tune it with `simulate sweep --param collapse.baseShare` (see `docs/balance-simulator.md`).
+
 ### transitionRules
 
 The thresholds inside each era's own imbalance rule. What each rule measures is in
@@ -427,15 +447,17 @@ rest and explore factors, the missed-turn base and the 0.90 cap are under `risk`
 | Parameter             | Default | Unit   | Source      | Meaning                                                                                                        |
 | --------------------- | ------- | ------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
 | `max`                 | 100     | points | Placeholder | The highest stability can be, and where a new world starts.                                                    |
-| `recoveryPerYear`     | 5       | points | Placeholder | Regained in a year with enough food.                                                                           |
+| `recoveryPerYear`     | 5       | points | Placeholder | Regained in a year without hunger.                                                                             |
 | `shortfallPenalty`    | 40      | points | Placeholder | Lost in a year with none of the food needed. A part shortfall loses a part.                                    |
 | `missedTurnPenalty`   | 40      | points | Placeholder | Lost in a year when every player missed their turn; the share above the tolerance counts.                      |
 | `missedTurnTolerance` | 0.1     | share  | Placeholder | Share of players who may miss a turn without stability suffering.                                              |
 | `crowdingPenalty`     | 20      | points | Placeholder | Lost per unit of crowding (1 is twice what the land holds). A lone homeland is measured against the era's cap. |
 | `surplusPenalty`      | 10      | points | Placeholder | Lost per unit of surplus (1 is twice `foodSurplusYears` in store).                                             |
 
-Stability recovers `recoveryPerYear` only in a year with none of these pressures; otherwise
-it falls by all of them added together.
+Stability recovers `recoveryPerYear` in every year without hunger, and the other pressures
+are taken from that. A small pressure (a store a little over the line, a few missed turns)
+is absorbed; a large one still pulls stability down. Before this, any pressure at all stopped
+the recovery, so a full granary drained stability to nothing and it never came back.
 
 ### lineage
 
@@ -448,17 +470,19 @@ words before real players arrive, by publishing a new version.
 
 ### stoneAge
 
-| Parameter                | Default | Unit      | Source      | Meaning                                                                              |
-| ------------------------ | ------- | --------- | ----------- | ------------------------------------------------------------------------------------ |
-| `workFood`               | 2       | food      | Placeholder | Food from one character's year of Work.                                              |
-| `restFood`               | 0.25    | food      | Placeholder | Food from one character's year of Rest.                                              |
-| `exploreFoodCost`        | 0.5     | food      | Placeholder | Extra food one year of Explore uses up.                                              |
-| `learnFoodCost`          | 0.5     | food      | Placeholder | Extra food one year of Learn uses up.                                                |
-| `buildFoodCost`          | 0.5     | food      | Placeholder | Extra food one year of Build uses up.                                                |
-| `exploreDiscoveryChance` | 0.02    | chance    | Placeholder | Chance that one year of Explore makes a discovery.                                   |
-| `foodPerPerson`          | 1       | food      | Placeholder | Food one character eats in a year.                                                   |
-| `knowledgePerDiscovery`  | 1       | knowledge | Placeholder | Knowledge gained from one discovery.                                                 |
-| `reserveCapYears`        | 5       | years     | Placeholder | Most food a region can keep, in years of what its people eat. More than this spoils. |
+| Parameter                | Default | Unit      | Source            | Meaning                                                                                                   |
+| ------------------------ | ------- | --------- | ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `workFood`               | 2       | food      | Placeholder       | Food from one character's year of Work.                                                                   |
+| `restFood`               | 0.25    | food      | Placeholder       | Food from one character's year of Rest.                                                                   |
+| `exploreFoodCost`        | 0.5     | food      | Placeholder       | Extra food one year of Explore uses up.                                                                   |
+| `learnFoodCost`          | 0.5     | food      | Placeholder       | Extra food one year of Learn uses up.                                                                     |
+| `buildFoodCost`          | 0.5     | food      | Placeholder       | Extra food one year of Build uses up.                                                                     |
+| `exploreDiscoveryChance` | 0.035   | chance    | Balance simulator | Chance that one year of Explore makes a discovery.                                                        |
+| `foodPerPerson`          | 1       | food      | Placeholder       | Food one character eats in a year.                                                                        |
+| `knowledgePerDiscovery`  | 1       | knowledge | Placeholder       | Knowledge gained from one discovery.                                                                      |
+| `reserveCapYears`        | 5       | years     | Placeholder       | Most food a region can keep, in years of what its people eat. More than this spoils.                      |
+| `spoilFromYears`         | 2       | years     | Balance simulator | Food in store beyond this many years of eating starts to rot.                                             |
+| `spoilShare`             | 0.3     | share     | Balance simulator | The share of that excess lost each year. With everyone working, a store settles a little over four years. |
 
 ## Tune these first
 

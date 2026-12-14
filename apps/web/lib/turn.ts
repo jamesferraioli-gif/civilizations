@@ -8,6 +8,8 @@ export interface TurnActionOption {
   label: string;
   effect: string;
   risk_note: string;
+  /** What the action does to the food store, in words. */
+  food_note?: string;
   enabled: boolean;
   reason: string | null;
 }

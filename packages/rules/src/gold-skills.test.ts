@@ -673,17 +673,20 @@ describe("explore: discoveries and their chance", () => {
       (key) => rngFor(seed, 9, `tally.${key}`),
     );
 
-  it("finds between 1,800 and 2,200 discoveries in 100,000 explorations at 2%", () => {
-    expect(ruleset.stoneAge.exploreDiscoveryChance).toBe(0.02);
+  // What 100,000 explorations should find at the ruleset's chance, give or take a tenth.
+  const expected = 100_000 * ruleset.stoneAge.exploreDiscoveryChance;
+
+  it("finds discoveries at the ruleset's chance: 3,500 in 100,000 explorations at 3.5%", () => {
+    expect(ruleset.stoneAge.exploreDiscoveryChance).toBe(0.035);
     const found = run(1).discoveries.length;
-    expect(found).toBeGreaterThanOrEqual(1800);
-    expect(found).toBeLessThanOrEqual(2200);
+    expect(found).toBeGreaterThanOrEqual(expected * 0.9);
+    expect(found).toBeLessThanOrEqual(expected * 1.1);
   });
 
   it("doubles the chance under Clear skies", () => {
     const found = run(ruleset.explore.clearSkiesMultiplier).discoveries.length;
-    expect(found).toBeGreaterThanOrEqual(3600);
-    expect(found).toBeLessThanOrEqual(4400);
+    expect(found).toBeGreaterThanOrEqual(expected * 2 * 0.9);
+    expect(found).toBeLessThanOrEqual(expected * 2 * 1.1);
   });
 
   it("costs food for every explorer, whether or not anything is found", () => {
@@ -736,8 +739,9 @@ describe("explore: discoveries and their chance", () => {
       ruleset,
       (key) => rngFor(3, 9, key),
     ).discoveries.length;
-    expect(found).toBeGreaterThan(1800);
-    expect(found).toBeLessThan(2200);
+    // Half as many explorers, each with twice the chance.
+    expect(found).toBeGreaterThan(expected * 0.9);
+    expect(found).toBeLessThan(expected * 1.1);
   });
 });
 

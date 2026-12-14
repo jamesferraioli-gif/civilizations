@@ -21,6 +21,8 @@ const QUIET: Ruleset = {
   ...RULESET_DEFAULTS,
   risk: { ...RULESET_DEFAULTS.risk, sicknessBaseChance: 0 },
   cataclysm: { ...RULESET_DEFAULTS.cataclysm, dailyChance: 0 },
+  // The collapse line has its own tests: here a break's dead are counted, not a world's end.
+  collapse: { ...RULESET_DEFAULTS.collapse, baseShare: 0, sharePerEra: 0 },
   attrition: {
     ...RULESET_DEFAULTS.attrition,
     starvationShare: 0,

@@ -499,6 +499,20 @@ export const rulesetSchema = z.strictObject({
       ),
   }),
 
+  /** When a civilization has lost too many to go on, and ends. */
+  collapse: z.strictObject({
+    /** The first era with a collapse line. Earlier eras have none. */
+    fromEra: wholePositive,
+    /** The line in that era, as a share of the most alive in recent years. */
+    baseShare: fraction,
+    /** Added to the share for each era after. */
+    sharePerEra: fraction,
+    /** How many recent years the peak is taken over. */
+    windowYears: wholePositive,
+    /** A civilization whose recent peak is below this cannot collapse this way. */
+    minPeak: notNegative,
+  }),
+
   /** What each era's transition puts at risk: the thresholds of each era's rule. */
   transitionRules: z.strictObject({
     stoneAge: z.strictObject({
@@ -641,6 +655,10 @@ export const rulesetSchema = z.strictObject({
     knowledgePerDiscovery: notNegative,
     /** Most food a region can keep, in years of what its people eat. More than this spoils. */
     reserveCapYears: positive,
+    /** Food in store beyond this many years of eating starts to rot. */
+    spoilFromYears: notNegative,
+    /** The share of that excess lost each year. */
+    spoilShare: fraction,
   }),
 });
 

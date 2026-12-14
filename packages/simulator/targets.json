@@ -1,0 +1,8 @@
+{
+  "cataclysmsPer365Years": { "min": 2, "max": 3 },
+  "extinctionLevelEveryYears": { "target": 2920, "tolerance": 0.25 },
+  "preparedDeathRatio": { "min": 0.4, "max": 0.6 },
+  "presentReachedYear": { "min": 270, "max": 330 },
+  "reachedInterstellarShare": { "min": 0.002, "max": 0.02 },
+  "eachEraHarder": { "from": 4 }
+}

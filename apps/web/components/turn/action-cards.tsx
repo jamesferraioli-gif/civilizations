@@ -97,7 +97,12 @@ export function ActionCards({
                   )}
                 </span>
                 <span className="text-sm text-stone-300">{option.effect}</span>
-                <span className="text-xs text-stone-500">{option.risk_note}</span>
+                {option.food_note && (
+                  <span className="text-xs text-stone-400" data-food-note>
+                    {option.food_note}
+                  </span>
+                )}
+                <span className="text-xs text-stone-500">Risk: {option.risk_note}</span>
                 {isLearn && !unavailable && (
                   <span className="text-xs text-stone-300">
                     {learning ? `${learning}. Tap to change.` : "Tap to choose a skill."}

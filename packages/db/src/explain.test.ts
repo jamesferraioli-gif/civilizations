@@ -213,4 +213,15 @@ describe("why a year went as it did", () => {
       "The civilization could not keep up the Classical era and fell back to the Iron Age. Nobody lost a skill, but skills from the lost era do nothing until it is regained. 7 knowledge was lost with it.",
     ]);
   });
+
+  it("says when a civilization collapses, with how few were left against what it needed", () => {
+    expect(
+      explainYear({ collapse: { collapsed: true, line: 150, living: 96, recentPeak: 300 } }),
+    ).toEqual([
+      "The civilization collapsed. Only 96 people were left, where it had been 300 within memory and needed 150 to keep going. Nobody survived. Everyone begins again in the Stone Age of a new world.",
+    ]);
+    expect(
+      explainYear({ collapse: { collapsed: false, line: 150, living: 200, recentPeak: 300 } }),
+    ).toEqual([]);
+  });
 });

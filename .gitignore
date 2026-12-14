@@ -11,3 +11,6 @@ coverage
 !.env.example
 
 .DS_Store
+
+# Balance simulator output
+packages/simulator/report/

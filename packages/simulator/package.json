@@ -1,0 +1,19 @@
+{
+  "name": "@civ/simulator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "simulate": "./dist/cli.js"
+  },
+  "scripts": {
+    "simulate": "tsx src/cli.ts",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@civ/rules": "workspace:*",
+    "commander": "^14.0.0"
+  }
+}

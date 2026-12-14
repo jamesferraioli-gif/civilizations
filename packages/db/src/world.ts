@@ -94,6 +94,29 @@ export async function peakLiving(db: Executor, worldId: number): Promise<number>
   return Number(row?.peak ?? 0);
 }
 
+/** How many recent years of population are kept for the collapse line. More than any ruleset's window. */
+const RECENT_YEARS = 60;
+
+/**
+ * How many were alive now and at the end of each of a world's recent years,
+ * newest first. Collapse is measured against the most among the first few:
+ * see collapseFor in the rules.
+ */
+export async function loadRecentLiving(db: Executor, worldId: number): Promise<number[]> {
+  const [now] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(characters)
+    .where(and(eq(characters.worldId, worldId), isNull(characters.diedYear)));
+  const rows = await db
+    .select({ end: sql<number | null>`(${yearResults.summary}->'population'->>'end')::int` })
+    .from(yearResults)
+    .where(eq(yearResults.worldId, worldId))
+    .orderBy(desc(yearResults.year))
+    .limit(RECENT_YEARS);
+  // The present count stands for the year just ended, which is the first row.
+  return [now?.count ?? 0, ...rows.slice(1).map((row) => Number(row.end ?? 0))];
+}
+
 async function queueLength(db: Database, worldId: number): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })

@@ -12,11 +12,18 @@ import {
   markBriefingSeen,
   submitAction,
 } from "@civ/db";
-import { LEARN_MODES, RULESET_DEFAULTS, type Ruleset, type SkillDef } from "@civ/rules";
+import {
+  LEARN_MODES,
+  RULESET_DEFAULTS,
+  type Ruleset,
+  type SkillDef,
+  effortFoodCost,
+  foodProduced,
+} from "@civ/rules";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { checkTurnLearn, learnOptions } from "../skills/learning";
-import { ACTION_LABELS, actionAvailability } from "./availability";
+import { ACTION_LABELS, type AvailabilityInput, actionAvailability } from "./availability";
 
 /** What the world is facing this year, as far as a turn needs to know. */
 export interface TurnSituation {
@@ -103,6 +110,20 @@ const publicAction = (action: StoredAction) => ({
   updated_at: action.updatedAt.toISOString(),
 });
 
+/** What a year of each action gathers and uses, before any skill, from the ruleset. */
+function actionFood(era: number, ruleset: Ruleset): AvailabilityInput["food"] {
+  return Object.fromEntries(
+    ACTION_TYPES.map((action) => [
+      action,
+      {
+        gathered: foodProduced(action, era, ruleset),
+        extraUsed: effortFoodCost(action, ruleset),
+        eaten: ruleset.stoneAge.foodPerPerson,
+      },
+    ]),
+  ) as AvailabilityInput["food"];
+}
+
 /**
  * GET /api/me/turn and PUT /api/me/action.
  *
@@ -116,8 +137,9 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
   const rulesetFor = deps.ruleset ?? (async () => RULESET_DEFAULTS as Ruleset);
   const skillsFor = deps.skills ?? (() => loadSkillCatalogue(db));
 
-  const availabilityFor = (turn: TurnContext, childhoodYears: number) =>
+  const availabilityFor = (turn: TurnContext, childhoodYears: number, ruleset: Ruleset) =>
     actionAvailability({
+      food: actionFood(turn.world.era, ruleset),
       worldYear: turn.world.year,
       learnFromYear: turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
       childhoodYears,
@@ -190,7 +212,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
         /** The caller's own choice for this year, or null. */
         action: turn.action ? publicAction(turn.action) : null,
         situation,
-        actions: availabilityFor(turn, childhoodYears),
+        actions: availabilityFor(turn, childhoodYears, ruleset),
         /** Where Migrate can go. */
         migrate_targets: turn.otherRegions,
       };
@@ -224,7 +246,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           return { status: 409, code: "YEAR_RESOLVING", message: "Year is resolving" };
         }
 
-        const chosen = availabilityFor(turn, childhoodYears).find(
+        const chosen = availabilityFor(turn, childhoodYears, ruleset).find(
           (entry) => entry.action_type === action.actionType,
         )!;
         if (!chosen.enabled) {

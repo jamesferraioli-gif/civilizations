@@ -179,6 +179,14 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
               falls_to: progress.upkeep.fallsTo,
             }
           : null,
+        collapse: progress.collapse
+          ? {
+              line: progress.collapse.line,
+              living: progress.collapse.living,
+              recent_peak: progress.collapse.recentPeak,
+              margin: progress.collapse.margin,
+            }
+          : null,
       };
     });
 

@@ -12,10 +12,11 @@ imbalance, the upkeep floor, and falling back.
 | `transition.ts`       | The die-off's yearly chance, synchrony, severity and the risk word          |
 | `transition-rules.ts` | One rule for each era. Documented in `docs/transition-rules.md`             |
 | `regression.ts`       | `checkFloor`, `applyRegression`, `isSkillActive` and the `upkeepFloor` step |
+| `collapse.ts`         | The collapse line, and the `collapse` step that ends a world below it       |
 
 ## Where the steps run
 
-    tally -> births -> eraCheck -> attrition -> cataclysm, upkeepFloor -> gold and publish
+    tally -> births -> eraCheck -> attrition -> cataclysm, collapse, upkeepFloor -> gold and publish
 
 The era is checked after births and before any die-off, so newborns count in the
 population the gateway share is measured against. The floor is measured after everything
@@ -47,6 +48,8 @@ All in `packages/rules/src/eras.test.ts` unless another file is named.
 | A civilization can fall twice, and never below the Stone Age                     | the upkeep floor: can fall again...                                                            |
 | A Library keeps knowledge; without one the ruleset's share is lost               | the upkeep floor: keeps all knowledge with a Library...; regains Classical in about 16 years   |
 | An era held before is regained sooner                                            | the upkeep floor: regains an era it held before...                                             |
+| A civilization below its collapse line ends: nobody survives                     | collapse: ends a civilization...; leaves a civilization on or above its line alone             |
+| The line rises every era, and is measured against the recent peak only           | collapse: has no line in the Stone Age...; measures against the recent peak only               |
 | The same seed plays the same world                                               | worlds: plays the same world from the same seed                                                |
 
 ## Seeds

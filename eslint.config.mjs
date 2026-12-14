@@ -31,6 +31,9 @@ const pureMessage =
   "The rules engine must stay pure: no database, network, filesystem or other packages. " +
   "Pass what it needs in as arguments.";
 
+const simulatorMessage =
+  "The balance simulator plays worlds in memory: it must not import a database or HTTP module.";
+
 const bannedPackages = [
   // Databases and queues
   "pg",
@@ -171,6 +174,50 @@ export default tseslint.config(
         { name: "process", message: pureMessage },
         { name: "fetch", message: pureMessage },
       ],
+    },
+  },
+  // Balance simulator: it plays worlds in memory. No database, no network, no dice of its own.
+  {
+    files: ["packages/simulator/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            ...["pg", "postgres", "drizzle-orm", "ioredis", "redis", "bullmq", "@civ/db"].map(
+              (name) => ({ name, message: simulatorMessage }),
+            ),
+            ...["fastify", "express", "next", "undici", "axios", "node-fetch"].map((name) => ({
+              name,
+              message: simulatorMessage,
+            })),
+            ...["http", "https", "http2", "net", "tls", "dgram", "dns"].flatMap((name) => [
+              { name, message: simulatorMessage },
+              { name: `node:${name}`, message: simulatorMessage },
+            ]),
+          ],
+          patterns: [
+            {
+              group: ["drizzle-orm/*", "@civ/db/*", "pg-*", "@upstash/*", "next/*"],
+              message: simulatorMessage,
+            },
+          ],
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "Math",
+          property: "random",
+          message: "Use the seeded generator, or two runs of the same seed will differ.",
+        },
+        {
+          object: "Date",
+          property: "now",
+          message: "A report must not depend on when it was made.",
+        },
+      ],
+      "no-restricted-globals": ["error", { name: "fetch", message: simulatorMessage }],
     },
   },
   // Rules engine: no hard-coded numbers outside the two files listed above.

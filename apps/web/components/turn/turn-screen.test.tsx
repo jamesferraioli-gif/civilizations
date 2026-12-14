@@ -37,6 +37,7 @@ function makeTurn(overrides: Partial<Turn> = {}): Turn {
       label,
       effect: `${label} effect.`,
       risk_note: `${label} risk.`,
+      food_note: label === "Work" ? "Food: gathers enough for 2 people." : "Food: gathers none.",
       enabled: label !== "Migrate",
       reason: label === "Migrate" ? "There is nowhere to migrate to yet" : null,
     })),
@@ -166,7 +167,7 @@ describe("home turn screen", () => {
     it("shows each card's effect and risk note from the response", async () => {
       await renderLoaded(fakeServer(makeTurn()));
       expect(within(card("Explore")).getByText("Explore effect.")).toBeTruthy();
-      expect(within(card("Explore")).getByText("Explore risk.")).toBeTruthy();
+      expect(within(card("Explore")).getByText("Risk: Explore risk.")).toBeTruthy();
     });
 
     it("saves a chosen card with PUT /api/me/action and shows it as the choice", async () => {
@@ -236,6 +237,14 @@ describe("home turn screen", () => {
       ).toBeTruthy();
       fireEvent.click(learn);
       expect(puts(server)).toHaveLength(0);
+    });
+
+    it("says on every card what the action does to the food store, beside its risk", async () => {
+      await renderLoaded(fakeServer(makeTurn()));
+      expect(within(card("Work")).getByText("Food: gathers enough for 2 people.")).toBeTruthy();
+      expect(within(card("Explore")).getByText("Food: gathers none.")).toBeTruthy();
+      expect(within(card("Work")).getByText("Risk: Work risk.")).toBeTruthy();
+      expect(document.querySelectorAll("[data-food-note]")).toHaveLength(6);
     });
 
     it("does not let Build be chosen in the Stone Age, and says why", async () => {
