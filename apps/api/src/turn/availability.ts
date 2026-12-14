@@ -29,7 +29,7 @@ const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
     risk_note: "Riskier than staying close to home.",
   },
   build: {
-    effect: "Put a year of labour into a shared project.",
+    effect: "Put a year of labour into a shared project. Uses extra food.",
     risk_note: "No extra risk.",
   },
   rest: {
@@ -37,7 +37,7 @@ const ACTION_TEXT: Record<ActionType, { effect: string; risk_note: string }> = {
     risk_note: "Lowers your own risk this year. Earns no gold.",
   },
   learn: {
-    effect: "Spend the year learning a skill.",
+    effect: "Spend the year learning a skill. Uses extra food.",
     risk_note: "No extra risk.",
   },
   migrate: {

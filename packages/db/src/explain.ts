@@ -16,6 +16,9 @@ interface YearSummary {
     food?: {
       produced?: number;
       consumed?: number;
+      /** Extra food used by explorers, learners and builders. */
+      effortCost?: number;
+      /** What years resolved before learning and building cost food called it. */
       exploreCost?: number;
       shortfall?: number;
       reserve?: number;
@@ -185,7 +188,7 @@ export function explainYear(raw: unknown): string[] {
   // Food: the main thing players control.
   const food = summary.tally?.food;
   if (food && food.produced !== undefined && food.consumed !== undefined) {
-    const needed = food.consumed + (food.exploreCost ?? 0);
+    const needed = food.consumed + (food.effortCost ?? food.exploreCost ?? 0);
     const shortfall = food.shortfall ?? 0;
     const reserve = food.reserve ?? 0;
     if (shortfall > 0) {

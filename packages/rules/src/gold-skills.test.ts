@@ -689,8 +689,8 @@ describe("explore: discoveries and their chance", () => {
   it("costs food for every explorer, whether or not anything is found", () => {
     expect(run(1).foodCost).toBe(100_000 * ruleset.stoneAge.exploreFoodCost);
     const state = world([...crowd(8), ...crowd(2, () => ({ action: "explore" }), 9)], {}, [20]);
-    const food = (close(state).summary.tally as { food: { exploreCost: number } }).food;
-    expect(food.exploreCost).toBe(2 * ruleset.stoneAge.exploreFoodCost);
+    const food = (close(state).summary.tally as { food: { effortCost: number } }).food;
+    expect(food.effortCost).toBe(2 * ruleset.stoneAge.exploreFoodCost);
   });
 
   it("finds the same things for the same world, year and seed", () => {

@@ -538,6 +538,10 @@ export const rulesetSchema = z.strictObject({
     restFood: notNegative,
     /** Food one character uses up in a year of Explore, on top of what they eat. */
     exploreFoodCost: notNegative,
+    /** Extra food one year of Learn uses up. */
+    learnFoodCost: notNegative,
+    /** Extra food one year of Build uses up. */
+    buildFoodCost: notNegative,
     /** Chance that one year of Explore makes a discovery. */
     exploreDiscoveryChance: fraction,
     /** Food one character eats in a year. */

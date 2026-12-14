@@ -155,10 +155,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       const result = await resolveYear(deps(), worldId, YEAR);
       expect(result.status).toBe("resolved");
 
-      // 13 work x 2 + 4 rest x 0.25 = 27 produced. 20 people eat 20. 4 + 27 - 20 = 11.
+      // 13 work x 2 + 4 rest x 0.25 = 27 produced. 20 people eat 20, and the three
+      // builders use 1.5 more. 4 + 27 - 20 - 1.5 = 9.5.
       const [region] =
         await database.sql`select food_reserve from regions where id = ${homelandId}`;
-      expect(region!.food_reserve).toBe(11);
+      expect(region!.food_reserve).toBe(9.5);
       expect(await worldRow()).toMatchObject({
         knowledge: 3,
         // A small tribal council recovers half as fast again: 60 + 5 x 1.5.
@@ -168,11 +169,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       expect((await summaryOf()).tally).toEqual({
         food: {
           produced: 27,
-          exploreCost: 0,
+          effortCost: 1.5,
           consumed: 20,
           shortfall: 0,
           spoiled: 0,
-          reserve: 11,
+          reserve: 9.5,
           outputMultiplier: 1,
         },
         knowledge: { discoveries: 0, gained: 0, total: 3 },
@@ -183,7 +184,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
           after: 67.5,
           changes: { hunger: 0, missedTurns: 0, crowding: 0, surplus: 0, recovery: 7.5 },
         },
-        // 11 in store would not feed 20 people for a year.
+        // 9.5 in store would not feed 20 people for a year.
         indicators: { foodReserveLow: true },
       });
     });
@@ -194,17 +195,19 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       await people(5, "learn");
       await resolveYear(deps(), worldId, YEAR);
 
-      // 5 x 0.25 = 1.25 produced, 10 needed, 1.5 in store: 7.25 short.
+      // 5 x 0.25 = 1.25 produced. 10 eaten and 2.5 used by the learners: 12.5 needed,
+      // 1.5 in store: 9.75 short.
       const tally = (await summaryOf()).tally;
       expect(tally.food).toMatchObject({
         produced: 1.25,
+        effortCost: 2.5,
         consumed: 10,
-        shortfall: 7.25,
+        shortfall: 9.75,
         reserve: 0,
       });
       expect(tally.indicators).toEqual({ foodReserveLow: true });
-      // 60 - 40 x 7.25/10 = 31.
-      expect((await worldRow()).stability).toBeCloseTo(31, 10);
+      // 60 - 40 x 9.75/12.5 = 28.8.
+      expect((await worldRow()).stability).toBeCloseTo(28.8, 10);
     });
 
     it("turns discoveries into knowledge that is still there next year", async () => {

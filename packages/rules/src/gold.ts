@@ -50,10 +50,10 @@ export interface GoldEntry {
 export function foodDeficit(state: YearState): boolean {
   const food = (
     state.summary.tally as
-      { food?: { produced?: number; consumed?: number; exploreCost?: number } } | undefined
+      { food?: { produced?: number; consumed?: number; effortCost?: number } } | undefined
   )?.food;
   if (!food) return false;
-  return (food.produced ?? 0) < (food.consumed ?? 0) + (food.exploreCost ?? 0);
+  return (food.produced ?? 0) < (food.consumed ?? 0) + (food.effortCost ?? 0);
 }
 
 /** What a year can pay one character for. */
