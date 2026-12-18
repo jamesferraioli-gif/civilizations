@@ -23,6 +23,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
   let googleExchanges: { code: string; codeVerifier: string; redirectUri: string }[];
 
   const mailer: Mailer = {
+    sendMany: async (emails) => emails.map(() => true),
     async sendMagicLink(message) {
       sent.push(message);
     },
@@ -211,6 +212,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("sign-in", () => {
       await app.close();
       app = build({
         mailer: {
+          sendMany: async (emails) => emails.map(() => true),
           async sendMagicLink() {
             throw new Error("provider down");
           },

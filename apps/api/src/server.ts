@@ -10,6 +10,7 @@ import * as Sentry from "@sentry/node";
 import { buildApp } from "./app";
 import { googleClient } from "./auth/google";
 import { logMailer, resendMailer } from "./auth/mailer";
+import { scheduleTurnEmails } from "./email/send";
 import { pingRedis } from "./redis-ping";
 
 const env = loadEnv();
@@ -88,8 +89,33 @@ const app = buildApp({
   logger: true,
 });
 
+// The daily email: sent when a year resolves, with a check every few minutes in
+// case that moment was missed. Off wherever there is no mailer or no address
+// for the links to point at.
+const stopTurnEmails =
+  mailer && env.appUrl
+    ? scheduleTurnEmails(
+        {
+          db,
+          mailer,
+          appUrl: env.appUrl,
+          ruleset: () => getActiveRuleset(db).then((active) => active.ruleset),
+          yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
+          log: (entry) => app.log.info(entry),
+        },
+        {
+          onYearResolved: async (listener) => {
+            const { unlisten } = await sql.listen(YEAR_RESOLVED_CHANNEL, () => listener());
+            return unlisten;
+          },
+          reportError: env.sentryDsn ? (error) => Sentry.captureException(error) : undefined,
+        },
+      )
+    : null;
+
 async function shutdown(signal: string) {
   app.log.info({ signal }, "shutting down");
+  await stopTurnEmails?.();
   if (env.sentryDsn) await Sentry.flush(3000);
   await app.close();
   await close();

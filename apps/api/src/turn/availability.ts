@@ -1,4 +1,5 @@
-import { ACTION_TYPES, type ActionType } from "@civ/db";
+import { ACTION_TYPES, type ActionType, type TurnContext } from "@civ/db";
+import { type Ruleset, effortFoodCost, foodProduced } from "@civ/rules";
 
 /**
  * Which of the six base actions a character may take this year, and what each
@@ -127,5 +128,35 @@ export function actionAvailability(input: AvailabilityInput): ActionAvailability
       enabled: reason === null,
       reason,
     };
+  });
+}
+
+/** What a year of each action gathers and uses, before any skill, from the ruleset. */
+function actionFood(era: number, ruleset: Ruleset): AvailabilityInput["food"] {
+  return Object.fromEntries(
+    ACTION_TYPES.map((action) => [
+      action,
+      {
+        gathered: foodProduced(action, era, ruleset),
+        extraUsed: effortFoodCost(action, ruleset),
+        eaten: ruleset.stoneAge.foodPerPerson,
+      },
+    ]),
+  ) as AvailabilityInput["food"];
+}
+
+/** The six actions for one player's turn, each enabled or disabled with a reason. */
+export function turnAvailability(
+  turn: Pick<TurnContext, "world" | "character" | "otherRegions">,
+  childhoodYears: number,
+  ruleset: Ruleset,
+): ActionAvailability[] {
+  return actionAvailability({
+    food: actionFood(turn.world.era, ruleset),
+    worldYear: turn.world.year,
+    learnFromYear: turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
+    childhoodYears,
+    otherRegionCount: turn.otherRegions.length,
+    era: turn.world.era,
   });
 }

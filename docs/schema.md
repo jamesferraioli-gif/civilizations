@@ -456,6 +456,23 @@ spread over years. Public, like the skill itself.
 Nothing in these tables or columns says when a transition's die-off will come: it is rolled
 each year and never stored.
 
+### turn_emails
+
+Added with the daily email (migration `0014_turn-emails`). One row for each player for each
+year of each world: it is what stops a second copy being sent, and it holds the hash of the
+token in that email's links. See `docs/daily-email.md`.
+
+| Column                | Notes                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `user_id`, `world_id` | Who it was sent to, and in which world. Removed with either.                         |
+| `year`                | The year the email asks for a move in. Unique with the two above.                    |
+| `token_hash`          | SHA-256 of the token in the email's links. The token itself is never stored.         |
+| `status`              | `pending` while being written, then `sent` or `failed`. A failed one is not retried. |
+| `sent_at`             | When the mail provider accepted it.                                                  |
+
+Private: nothing in this table is ever returned by the API. `users.reminder_opt_in`, which
+has been there since the first migration, is the switch that turns the email off.
+
 ## What later parts are expected to add
 
 Each of these is added by the owning part's own migration.
