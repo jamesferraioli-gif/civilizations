@@ -1,5 +1,6 @@
 import { ERA_TABLE } from "@civ/rules";
 import type { OutgoingEmail } from "../auth/mailer";
+import { type TurnEmailView, renderTurnEmailHtml } from "./html";
 
 /**
  * The daily email: what happened last year, how the world stands, where the
@@ -103,14 +104,6 @@ export function eraWords(era: number): string {
   const name = ERA_TABLE.find((row) => row.number === era)?.name ?? `era ${era}`;
   return /(Age|Present|Future|Exploration)$/.test(name) ? `the ${name}` : `the ${name} era`;
 }
-
-const escapeHtml = (text: string) =>
-  text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 
 /** The address a button in the email opens: the page that makes the move. */
 export const turnLink = (appUrl: string, token: string, actionType: string) =>
@@ -257,56 +250,130 @@ export function composeTurnEmail(input: TurnEmailInput): OutgoingEmail & { to: "
     `Stop these emails: ${unsubscribe}`,
   );
 
-  // HTML. Inline styles only: mail apps drop everything else.
-  const paragraph = (line: string) => `<p style="margin: 0 0 8px;">${escapeHtml(line)}</p>`;
-  const heading = (words: string) =>
-    `<h2 style="font-size: 16px; margin: 24px 0 8px; color: #1c1917;">${escapeHtml(words)}</h2>`;
-  const button = (choice: EmailChoice) =>
-    `<tr><td style="padding: 0 0 10px;">
-        <a href="${escapeHtml(turnLink(appUrl, token, choice.actionType))}" style="display: block; padding: 12px 16px; background: #1c1917; color: #fafaf9; text-decoration: none; border-radius: 8px; font-weight: 600;">${escapeHtml(choice.label)}</a>
-        <div style="font-size: 13px; color: #57534e; padding: 4px 2px 0;">${escapeHtml(choice.foodNote)}</div>
-      </td></tr>`;
-  const html: string[] = [
-    "<!doctype html>",
-    "<html>",
-    '  <body style="font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #1c1917; line-height: 1.5; max-width: 560px; margin: 0 auto; padding: 16px;">',
-    `<p style="margin: 0 0 8px; font-size: 18px; font-weight: 600;">${escapeHtml(`${input.lineageName}, year ${world.year} of world ${world.number} is open.`)}</p>`,
-  ];
-  for (const section of sections)
-    html.push(heading(section.heading), ...section.lines.map(paragraph));
-  if (living) {
-    html.push(heading(`Your move for year ${world.year}`));
-    html.push(
-      paragraph(
-        living.chosen
-          ? `You have chosen ${living.chosen}. You can change it until the year closes.`
-          : `Tap one to choose it. If you choose nothing, ${living.defaultLabel} is played for you and it counts as a missed turn.`,
-      ),
-    );
-    html.push(
-      `<table role="presentation" cellpadding="0" cellspacing="0" style="width: 100%; margin: 8px 0;">${living.choices.map(button).join("")}</table>`,
-    );
-    html.push(
-      `<p style="margin: 0 0 8px;"><a href="${escapeHtml(game)}" style="color: #1c1917;">Open the game</a> to learn a skill, or to see everything first.</p>`,
-      paragraph(closing),
-    );
-  } else {
-    html.push(
-      `<p style="margin: 16px 0 8px;"><a href="${escapeHtml(game)}" style="display: inline-block; padding: 10px 16px; background: #1c1917; color: #fafaf9; text-decoration: none; border-radius: 8px; font-weight: 600;">Open the game</a></p>`,
-    );
-  }
-  html.push(
-    `<p style="margin: 24px 0 4px; font-size: 13px; color: #78716c;">Anyone with this email can make this year's move for you, so do not forward it. It cannot sign anyone in to your account.</p>`,
-    `<p style="margin: 0; font-size: 13px; color: #78716c;"><a href="${escapeHtml(unsubscribe)}" style="color: #78716c;">Stop these emails</a></p>`,
-    "  </body>",
-    "</html>",
-  );
+  // The same email, designed. See html.ts for how it is drawn.
+  const { lastYear, state } = input;
+  const signed = (value: number) => `${value >= 0 ? "+" : "−"}${whole(Math.abs(value))}`;
+  const deathCauses = lastYear
+    ? Object.entries(lastYear.deathsByCause)
+        .filter(([, deaths]) => deaths > 0)
+        .sort(([, a], [, b]) => b - a)
+        .map(([cause, deaths]) => `${whole(deaths)} to ${causeWords(cause)}`)
+    : [];
+  const recapSection = sections[0]!;
+  const view: TurnEmailView = {
+    preheader: lastYear
+      ? `Year ${lastYear.year}: ${count(lastYear.deaths, "death")}, ${count(lastYear.births, "birth")}, ${whole(lastYear.populationEnd)} alive.${living ? ` ${closing}` : ""}`
+      : `World ${world.number} has begun in the Stone Age.`,
+    kicker: `World ${world.number} · ${eraWords(world.era)}`,
+    title: `Year ${world.year}`,
+    greeting: living
+      ? `${input.lineageName}, a new year is open and it is your move.`
+      : `${input.lineageName}, a new year is open.`,
+    recap: {
+      heading: recapSection.heading,
+      // In a new world the section is a few sentences; otherwise the reasons, then the figures.
+      reasons: lastYear
+        ? [
+            ...lastYear.reasons,
+            ...(lastYear.cataclysm ? [`A cataclysm struck: ${lastYear.cataclysm.name}.`] : []),
+          ]
+        : recapSection.lines,
+      figures: lastYear
+        ? [
+            { label: "Alive at the start", value: whole(lastYear.populationStart) },
+            { label: "Alive at the end", value: whole(lastYear.populationEnd) },
+            { label: "Born", value: signed(lastYear.births) },
+            { label: "Died", value: signed(-lastYear.deaths), note: deathCauses.join(", ") },
+          ]
+        : [],
+      details:
+        lastYear?.food != null
+          ? [
+              `Food: ${whole(lastYear.food.produced)} gathered, ${whole(lastYear.food.consumed)} eaten, ${whole(lastYear.food.reserve)} in store.`,
+            ]
+          : [],
+    },
+    world: {
+      heading: "The world now",
+      stats: [
+        {
+          label: "Alive",
+          value: whole(state.living),
+          note: `of ${whole(state.cap)} the land can hold`,
+          bar: state.cap > 0 ? state.living / state.cap : 0,
+          // How full the land is: neither good nor bad in itself.
+          barTone: "plain",
+        },
+        {
+          label: "Waiting to be born",
+          value: whole(state.waiting),
+        },
+        {
+          label: "Stability",
+          value: whole(state.stability.value),
+          note: `of ${whole(state.stability.max)}`,
+          bar: state.stability.max > 0 ? state.stability.value / state.stability.max : 0,
+        },
+        { label: "Food in store", value: whole(state.foodReserve) },
+        { label: "Knowledge", value: whole(state.knowledge) },
+        ...(state.collapse
+          ? [
+              {
+                label: "Collapse line",
+                value: whole(state.collapse.line),
+                note:
+                  state.collapse.margin >= 0
+                    ? `${whole(state.collapse.margin)} above it`
+                    : `${whole(-state.collapse.margin)} below it`,
+              },
+            ]
+          : []),
+      ],
+      lines: state.eraSummary ? [`${state.eraSummary}.`] : [],
+      notices: [
+        ...(state.collapse && state.collapse.margin < 0
+          ? [
+              {
+                tone: "danger" as const,
+                title: "Below the collapse line.",
+                text: `The civilization is ${whole(-state.collapse.margin)} short of the ${count(state.collapse.line, "person", "people")} it needs, and ends this year unless that changes.`,
+              },
+            ]
+          : []),
+        ...state.warnings.map((warning) => ({
+          tone: "warning" as const,
+          title: "Warning.",
+          text: `${warning}.`,
+        })),
+      ],
+    },
+    you: { heading: "You", lines: sections[2]!.lines },
+    move: living
+      ? {
+          heading: `Your move for year ${world.year}`,
+          intro: living.chosen
+            ? `You have chosen ${living.chosen}. You can change it until the year closes.`
+            : `Tap one to choose it. If you choose nothing, ${living.defaultLabel} is played for you and it counts as a missed turn.`,
+          moves: living.choices.map((choice) => ({
+            label: choice.label,
+            note: choice.foodNote,
+            href: turnLink(appUrl, token, choice.actionType),
+          })),
+          closing,
+        }
+      : null,
+    gameUrl: game,
+    gameLine: "to learn a skill, or to see everything first.",
+    footnote:
+      "Anyone with this email can make this year's move for you, so do not forward it. It cannot sign anyone in to your account.",
+    unsubscribeUrl: unsubscribe,
+  };
 
   return {
     to: "",
     subject,
     text: text.join("\n"),
-    html: html.join("\n"),
+    html: renderTurnEmailHtml(view),
     headers: {
       // Lets a mail app offer its own "unsubscribe" button, which works in one press.
       "List-Unsubscribe": `<${oneClickUnsubscribe(appUrl, token)}>`,
