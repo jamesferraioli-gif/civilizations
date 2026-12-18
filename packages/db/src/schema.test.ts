@@ -121,6 +121,16 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "upgrade_costs",
   ],
   tick_runs: ["error", "finished_at", "id", "started_at", "status", "steps", "world_id", "year"],
+  turn_emails: [
+    "created_at",
+    "id",
+    "sent_at",
+    "status",
+    "token_hash",
+    "user_id",
+    "world_id",
+    "year",
+  ],
   users: ["created_at", "deleted_at", "email", "google_id", "id", "reminder_opt_in"],
   worlds: [
     "accumulated_industry",
@@ -423,6 +433,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0014_turn-emails");
+    expect(Object.keys(await publicColumns())).not.toContain("turn_emails");
     expect(await rollbackLatest(sql)).toBe("0013_eras");
     expect(Object.keys(await publicColumns())).not.toContain("eras");
     expect((await publicColumns()).worlds).not.toContain("years_below_floor");

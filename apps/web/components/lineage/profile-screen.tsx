@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ReminderToggle } from "../email/reminder-toggle";
 import Link from "next/link";
 import type { LineageProfile } from "../../lib/skills";
 import { PublicLineageCard } from "./public-lineage-card";
@@ -107,6 +108,7 @@ export function ProfileScreen() {
           Gold and skills belong to one life and are gone when it ends. The record above is your
           lineage&rsquo;s for good, across lives and worlds. It gives no advantage in play.
         </p>
+        <ReminderToggle />
       </section>
 
       {records.longest_life_ever && (

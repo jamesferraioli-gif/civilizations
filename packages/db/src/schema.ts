@@ -516,6 +516,41 @@ export const sessions = pgTable(
 );
 
 /**
+ * The daily email: one row for each player for each year of each world. It is
+ * what stops a second copy being sent, and it holds the hash of the token in
+ * that email's links.
+ *
+ * The token lets its holder choose that one year's action for that one player
+ * while the year is open, and turn the emails off. It never signs anyone in.
+ * Only a hash is stored.
+ */
+export const turnEmails = pgTable(
+  "turn_emails",
+  {
+    id: id(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "cascade" }),
+    // The year the email asks for a move in: the year that was open when it was sent.
+    year: integer("year").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    status: text("status", { enum: ["pending", "sent", "failed"] })
+      .notNull()
+      .default("pending"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("turn_emails_user_id_world_id_year_key").on(t.userId, t.worldId, t.year),
+    unique("turn_emails_token_hash_key").on(t.tokenHash),
+    check("turn_emails_status_valid", sql`${t.status} in ('pending', 'sent', 'failed')`),
+  ],
+);
+
+/**
  * A sign-in link that was emailed. Works once, for a short time. Owned by the
  * part "Account sign-in and sessions". Only a hash of the token is stored.
  */

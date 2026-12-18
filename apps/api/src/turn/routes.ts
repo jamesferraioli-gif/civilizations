@@ -1,29 +1,26 @@
 import {
   ACTION_TYPES,
   type ActionInput,
-  DILEMMA_ANSWERS,
   type Database,
+  DILEMMA_ANSWERS,
+  findTurnEmail,
   type GoalView,
-  type StoredAction,
-  type TurnContext,
   loadGoalViews,
   loadSkillCatalogue,
   loadTurn,
   markBriefingSeen,
+  openYear,
+  type StoredAction,
   submitAction,
+  type TurnContext,
 } from "@civ/db";
-import {
-  LEARN_MODES,
-  RULESET_DEFAULTS,
-  type Ruleset,
-  type SkillDef,
-  effortFoodCost,
-  foodProduced,
-} from "@civ/rules";
+import { LEARN_MODES, RULESET_DEFAULTS, type Ruleset, type SkillDef } from "@civ/rules";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { checkTurnLearn, learnOptions } from "../skills/learning";
-import { ACTION_LABELS, type AvailabilityInput, actionAvailability } from "./availability";
+import { optionalUser } from "../auth/plugin";
+import { EMAIL_ACTIONS } from "../email/send";
+import { ACTION_LABELS, turnAvailability } from "./availability";
 
 /** What the world is facing this year, as far as a turn needs to know. */
 export interface TurnSituation {
@@ -77,6 +74,12 @@ const actionBody = z.strictObject({
   dilemma_answer: z.enum(DILEMMA_ANSWERS).nullish(),
 });
 
+const emailTurnBody = z.strictObject({
+  token: z.string().min(20).max(200),
+  // Only the moves that need no further choice. Left out: just report the turn.
+  action_type: z.enum(EMAIL_ACTIONS).optional(),
+});
+
 const skillBody = z.strictObject({
   skillId: z.string().min(1).max(64),
   mode: z.enum(LEARN_MODES),
@@ -110,20 +113,6 @@ const publicAction = (action: StoredAction) => ({
   updated_at: action.updatedAt.toISOString(),
 });
 
-/** What a year of each action gathers and uses, before any skill, from the ruleset. */
-function actionFood(era: number, ruleset: Ruleset): AvailabilityInput["food"] {
-  return Object.fromEntries(
-    ACTION_TYPES.map((action) => [
-      action,
-      {
-        gathered: foodProduced(action, era, ruleset),
-        extraUsed: effortFoodCost(action, ruleset),
-        eaten: ruleset.stoneAge.foodPerPerson,
-      },
-    ]),
-  ) as AvailabilityInput["food"];
-}
-
 /**
  * GET /api/me/turn and PUT /api/me/action.
  *
@@ -137,15 +126,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
   const rulesetFor = deps.ruleset ?? (async () => RULESET_DEFAULTS as Ruleset);
   const skillsFor = deps.skills ?? (() => loadSkillCatalogue(db));
 
-  const availabilityFor = (turn: TurnContext, childhoodYears: number, ruleset: Ruleset) =>
-    actionAvailability({
-      food: actionFood(turn.world.era, ruleset),
-      worldYear: turn.world.year,
-      learnFromYear: turn.character.learnFromYear ?? turn.character.bornYear + childhoodYears,
-      childhoodYears,
-      otherRegionCount: turn.otherRegions.length,
-      era: turn.world.era,
-    });
+  const availabilityFor = turnAvailability;
 
   /** True once the year's deadline has passed or the resolver has started on it. */
   const isResolving = (turn: TurnContext, at: Date) =>
@@ -342,6 +323,68 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           };
       }
     };
+
+    // The daily email's buttons. The token in the email stands in for signing
+    // in, for one thing only: choosing that year's move for that player while
+    // the year is open. It is read from the body, never the address, so opening
+    // a link (as mail scanners do) can never make a move.
+    app.post("/api/email/turn", { preHandler: optionalUser }, async (request, reply) => {
+      const body = emailTurnBody.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ code: "INVALID_REQUEST", message: "That link is not valid" });
+      }
+      const sent = await findTurnEmail(db, body.data.token);
+      if (!sent) {
+        return reply.code(404).send({ code: "UNKNOWN_LINK", message: "That link is not valid" });
+      }
+      // The year the email was sent for has ended, or its world has.
+      const open = await openYear(db);
+      if (!open || open.worldId !== sent.worldId || open.year !== sent.year) {
+        return reply.code(409).send({
+          code: "YEAR_CLOSED",
+          message: `Year ${sent.year} has ended. Use your newest email, or open the game.`,
+          year: sent.year,
+          current_year: open?.year ?? null,
+        });
+      }
+      const pending = await loadTurn(db, sent.userId);
+      if (!pending) return reply.code(404).send(NO_CHARACTER);
+
+      const choices = async () => {
+        const [{ childhoodYears }, ruleset] = await Promise.all([deps.rules(), rulesetFor()]);
+        const offered = new Set<string>(EMAIL_ACTIONS);
+        return availabilityFor(pending, childhoodYears, ruleset)
+          .filter((entry) => offered.has(entry.action_type))
+          .map(({ action_type, label, enabled, reason, food_note }) => ({
+            action_type,
+            label,
+            enabled,
+            reason,
+            food_note,
+          }));
+      };
+      // With no action named, only say where things stand: nothing is changed.
+      if (!body.data.action_type) {
+        return {
+          year: sent.year,
+          lineage: sent.lineageName,
+          action: pending.action ? publicAction(pending.action) : null,
+          choices: await choices(),
+        };
+      }
+      const saved = await submit(
+        sent.userId,
+        {
+          actionType: body.data.action_type,
+          dilemmaAnswer: null,
+          targetProjectId: null,
+          targetRegionId: null,
+        },
+        reply,
+      );
+      if (reply.sent || reply.statusCode >= 400) return saved;
+      return { ...saved, lineage: sent.lineageName, choices: await choices() };
+    });
 
     app.put("/api/me/action", async (request, reply) => {
       const body = actionBody.safeParse(request.body);

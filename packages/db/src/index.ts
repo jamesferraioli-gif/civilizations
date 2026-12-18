@@ -9,6 +9,7 @@ export * from "./bots";
 export * from "./bot-names";
 export * from "./catalogue";
 export * from "./era";
+export * from "./turn-email";
 export * from "./progress";
 export * from "./client";
 export * from "./lineage";

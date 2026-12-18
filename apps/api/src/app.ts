@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
+import { installEmail } from "./email/routes";
 import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
 import { installSkills } from "./skills/routes";
@@ -73,6 +74,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       });
     }
     installSkills(app, { db: deps.auth.db, now: deps.auth.now });
+    installEmail(app, { db: deps.auth.db });
     if (deps.world) {
       installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
       installWorldView(app, { db: deps.auth.db, now: deps.auth.now });

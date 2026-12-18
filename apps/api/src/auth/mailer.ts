@@ -1,5 +1,21 @@
-/** Sends the sign-in email. The API depends on this interface, not on a provider. */
+/** One email, ready to send. */
+export interface OutgoingEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** Extra headers, such as the ones that let a mail app offer "unsubscribe". */
+  headers?: Record<string, string>;
+}
+
+/** Sends the game's emails. The API depends on this interface, not on a provider. */
 export interface Mailer {
+  /**
+   * Sends several emails in one go. Resolves with one true or false for each,
+   * in order: whether it was accepted for delivery. Never throws for a refused
+   * email; throws only if the provider could not be reached at all.
+   */
+  sendMany(emails: readonly OutgoingEmail[]): Promise<boolean[]>;
   sendMagicLink(input: {
     to: string;
     url: string;
@@ -43,6 +59,8 @@ function magicLinkEmail(url: string, code: string, ttlMinutes: number) {
   return { subject, text, html };
 }
 
+const RESEND_BATCH = 100;
+
 /** Sends through Resend's HTTP API. */
 export function resendMailer(options: {
   apiKey: string;
@@ -51,6 +69,34 @@ export function resendMailer(options: {
 }): Mailer {
   const send = options.fetch ?? fetch;
   return {
+    async sendMany(emails) {
+      const accepted: boolean[] = [];
+      // Resend takes up to 100 emails in one request.
+      for (let from = 0; from < emails.length; from += RESEND_BATCH) {
+        const batch = emails.slice(from, from + RESEND_BATCH);
+        const response = await send("https://api.resend.com/emails/batch", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${options.apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(
+            batch.map((email) => ({
+              from: options.from,
+              to: [email.to],
+              subject: email.subject,
+              text: email.text,
+              html: email.html,
+              ...(email.headers ? { headers: email.headers } : {}),
+            })),
+          ),
+          signal: AbortSignal.timeout(30_000),
+        });
+        // A batch is accepted or refused whole.
+        for (let index = 0; index < batch.length; index++) accepted.push(response.ok);
+      }
+      return accepted;
+    },
     async sendMagicLink({ to, url, code, ttlMinutes }) {
       const response = await send("https://api.resend.com/emails", {
         method: "POST",
@@ -79,6 +125,18 @@ export function resendMailer(options: {
  */
 export function logMailer(log: (entry: Record<string, unknown>) => void): Mailer {
   return {
+    async sendMany(emails) {
+      for (const email of emails) {
+        log({
+          event: "email.logged",
+          note: "development only: logged, not emailed",
+          to: email.to,
+          subject: email.subject,
+          text: email.text,
+        });
+      }
+      return emails.map(() => true);
+    },
     async sendMagicLink({ to, url, code }) {
       log({
         event: "auth.magic_link",
