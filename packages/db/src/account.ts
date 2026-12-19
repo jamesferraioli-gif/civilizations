@@ -70,10 +70,10 @@ export async function deleteAccount(
   });
 }
 
-/** Records that the account holder confirmed they are an adult and accepted the terms. */
-export async function confirmAdult(db: Database, userId: number, now: Date): Promise<void> {
+/** Records that the account holder confirmed they are old enough and accepted the terms. */
+export async function confirmAge(db: Database, userId: number, now: Date): Promise<void> {
   await db
     .update(users)
-    .set({ adultConfirmedAt: now })
-    .where(sql`${users.id} = ${userId} and ${users.adultConfirmedAt} is null`);
+    .set({ ageConfirmedAt: now })
+    .where(sql`${users.id} = ${userId} and ${users.ageConfirmedAt} is null`);
 }

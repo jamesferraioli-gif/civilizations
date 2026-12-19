@@ -26,7 +26,7 @@ erDiagram
         text email "unique, case-insensitive"
         text google_id "unique"
         boolean reminder_opt_in
-        timestamptz adult_confirmed_at
+        timestamptz age_confirmed_at
         timestamptz deleted_at
     }
     lineages {
@@ -117,15 +117,15 @@ erDiagram
 
 A person's account. Holds no game state.
 
-| Column               | Type        | Notes                                                                                                                                                   |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                 | bigint      | Primary key.                                                                                                                                            |
-| `email`              | text        | Unique ignoring case. Null only on a deleted account.                                                                                                   |
-| `google_id`          | text        | Unique. Null for accounts that sign in by emailed link.                                                                                                 |
-| `reminder_opt_in`    | boolean     | Default true.                                                                                                                                           |
-| `adult_confirmed_at` | timestamptz | When the holder confirmed they are 18 or over and accepted the terms, on naming their lineage. Null for accounts from before migration `0015_accounts`. |
-| `created_at`         | timestamptz |                                                                                                                                                         |
-| `deleted_at`         | timestamptz | Set when the account is deleted and its data stripped.                                                                                                  |
+| Column             | Type        | Notes                                                                                                                                                                                                                                  |
+| ------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | bigint      | Primary key.                                                                                                                                                                                                                           |
+| `email`            | text        | Unique ignoring case. Null only on a deleted account.                                                                                                                                                                                  |
+| `google_id`        | text        | Unique. Null for accounts that sign in by emailed link.                                                                                                                                                                                |
+| `reminder_opt_in`  | boolean     | Default true.                                                                                                                                                                                                                          |
+| `age_confirmed_at` | timestamptz | When the holder confirmed they are old enough (see `MINIMUM_AGE`) and accepted the terms, on naming their lineage. Null for accounts from before migration `0015_accounts`. Renamed from `adult_confirmed_at` by `0016_age-confirmed`. |
+| `created_at`       | timestamptz |                                                                                                                                                                                                                                        |
+| `deleted_at`       | timestamptz | Set when the account is deleted and its data stripped.                                                                                                                                                                                 |
 
 Constraints: `email` may be null only when `deleted_at` is set.
 

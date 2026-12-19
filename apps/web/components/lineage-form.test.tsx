@@ -115,7 +115,7 @@ describe("lineage naming form", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]).toMatchObject([
       "/api/lineage",
-      { method: "POST", body: JSON.stringify({ name: "Oakwood", adult: true }) },
+      { method: "POST", body: JSON.stringify({ name: "Oakwood", ageConfirmed: true }) },
     ]);
 
     finish(new Response("{}", { status: 201 }));
@@ -139,10 +139,15 @@ describe("lineage naming form", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Sign in again/));
   });
 
-  it("asks the player to confirm they are an adult and accept the terms, and sends nothing until they do", () => {
+  it("asks the player to confirm they are 13 or older and accept the terms, and sends nothing until they do", () => {
     const fetchMock = respondWith(201, {});
     render(<LineageForm onNamed={() => {}} />);
     expect(box().checked).toBe(false);
+    expect(box().closest("label")!.textContent).toMatch(
+      /^I am 13 or older, and I accept the terms/,
+    );
+    // The game is for everyone, not only families: nothing here is about children.
+    expect(document.body.textContent).not.toMatch(/child|parent/i);
     expect(screen.getByRole("link", { name: "terms" }).getAttribute("href")).toBe("/terms");
     expect(screen.getByRole("link", { name: "privacy policy" }).getAttribute("href")).toBe(
       "/privacy",
@@ -150,7 +155,7 @@ describe("lineage naming form", () => {
 
     type("Oakwood", false);
     fireEvent.click(button());
-    expect(screen.getByRole("alert").textContent).toMatch(/18 or older/);
+    expect(screen.getByRole("alert").textContent).toMatch(/13 or older/);
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(box());

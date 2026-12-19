@@ -21,9 +21,8 @@ export default function TermsPage() {
 
       <Section title="Who can have an account">
         <p>
-          You must be {MINIMUM_AGE} or over to create an account. Children are welcome to play
-          together with a parent or guardian, on that adult&rsquo;s account. The adult is
-          responsible for the account and for how it is used. One account per person.
+          You must be {MINIMUM_AGE} or older to create an account. If you are under 18, you need a
+          parent or guardian&rsquo;s permission to play. One account per person.
         </p>
       </Section>
 
