@@ -675,6 +675,39 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("gold and skills, through the API
     });
   });
 
+  describe("GET /api/me/whereabouts", () => {
+    it("says which lineage is the caller's and the region it lives in, and 401 when signed out", async () => {
+      await start(2);
+      expect((await get("/api/me/whereabouts")).statusCode).toBe(401);
+      const ash = await fixtures.player("Ash", { age: 7 });
+      await fixtures.player("Birch", { age: 19 });
+      const [homeland] = await database.sql`
+        select region_id from characters where lineage_id = ${ash.lineageId} and died_year is null
+      `;
+      const response = await get("/api/me/whereabouts", ash);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        lineage_id: ash.lineageId,
+        name: "Ash",
+        region_id: Number(homeland!.region_id),
+      });
+    });
+
+    it("gives no region once the character has died", async () => {
+      await start(2);
+      const ash = await fixtures.player("Ash", { age: 10 });
+      await database.sql`
+        update characters set died_year = born_year + 1, cause_of_death = 'old_age'
+        where lineage_id = ${ash.lineageId}
+      `;
+      expect((await get("/api/me/whereabouts", ash)).json()).toEqual({
+        lineage_id: ash.lineageId,
+        name: "Ash",
+        region_id: null,
+      });
+    });
+  });
+
   describe("GET /api/world/adoption", () => {
     const farmers = async (count: number, of: number) => {
       await database.sql`

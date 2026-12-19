@@ -276,6 +276,21 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world view's public data", (
       expect(byName).toEqual({ idle: "work", newborn: null });
     });
 
+    it("puts a lineage asked for by id first, so a crowded region cannot leave it out", async () => {
+      await life(await lineage("early"), 1);
+      const late = await lineage("late");
+      await life(late, 2);
+      const names = async (query: string) =>
+        (await get(`/api/regions/${homelandId}/figures${query}`)).body.figures.map(
+          (f: { lineage_name: string }) => f.lineage_name,
+        );
+      expect(await names("")).toEqual(["early", "late"]);
+      expect(await names(`?include=${late}`)).toEqual(["late", "early"]);
+      // Someone who does not live here changes nothing.
+      expect(await names("?include=999999")).toEqual(["early", "late"]);
+      expect((await get(`/api/regions/${homelandId}/figures?include=x`)).status).toBe(400);
+    });
+
     it("looking back at a year, shows what each person did in that year", async () => {
       await life(await lineage("oak"), 1);
       await database.sql`

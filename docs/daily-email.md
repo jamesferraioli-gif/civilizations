@@ -26,6 +26,20 @@ and numbers are whole.
 Learn and Migrate are not offered as buttons, because each needs a further choice (which
 skill, which region). The email links to the game for those.
 
+## How it looks
+
+A dark masthead with the year and the era, then, for a living player, the moves first:
+they are what the email is for. Each move is a full-width button with what it does to the
+food store written on it. Below come last year (the reasons, then four figures: alive at
+the start and end, born, died), the world now as tiles with bars for stability and how
+full the land is, warnings as coloured callouts, and the player's own lines.
+
+It is built for mail apps, which are far stricter than browsers: tables and inline styles
+only, no stylesheet, script, image or web font, and it is told to stay light so dark mode
+does not recolour it badly. It reads at 320 pixels wide and stops growing at 600. The
+plain-text version says the same things for mail apps that show no HTML.
+`apps/api/src/email/html.ts` draws it; `compose.ts` decides what it says.
+
 ## Making a move from it
 
 A button opens `/email/turn` on the web app, with that move already picked. The player

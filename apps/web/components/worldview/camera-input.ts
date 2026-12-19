@@ -1,5 +1,5 @@
 /**
- * How touch, trackpad, mouse and on-screen buttons move the camera, as plain
+ * How touch, trackpad and mouse move the camera, as plain
  * maths so it can be tested without a browser. camera-rig.tsx applies the
  * results.
  *
@@ -10,7 +10,6 @@
  *   trackpad: pinch                                  zoom
  *   mouse wheel                                      zoom
  *   Shift-drag, Ctrl-drag or right-drag              turn and tilt
- *   on-screen buttons                                zoom, turn and tilt
  *
  * Two fingers never move the land: one finger does that. So two fingers are
  * always about the view, the same on a phone and on a trackpad.
@@ -133,38 +132,3 @@ export function twoFingerIntent(
     pitch: sideways ? 0 : midY * TOUCH_TILT_PER_PIXEL,
   };
 }
-
-/**
- * The on-screen buttons and the keyboard share these names. A tap moves one
- * step; holding keeps moving.
- */
-export type CameraAction = "zoomIn" | "zoomOut" | "turnLeft" | "turnRight" | "tiltUp" | "tiltDown";
-
-export const TAP_STEP: Record<CameraAction, { zoom?: number; yaw?: number; pitch?: number }> = {
-  zoomIn: { zoom: 1 / 1.6 },
-  zoomOut: { zoom: 1.6 },
-  turnLeft: { yaw: Math.PI / 8 },
-  turnRight: { yaw: -Math.PI / 8 },
-  tiltUp: { pitch: 0.18 },
-  tiltDown: { pitch: -0.18 },
-};
-
-/** Per second while held, after the first step. */
-export const HOLD_RATE: Record<CameraAction, { zoom?: number; yaw?: number; pitch?: number }> = {
-  zoomIn: { zoom: -2.2 },
-  zoomOut: { zoom: 2.2 },
-  turnLeft: { yaw: 1.6 },
-  turnRight: { yaw: -1.6 },
-  tiltUp: { pitch: 0.9 },
-  tiltDown: { pitch: -0.9 },
-};
-
-/**
- * Button presses waiting for the camera. The buttons live outside the 3D
- * canvas, so they leave their requests here and the camera reads them each
- * frame. Nothing re-renders.
- */
-export const cameraButtons = {
-  taps: [] as CameraAction[],
-  held: new Set<CameraAction>(),
-};

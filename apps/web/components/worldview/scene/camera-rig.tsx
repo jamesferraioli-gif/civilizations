@@ -2,14 +2,7 @@
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
-import {
-  HOLD_RATE,
-  type Point,
-  TAP_STEP,
-  cameraButtons,
-  twoFingerIntent,
-  wheelIntent,
-} from "../camera-input";
+import { type Point, twoFingerIntent, wheelIntent } from "../camera-input";
 import { type Bounds, type Placed, nearestRegion } from "../layout";
 import { useView } from "../store";
 import { ZOOM, type ZoomLevel, zoomLevel } from "../zoom";
@@ -30,7 +23,6 @@ const TYPING = /^(input|textarea|select)$/i;
  *   two fingers                  slide sideways or twist to turn, up or down to tilt
  *   pinch, or the mouse wheel    zoom
  *   Shift-, Ctrl- or right-drag  turn and tilt
- *   on-screen buttons            zoom, turn, tilt
  *   W A S D, arrows      move        Q E  turn        + -  zoom
  *
  * The point it looks at never leaves the discovered land, so nobody gets lost
@@ -162,20 +154,6 @@ export function CameraRig({ placed, bounds }: { placed: readonly Placed[]; bound
       pair.current = { ids, at: [{ ...at[0] }, { ...at[1] }] };
     } else {
       pair.current = null;
-    }
-
-    // The on-screen buttons: a tap is one step, holding keeps going.
-    for (const action of cameraButtons.taps.splice(0)) {
-      const step = TAP_STEP[action];
-      if (step.zoom) g.distance *= step.zoom;
-      if (step.yaw) g.yaw += step.yaw;
-      if (step.pitch) g.pitch = clamp(g.pitch + step.pitch, MIN_PITCH, MAX_PITCH);
-    }
-    for (const action of cameraButtons.held) {
-      const rate = HOLD_RATE[action];
-      if (rate.zoom) g.distance *= Math.exp(rate.zoom * delta);
-      if (rate.yaw) g.yaw += rate.yaw * delta;
-      if (rate.pitch) g.pitch = clamp(g.pitch + rate.pitch * delta, MIN_PITCH, MAX_PITCH);
     }
 
     if (held.size > 0) {

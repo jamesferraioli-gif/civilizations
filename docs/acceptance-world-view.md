@@ -148,6 +148,15 @@ per year. That is exact for population, cataclysms and monuments.
 - "World" in the site header now opens `/world`; the old page is "Dashboard".
 - A person who chose 2D gets 2D next time they open `/world`.
 
+## Changed later: the 2D view and the camera buttons were removed
+
+In December 2026 the 2D view and the on-screen camera buttons were taken out at the
+owner's request. The rows above that mention `/world/2d`, the header toggle, the link to
+2D and the switch between the two describe what was built then, not what exists now.
+Today `/world/2d` leads to `/world`; a device with no WebGL2 sees a message in place of
+the world and can still use the windows, search, timeline and live feed; a slow device
+is offered lower detail only. A **Find me** button was added: see `docs/world-view.md`.
+
 ## Added later: people act out last year
 
 Not on any card; asked for on 11 December. Figures walk out to do what they did in the

@@ -1,8 +1,8 @@
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Ruleset } from "@civ/rules";
 import { makeRoomForHuman } from "./bots";
 import type { Database } from "./client";
-import { lineages, queueEntries, worlds } from "./schema";
+import { characters, lineages, queueEntries, worlds } from "./schema";
 
 /**
  * Data access for lineages. The `lineages` row is the only place a lineage's
@@ -127,4 +127,30 @@ export async function findLineageForUser(
     .where(eq(lineages.userId, userId))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Where a player's own character is: their lineage, and the region its living
+ * character is in. The region is null when they have no living character in
+ * the active world. For taking the world view's camera to them.
+ */
+export async function findWhereabouts(
+  db: Database,
+  userId: number,
+): Promise<{ lineageId: number; name: string; regionId: number | null } | null> {
+  const lineage = await findLineageForUser(db, userId);
+  if (!lineage) return null;
+  const [living] = await db
+    .select({ regionId: characters.regionId })
+    .from(characters)
+    .innerJoin(worlds, eq(worlds.id, characters.worldId))
+    .where(
+      and(
+        eq(characters.lineageId, lineage.id),
+        isNull(characters.diedYear),
+        eq(worlds.status, "active"),
+      ),
+    )
+    .limit(1);
+  return { lineageId: lineage.id, name: lineage.name, regionId: living?.regionId ?? null };
 }

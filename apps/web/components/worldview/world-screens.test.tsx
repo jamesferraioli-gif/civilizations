@@ -6,11 +6,34 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openConnections, subscribeToEvents } from "../../lib/events";
 import type { LineageCardData, WorldScene } from "../../lib/worldview";
+import { FIGURE_DISTANCE, REGION_APPROACH, withPinned, worldSpot } from "./locate";
 import { useReplay, useView } from "./store";
 import { LineageCard } from "./ui/panels";
 import { DRAG_SETTLE_MS } from "./ui/scrubber";
-import { modeHref } from "./ui/shell";
-import { World2D } from "./ui/world-2d";
+import { activeEffects } from "./effects/registry";
+import { useFigures, useScene } from "./use-scene";
+import { WorldView } from "./ui/world-view";
+
+// A test browser cannot draw 3D, which is itself a case worth testing. A test
+// that needs a device that can sets `device.can3D`; the view asks once and
+// keeps the answer, so the answer reads the switch each time it is looked at.
+const device = vi.hoisted(() => ({ can3D: false }));
+vi.mock("./quality", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  probeCapability: () => ({
+    get webgl2() {
+      return device.can3D;
+    },
+    cores: 8,
+    memory: 8,
+    renderer: "Test GPU",
+  }),
+}));
+
+// The 3D canvas needs a graphics card. Where a test says the device has one, this stands in.
+vi.mock("./scene/world-canvas", () => ({
+  WorldCanvas: () => <div data-testid="world-canvas" />,
+}));
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => (
@@ -163,7 +186,74 @@ function renderWithCache(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-const view = () => renderWithCache(<World2D worldId={null} basePath="/world" allowDebug={false} />);
+/**
+ * What the scene holds, written out so a test can read it. The real view draws
+ * this in 3D, which a test cannot look at; this prints the same data the scene
+ * is given, from the same source.
+ */
+function SceneProbe({ worldId }: { worldId: number | null }) {
+  const { scene } = useScene(worldId);
+  const figures = useFigures(1, scene && !scene.live ? scene.year : null, !!scene);
+  if (!scene) return null;
+  const discovered = scene.regions.filter((region) => region.discovered);
+  return (
+    <section aria-label="Scene">
+      <p>
+        World {scene.world.number}, year {scene.year}
+      </p>
+      <p>{scene.regions.length - discovered.length} still unknown</p>
+      <table>
+        <tbody>
+          {discovered.map((region) => (
+            <tr key={region.id} aria-label={region.name ?? ""}>
+              <td>{region.name}</td>
+              <td>{region.population}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <section aria-label="Monuments">
+        {scene.monuments.map((monument) => (
+          <button
+            key={monument.id}
+            type="button"
+            onClick={() => useView.getState().select({ kind: "monument", id: monument.id })}
+          >
+            Year {monument.year}
+          </button>
+        ))}
+      </section>
+      <section aria-label="Happening now">
+        {activeEffects(scene).map((effect) => (
+          <p key={effect.key}>
+            {effect.entry.name}:{" "}
+            {effect.regionIds.map((id) => discovered.find((r) => r.id === id)?.name).join(", ")}
+          </p>
+        ))}
+      </section>
+      {(figures.data ?? []).map((figure) => (
+        <button
+          key={figure.id}
+          type="button"
+          onClick={() => useView.getState().select({ kind: "lineage", id: figure.id })}
+        >
+          {figure.lineage_name}
+        </button>
+      ))}
+    </section>
+  );
+}
+
+type Who = { signedIn: boolean; living: boolean };
+/** The world view as shipped, with the probe beside it. A test browser has no 3D, so the canvas is never loaded. */
+const show = (worldId: number | null = null, viewer?: Who) =>
+  renderWithCache(
+    <>
+      <WorldView worldId={worldId} allowDebug={false} viewer={viewer} />
+      <SceneProbe worldId={worldId} />
+    </>,
+  );
+const view = () => show();
 const slider = () => screen.getByRole("slider", { name: "Year" });
 const timeline = () => within(screen.getByRole("region", { name: "Timeline" }));
 
@@ -175,9 +265,16 @@ async function dragTo(year: number) {
 
 beforeEach(() => {
   vi.stubGlobal("EventSource", undefined);
-  window.history.replaceState(null, "", "/world/2d");
+  device.can3D = false;
+  window.history.replaceState(null, "", "/world");
   useReplay.setState({ mode: "live", year: null, playing: false, speed: 1 });
-  useView.setState({ selection: null, filter: null });
+  useView.setState({
+    selection: null,
+    filter: null,
+    markedLineageId: null,
+    locating: false,
+    flyTo: null,
+  });
   serve();
 });
 
@@ -341,7 +438,7 @@ describe("the timeline", () => {
   });
 
   it("opens straight to a year and a lineage named in the address", async () => {
-    window.history.replaceState(null, "", "/world/2d?year=50&lineage=5");
+    window.history.replaceState(null, "", "/world?year=50&lineage=5");
     view();
     expect(await screen.findByText("World 3, year 50")).toBeTruthy();
     expect(await screen.findByRole("region", { name: "The Oakwood lineage" })).toBeTruthy();
@@ -349,14 +446,12 @@ describe("the timeline", () => {
     expect(requested).toContain("/api/lineages/5?world=7&year=50");
   });
 
-  it("carries the year and the lineage across to the other view", async () => {
+  it("keeps the year and the lineage being looked at in the address, so a link shares both", async () => {
     view();
     await screen.findByText(`World 3, year ${LIVE_YEAR}`);
     await dragTo(50);
     await screen.findByText("World 3, year 50");
     fireEvent.click(await screen.findByRole("button", { name: "Oakwood" }));
-    expect(modeHref("/world", "3d")).toBe("/world?year=50&lineage=5&view=3d");
-    expect(modeHref("/worlds/7", "2d")).toBe("/worlds/7/2d?year=50&lineage=5");
     expect(window.location.search).toBe("?year=50&lineage=5");
   });
 });
@@ -378,7 +473,7 @@ describe("an ended world", () => {
       "/api/regions?world=4": () => json(200, ended(90)),
       "/api/world/year/1?world=4": () => json(200, ended(1)),
     });
-    renderWithCache(<World2D worldId={4} basePath="/worlds/4" allowDebug={false} />);
+    show(4);
 
     await screen.findByRole("region", { name: "Timeline" });
     expect(timeline().getByText("World 2 ended in year 90")).toBeTruthy();
@@ -393,22 +488,30 @@ describe("an ended world", () => {
   });
 });
 
-describe("the 2D view", () => {
-  it("lists every discovered region with the numbers the server gave", async () => {
-    view();
-    const homeland = await screen.findByRole("row", { name: /Homeland/ });
-    expect(within(homeland).getByText("River valley")).toBeTruthy();
-    expect(within(homeland).getByText(String(LIVE_YEAR))).toBeTruthy();
-    expect(within(homeland).getByText("200")).toBeTruthy();
-    expect(within(homeland).getByText("Mid-sized campfire")).toBeTruthy();
+describe("the world view", () => {
+  it("has no 2D view and no camera buttons: nothing offers either", async () => {
+    show(null, { signedIn: true, living: true });
+    await screen.findByRole("button", { name: "Dashboard" });
+    expect(screen.queryByRole("link", { name: /2D/ })).toBeNull();
+    expect(screen.queryByText(/2D/)).toBeNull();
+    expect(screen.queryByRole("group", { name: "Camera" })).toBeNull();
+    for (const name of ["Zoom in", "Zoom out", "Turn left", "Turn right"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
-  it("opens a region, and a lineage's card from its name", async () => {
+  it("says so where a browser cannot draw 3D, and keeps the windows, search and timeline working", async () => {
     view();
-    fireEvent.click(await screen.findByRole("button", { name: "Homeland" }));
-    const region = within(screen.getByRole("region", { name: "Homeland" }));
-    expect(region.getByText("River valley")).toBeTruthy();
+    expect(await screen.findByText(/This browser cannot draw the 3D world/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Dashboard" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Find a lineage" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Timeline" })).toBeTruthy();
+    // Finding yourself needs the 3D world to fly through.
+    expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
+  });
 
+  it("opens a lineage's card when it is picked", async () => {
+    view();
     fireEvent.click(await screen.findByRole("button", { name: "Oakwood" }));
     expect(await screen.findByRole("region", { name: "The Oakwood lineage" })).toBeTruthy();
     expect(requested).toContain("/api/lineages/5");
@@ -424,24 +527,21 @@ describe("the 2D view", () => {
   it("opens and closes the dashboard in place, and remembers it in the address", async () => {
     view();
     const open = await screen.findByRole("button", { name: "Dashboard" });
-    expect(screen.queryByRole("region", { name: "Dashboard" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Dashboard" })).toBeNull();
 
     fireEvent.click(open);
-    expect(screen.getByRole("region", { name: "Dashboard" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Dashboard" })).toBeTruthy();
     expect(window.location.search).toBe("?panel=dashboard");
     await waitFor(() => expect(requested).toContain("/api/world/dashboard"));
 
     // Its button again closes it.
     fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
-    expect(screen.queryByRole("region", { name: "Dashboard" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Dashboard" })).toBeNull();
     expect(window.location.search).toBe("");
   });
 
   describe("windows instead of tabs", () => {
-    const as = (viewer: { signedIn: boolean; living: boolean }) =>
-      renderWithCache(
-        <World2D worldId={null} basePath="/world" allowDebug={false} viewer={viewer} />,
-      );
+    const as = (viewer: Who) => show(null, viewer);
     const buttons = async () => {
       await screen.findByRole("button", { name: "Dashboard" });
       return screen
@@ -498,35 +598,27 @@ describe("the 2D view", () => {
   });
 
   it("starts with the dashboard open when the address asks, as old /dashboard links do", async () => {
-    window.history.replaceState(null, "", "/world/2d?panel=dashboard");
+    window.history.replaceState(null, "", "/world?panel=dashboard");
     view();
-    expect(await screen.findByRole("region", { name: "Dashboard" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Dashboard" })).toBeTruthy();
   });
 
   it("has no dashboard for an ended world, which has no live totals", async () => {
     serve({ "/api/regions?world=4": () => json(200, world(LIVE_YEAR, false)) });
-    renderWithCache(<World2D worldId={4} basePath="/worlds/4" allowDebug={false} />);
-    await screen.findByRole("link", { name: "3D view" });
+    show(4);
+    await screen.findByRole("region", { name: "Timeline" });
     expect(screen.queryByRole("button", { name: "Dashboard" })).toBeNull();
-  });
-
-  it("offers the 3D view, carrying a mark that 3D was asked for", async () => {
-    view();
-    await screen.findByText(`World 3, year ${LIVE_YEAR}`);
-    expect(screen.getByRole("link", { name: "3D view" }).getAttribute("href")).toBe(
-      "/world?view=3d",
-    );
   });
 });
 
 describe("the lineage card", () => {
-  const show = (data: LineageCardData) => {
+  const showCard = (data: LineageCardData) => {
     serve({ "/api/lineages/5": () => json(200, data) });
     renderWithCache(<LineageCard lineageId={5} at={null} onClose={() => undefined} />);
   };
 
   it("shows everything the public card holds", async () => {
-    show(card({ life: { ...card().life!, skill: "farmer", skill_level: 3 } }));
+    showCard(card({ life: { ...card().life!, skill: "farmer", skill_level: 3 } }));
     const panel = within(await screen.findByRole("region", { name: "The Oakwood lineage" }));
     expect(panel.getByText(/Living in Homeland, 12 years into this life/)).toBeTruthy();
     for (const [name, value] of [
@@ -547,12 +639,12 @@ describe("the lineage card", () => {
   });
 
   it("shows a queued lineage's place in the queue", async () => {
-    show(card({ status: "queued", life: null, queue_position: 14 }));
+    showCard(card({ status: "queued", life: null, queue_position: 14 }));
     expect(await screen.findByText(/Waiting to be born, number 14 in the queue/)).toBeTruthy();
   });
 
   it("shows nothing private even if the server were to send it", async () => {
-    show({ ...card(), gold: 99, action: "explore", dilemma_answer: "a" } as LineageCardData);
+    showCard({ ...card(), gold: 99, action: "explore", dilemma_answer: "a" } as LineageCardData);
     const panel = await screen.findByRole("region", { name: "The Oakwood lineage" });
     expect(panel.textContent).not.toMatch(/gold|99|explore|dilemma|action/i);
   });
@@ -580,5 +672,116 @@ describe("the event stream", () => {
     stops[2]!();
     expect(closed).toBe(1);
     expect(openConnections()).toBe(0);
+  });
+});
+
+describe("finding yourself", () => {
+  const me = { signedIn: true, living: true };
+  const with3D = () => {
+    device.can3D = true;
+  };
+
+  it("is offered to a living player, and to no one else", async () => {
+    with3D();
+    show(null, me);
+    expect(await screen.findByRole("button", { name: "Find me" })).toBeTruthy();
+    cleanup();
+    show(null, { signedIn: true, living: false });
+    await screen.findByRole("button", { name: "Dashboard" });
+    expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
+    cleanup();
+    show(null);
+    await screen.findByRole("button", { name: "Dashboard" });
+    expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
+  });
+
+  it("is not offered while replaying a past year, when you may not have been born", async () => {
+    with3D();
+    show(null, me);
+    await screen.findByRole("button", { name: "Find me" });
+    await dragTo(50);
+    await screen.findByText("World 3, year 50");
+    expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
+  });
+
+  it("flies to your region, marks you, and asks the scene to go on to your figure", async () => {
+    with3D();
+    serve({
+      "/api/me/whereabouts": () => json(200, { lineage_id: 5, name: "Oakwood", region_id: 1 }),
+    });
+    show(null, me);
+    // A card left open would sit over the spot the camera is going to.
+    useView.getState().select({ kind: "region", id: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: "Find me" }));
+    await waitFor(() => expect(useView.getState().markedLineageId).toBe(5));
+    const state = useView.getState();
+    expect(state.locating).toBe(true);
+    expect(state.selection).toBeNull();
+    expect(state.flyTo).toMatchObject({ distance: REGION_APPROACH });
+  });
+
+  it("asks for you by name among a region's people, so a crowd cannot leave you out", async () => {
+    with3D();
+    serve({
+      "/api/me/whereabouts": () => json(200, { lineage_id: 5, name: "Oakwood", region_id: 1 }),
+    });
+    show(null, me);
+    fireEvent.click(await screen.findByRole("button", { name: "Find me" }));
+    await waitFor(() => expect(useView.getState().markedLineageId).toBe(5));
+    // The camera arrives: close to region 1.
+    act(() => useView.setState({ zoom: "person", focusedRegionId: 1 }));
+    await waitFor(() => expect(requested).toContain("/api/regions/1/figures?include=5"));
+  });
+
+  it("says so, and moves nothing, when you have no living character", async () => {
+    with3D();
+    serve({
+      "/api/me/whereabouts": () => json(200, { lineage_id: 5, name: "Oakwood", region_id: null }),
+    });
+    show(null, me);
+    fireEvent.click(await screen.findByRole("button", { name: "Find me" }));
+    expect(await screen.findByText("You have no living character right now.")).toBeTruthy();
+    expect(useView.getState()).toMatchObject({ markedLineageId: null, locating: false });
+    expect(useView.getState().flyTo).toBeNull();
+  });
+
+  it("says so when the server cannot be reached", async () => {
+    with3D();
+    serve({ "/api/me/whereabouts": () => json(500, { message: "down" }) });
+    show(null, me);
+    fireEvent.click(await screen.findByRole("button", { name: "Find me" }));
+    expect(await screen.findByText(/Could not find you/)).toBeTruthy();
+  });
+});
+
+describe("the locate helpers", () => {
+  const figure = (id: number) => ({
+    id,
+    lineage_name: `L${id}`,
+    skill_id: null,
+    seed: id,
+    last_action: null,
+  });
+  const crowd = [1, 2, 3, 4, 5].map(figure);
+
+  it("always draws the picked figures, without drawing more than the device allows", () => {
+    const ids = (limit: number, pinned: (number | null)[]) =>
+      withPinned(crowd, limit, pinned).map((f) => f.id);
+    expect(ids(3, [null, null])).toEqual([1, 2, 3]);
+    expect(ids(3, [2])).toEqual([1, 3, 2]);
+    expect(ids(3, [5])).toEqual([1, 2, 5]);
+    expect(ids(3, [5, 4])).toEqual([1, 4, 5]);
+    // Someone not in this region changes nothing; nor does a device that draws nobody.
+    expect(ids(3, [99])).toEqual([1, 2, 3]);
+    expect(ids(0, [5])).toEqual([]);
+    expect(ids(10, [5])).toHaveLength(5);
+  });
+
+  it("places a figure in the world from its region and its own spot", () => {
+    expect(worldSpot({ x: 100, z: -40 }, [7, 3])).toEqual({ x: 107, z: -37 });
+  });
+
+  it("stops close enough on the way for people to load, and closer still at the figure", () => {
+    expect(FIGURE_DISTANCE).toBeLessThan(REGION_APPROACH);
   });
 });

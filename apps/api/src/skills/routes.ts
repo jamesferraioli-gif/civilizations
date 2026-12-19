@@ -1,5 +1,6 @@
 import {
   type Database,
+  findWhereabouts,
   type LineageProfile,
   loadAdoption,
   loadGoalsForUser,
@@ -144,6 +145,19 @@ export function installSkills(app: FastifyInstance, deps: SkillsDeps): void {
           completed_year: goal.completedYear,
         })),
       };
+    });
+
+    // Where the caller's own character is, for the world view's "Find me". The
+    // lineage id and its region are both public already (search gives them for
+    // any name); this only saves the caller searching for themselves.
+    app.get("/api/me/whereabouts", async (request, reply) => {
+      const found = await findWhereabouts(db, request.user!.id);
+      if (!found) {
+        return reply
+          .code(404)
+          .send({ code: "NO_LINEAGE", message: "You have not named your lineage yet." });
+      }
+      return { lineage_id: found.lineageId, name: found.name, region_id: found.regionId };
     });
 
     app.get("/api/me/lineage", async (request, reply) => {

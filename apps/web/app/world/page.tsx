@@ -22,7 +22,6 @@ export default async function WorldPage() {
       <QueryProvider>
         <WorldView
           worldId={null}
-          basePath="/world"
           allowDebug={loadWebEnv().appEnv !== "production"}
           viewer={viewer}
         />

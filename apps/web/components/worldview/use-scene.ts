@@ -126,16 +126,30 @@ export function timelineEnd(current: WorldScene): number {
 }
 
 /** Who stands in a region. With a year, who stood there then. */
-export function useFigures(regionId: number | null, year: number | null, enabled = true) {
+/**
+ * Who stands in a region. `include` names a lineage that must be among them if
+ * it lives there, for a region with more people than one answer carries.
+ */
+export function useFigures(
+  regionId: number | null,
+  year: number | null,
+  enabled = true,
+  include: number | null = null,
+) {
   return useQuery<Figure[], WorldViewError>({
-    queryKey: ["figures", regionId, year],
-    queryFn: async ({ signal }) =>
-      (
+    queryKey: ["figures", regionId, year, include],
+    queryFn: async ({ signal }) => {
+      const query = new URLSearchParams();
+      if (year !== null) query.set("year", String(year));
+      if (include !== null) query.set("include", String(include));
+      const text = query.toString();
+      return (
         await getPublic<{ figures: Figure[] }>(
-          `/api/regions/${regionId}/figures${year === null ? "" : `?year=${year}`}`,
+          `/api/regions/${regionId}/figures${text ? `?${text}` : ""}`,
           signal,
         )
-      ).figures,
+      ).figures;
+    },
     enabled: enabled && regionId !== null,
     staleTime: year === null ? 60_000 : Infinity,
     placeholderData: keepPreviousData,

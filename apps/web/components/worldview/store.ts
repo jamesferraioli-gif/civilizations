@@ -31,6 +31,20 @@ interface ViewState {
   flyTo: FlyTo | null;
   fly: (x: number, z: number, distance: number) => void;
 
+  /**
+   * The lineage the viewer asked to be taken to: their own. It stays marked in
+   * the world, so they can find it again after looking elsewhere.
+   */
+  markedLineageId: number | null;
+  /**
+   * Set while the camera is on its way to the marked lineage. It is already
+   * flying to the region; the layer that draws that lineage's figure flies the
+   * rest of the way, to where the figure is at that moment, then clears this.
+   */
+  locating: boolean;
+  requestLocate: (lineageId: number) => void;
+  clearLocate: () => void;
+
   /** A ranking chosen as a filter, and the lineages it picks out. */
   filter: { kind: RankingKind; lineageIds: number[] } | null;
   setFilter: (filter: ViewState["filter"]) => void;
@@ -48,6 +62,10 @@ export const useView = create<ViewState>((set) => ({
   setCamera: (zoom, focusedRegionId) => set({ zoom, focusedRegionId }),
   flyTo: null,
   fly: (x, z, distance) => set({ flyTo: { x, z, distance, nonce: Math.random() } }),
+  markedLineageId: null,
+  locating: false,
+  requestLocate: (lineageId) => set({ markedLineageId: lineageId, locating: true }),
+  clearLocate: () => set({ locating: false }),
   filter: null,
   setFilter: (filter) => set({ filter }),
   tier: "medium",

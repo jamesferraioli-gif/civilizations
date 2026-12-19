@@ -1,30 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { EFFECT_TYPES } from "../effects/registry";
 import { useReplay, useView } from "../store";
-
-const MODE_KEY = "civ.world.mode";
-export type ViewMode = "3d" | "2d";
-
-/** The viewer's last choice of 3D or 2D. Storage can be blocked: then there is none. */
-export function savedMode(): ViewMode | null {
-  try {
-    const saved = window.localStorage.getItem(MODE_KEY);
-    return saved === "3d" || saved === "2d" ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveMode(mode: ViewMode) {
-  try {
-    window.localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    // Without storage the choice simply lasts for this visit.
-  }
-}
 
 const never = () => () => undefined;
 
@@ -50,18 +28,10 @@ function selectionParams(): string {
   return params.toString();
 }
 
-/** The address of the other mode, carrying the same year and lineage. */
-export function modeHref(basePath: string, to: ViewMode): string {
-  const params = new URLSearchParams(selectionParams());
-  if (to === "3d") params.set("view", "3d");
-  const query = params.toString();
-  return `${basePath}${to === "2d" ? "/2d" : ""}${query ? `?${query}` : ""}`;
-}
-
 /**
  * Wires the page's address to what is being looked at. On arrival, a year or
  * lineage in the address is shown. From then on the address follows the
- * viewer, so switching between 3D and 2D, or sharing the link, keeps both.
+ * viewer, so sharing the link, or coming back to it, keeps both.
  *
  * Returns the effect to preview, when the address asks for one and previews
  * are allowed.
@@ -106,28 +76,4 @@ export function useWorldAddress(worldKey: string, allowDebug: boolean): string |
   }, []);
 
   return debugEffect;
-}
-
-/** The switch between the 3D world and the plain 2D view. Always in sight. */
-export function ModeToggle({ basePath, mode }: { basePath: string; mode: ViewMode }) {
-  const other: ViewMode = mode === "3d" ? "2d" : "3d";
-  // Worked out on the click, so it carries whatever is selected at that moment.
-  const [href, setHref] = useState(`${basePath}${other === "2d" ? "/2d" : "?view=3d"}`);
-  const refresh = () => setHref(modeHref(basePath, other));
-  return (
-    <Link
-      href={href}
-      onMouseEnter={refresh}
-      onFocus={refresh}
-      onTouchStart={refresh}
-      onClick={() => saveMode(other)}
-      className="whitespace-nowrap rounded-md border border-stone-600 bg-stone-950/90 px-2 py-1.5 text-xs hover:border-stone-300 sm:px-3 sm:text-sm"
-    >
-      {/* Short on a phone, where the bar along the bottom has six buttons to fit. */}
-      <span aria-hidden="true" className="sm:hidden">
-        {other === "2d" ? "2D" : "3D"}
-      </span>
-      <span className="sr-only sm:not-sr-only">{other === "2d" ? "2D view" : "3D view"}</span>
-    </Link>
-  );
 }

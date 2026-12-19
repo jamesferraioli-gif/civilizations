@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   type Capability,
@@ -14,14 +13,14 @@ import {
 import { useView } from "../store";
 import { useBurial, useFigures, useScene } from "../use-scene";
 import { ZOOM_TEXT } from "../zoom";
-import { CameraButtons } from "./camera-buttons";
 import { FilterBar, QualityMenu, SearchBox } from "./controls";
+import { FindMeButton } from "./find-me";
 import { PanelButtons, PanelWindow, type Viewer, panelNavigator, usePanels } from "./windows";
 import { FrameReport } from "./frame-report";
 import { LiveFeed } from "./live-feed";
-import { SelectionPanel, TwoDNotice } from "./panels";
+import { SelectionPanel, ViewNotice } from "./panels";
 import { Scrubber } from "./scrubber";
-import { ModeToggle, modeHref, savedMode, useAddressParam, useWorldAddress } from "./shell";
+import { useAddressParam, useWorldAddress } from "./shell";
 
 // The 3D code is large and needs a browser: it loads only here, and only when wanted.
 const WorldCanvas = dynamic(
@@ -58,8 +57,6 @@ function useCapability(): Capability | null {
 export interface WorldViewProps {
   /** Null for the living world, or the id of an ended one. */
   worldId: number | null;
-  /** "/world", or "/worlds/3" for an ended world. */
-  basePath: string;
   /** Whether the address may ask for an effect preview. Never in production. */
   allowDebug: boolean;
   /** Who is looking: which windows they can open. Spectators when left out. */
@@ -73,8 +70,7 @@ const SPECTATOR: Viewer = { signedIn: false, living: false };
  * the timeline, the live feed and the dashboard. Open to everyone; it reads
  * public data only and never asks who is looking.
  */
-export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }: WorldViewProps) {
-  const router = useRouter();
+export function WorldView({ worldId, allowDebug, viewer = SPECTATOR }: WorldViewProps) {
   const debugEffect = useWorldAddress(String(worldId), allowDebug);
   const source = useScene(worldId, debugEffect);
   const { scene, current } = source;
@@ -96,32 +92,25 @@ export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }:
   const selection = useView((state) => state.selection);
   const filtering = useView((state) => state.filter !== null);
 
-  useEffect(() => {
-    // Someone who chose 2D last time gets 2D again, unless they asked for 3D just now.
-    const asked3d = new URLSearchParams(window.location.search).get("view") === "3d";
-    if (!asked3d && savedMode() === "2d") {
-      router.replace(modeHref(basePath, "2d"));
-      return;
-    }
-  }, [basePath, router]);
-
   // Start on the tier that suits the device. The viewer can change it afterwards.
   useEffect(() => {
     if (capability) setTier(startingTier(capability));
   }, [capability, setTier]);
 
   const close = zoom === "settlement" || zoom === "person";
+  const markedLineageId = useView((state) => state.markedLineageId);
   const figures = useFigures(
     focusedRegionId,
     source.replaying && scene ? scene.year : null,
     !!scene && (close || filtering),
+    // Whoever asked to be found is always among them, however crowded the region.
+    markedLineageId,
   );
   const burial = useBurial(focusedRegionId, !!scene && close && !source.replaying);
 
   const onSlow = useCallback(() => setSlow(true), []);
   const onReady = useCallback(() => undefined, []);
   const state = capability ? verdict(capability) : null;
-  const twoD = modeHref(basePath, "2d");
   const lower = lowerTier(tier);
   const live = !!scene && scene.world.status === "active";
 
@@ -129,33 +118,32 @@ export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }:
     <div className="flex flex-col gap-3 lg:flex-row">
       <div className="min-w-0 flex-1 space-y-3">
         <div className="relative h-[68vh] min-h-[420px] overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
-          {state === "needs_2d" ? (
-            <div className="grid h-full place-items-center p-6">
-              <TwoDNotice href={twoD}>
-                This browser cannot draw the 3D world. Everything in it is also in the 2D view.
-              </TwoDNotice>
+          {source.error && !scene ? (
+            <div role="alert" className="grid h-full place-items-center p-6 text-center">
+              <div className="space-y-3">
+                <p>
+                  {source.error.status === 404
+                    ? "There is no world to show yet."
+                    : source.error.message}
+                </p>
+                <button
+                  type="button"
+                  onClick={source.retry}
+                  className="rounded-md border border-stone-600 px-3 py-2 text-sm"
+                >
+                  Try again
+                </button>
+              </div>
+            </div>
+          ) : state === "unsupported" ? (
+            <div role="status" className="grid h-full place-items-center p-6 text-center">
+              <p className="max-w-sm text-stone-300">
+                This browser cannot draw the 3D world. The windows, the search, the timeline and the
+                live feed all still work.
+              </p>
             </div>
           ) : !scene || !capability ? (
-            source.error ? (
-              <div role="alert" className="grid h-full place-items-center p-6 text-center">
-                <div className="space-y-3">
-                  <p>
-                    {source.error.status === 404
-                      ? "There is no world to show yet."
-                      : source.error.message}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={source.retry}
-                    className="rounded-md border border-stone-600 px-3 py-2 text-sm"
-                  >
-                    Try again
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <LoadingScreen text="Loading the world…" />
-            )
+            <LoadingScreen text="Loading the world…" />
           ) : (
             <WorldCanvas
               scene={scene}
@@ -167,7 +155,7 @@ export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }:
             />
           )}
 
-          {scene && state !== "needs_2d" && (
+          {scene && (
             <>
               <div className="absolute left-3 right-3 top-3 z-10 space-y-2 sm:right-auto sm:w-60">
                 <SearchBox scene={scene} />
@@ -190,9 +178,11 @@ export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }:
                   state={panels}
                   open={openPanel}
                 />
-                <ModeToggle basePath={basePath} mode="3d" />
+                {/* Only for someone with a character in the world being shown, as it is now. */}
+                {viewer.living && live && !source.replaying && state !== "unsupported" && (
+                  <FindMeButton scene={scene} />
+                )}
               </div>
-              <CameraButtons />
               {selection && (
                 <div className="absolute bottom-16 right-3 z-20 max-h-[70%] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto sm:bottom-3">
                   <SelectionPanel
@@ -202,49 +192,50 @@ export function WorldView({ worldId, basePath, allowDebug, viewer = SPECTATOR }:
                   />
                 </div>
               )}
-              <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded bg-stone-950/70 px-2 py-1 text-xs text-stone-300 sm:block">
-                Drag to move · two fingers to turn and tilt · pinch or scroll to zoom · tap anything
-              </p>
+              {state !== "unsupported" && (
+                <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded bg-stone-950/70 px-2 py-1 text-xs text-stone-300 sm:block">
+                  Drag to move · two fingers to turn and tilt · pinch or scroll to zoom · tap
+                  anything
+                </p>
+              )}
             </>
           )}
 
           <PanelWindow state={panels} navigate={navigate} onClose={closePanel} />
         </div>
 
-        {state === "offer_2d" && !dismissed && !slow && (
-          <TwoDNotice href={twoD}>
+        {state === "weak" && !dismissed && !slow && (
+          <ViewNotice>
             {capability?.cores !== null && (capability?.cores ?? MIN_CORES) < MIN_CORES
-              ? "This device may find the 3D world slow."
-              : "This device is drawing the 3D world without a graphics chip, which is slow."}{" "}
+              ? "This device may find the 3D world slow, so it is drawn with less detail."
+              : "This device is drawing the 3D world without a graphics chip, which is slow, so it is drawn with less detail."}{" "}
             <button
               type="button"
               onClick={() => setDismissed(true)}
               className="underline underline-offset-4"
             >
-              Stay in 3D
-            </button>{" "}
-            or
-          </TwoDNotice>
+              Dismiss
+            </button>
+          </ViewNotice>
         )}
         {slow && (
-          <TwoDNotice href={twoD}>
+          <ViewNotice>
             The 3D world is running slowly.{" "}
-            {lower && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTier(lower);
-                    setSlow(false);
-                  }}
-                  className="font-medium underline underline-offset-4"
-                >
-                  Lower the detail
-                </button>{" "}
-                or
-              </>
+            {lower ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTier(lower);
+                  setSlow(false);
+                }}
+                className="font-medium underline underline-offset-4"
+              >
+                Lower the detail
+              </button>
+            ) : (
+              "It is already at its lowest detail."
             )}
-          </TwoDNotice>
+          </ViewNotice>
         )}
 
         {measure > 0 && scene && capability && (
