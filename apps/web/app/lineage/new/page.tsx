@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { DeleteAccount } from "../../../components/lineage/delete-account";
 import { LineageForm } from "../../../components/lineage-form";
 import { SignOutButton } from "../../../components/sign-out-button";
 import { getMeOrThrow } from "../../../lib/api";
@@ -31,6 +32,8 @@ export default async function NewLineagePage() {
         </span>
         <SignOutButton />
       </footer>
+      {/* Someone who signed in and thought better of it can take their email address back out. */}
+      <DeleteAccount />
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OFFENSIVE_ANYWHERE, OFFENSIVE_WHOLE_WORD } from "./lineage-name-words";
 
 /**
  * The rules for a lineage name. One definition, used by the naming page for its
@@ -12,7 +13,7 @@ export const LINEAGE_NAME_MIN = 3;
 export const LINEAGE_NAME_MAX = 24;
 
 export type LineageNameRule =
-  "too_short" | "too_long" | "invalid_characters" | "needs_letter" | "blocked";
+  "too_short" | "too_long" | "invalid_characters" | "needs_letter" | "blocked" | "offensive";
 
 export const LINEAGE_NAME_MESSAGES: Record<LineageNameRule, string> = {
   too_short: `Use at least ${LINEAGE_NAME_MIN} characters.`,
@@ -20,6 +21,7 @@ export const LINEAGE_NAME_MESSAGES: Record<LineageNameRule, string> = {
   invalid_characters: "Use only letters, digits, spaces, apostrophes and hyphens.",
   needs_letter: "Include at least one letter.",
   blocked: "That name is not allowed. Choose another.",
+  offensive: "That name is not allowed. Choose one that is fine for all ages.",
 };
 
 /**
@@ -43,7 +45,41 @@ export function lineageNameProblems(
   if (!/^[A-Za-z0-9 '-]*$/.test(name)) problems.push("invalid_characters");
   if (!/[A-Za-z]/.test(name)) problems.push("needs_letter");
   if (isBlockedLineageName(name, blockedNames)) problems.push("blocked");
+  else if (isOffensiveLineageName(name)) problems.push("offensive");
   return problems;
+}
+
+/** Digits and symbols often typed in place of letters to get a word past a filter. */
+const LOOKALIKES: Record<string, string> = {
+  "0": "o",
+  "1": "i",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "8": "b",
+  "9": "g",
+};
+
+const plain = (text: string) =>
+  text.toLowerCase().replace(/[0-9]/g, (digit) => LOOKALIKES[digit] ?? digit);
+
+/**
+ * True when the name holds an offensive word (see lineage-name-words.ts).
+ *
+ * The strongest words are caught anywhere in the name, with spaces, hyphens and
+ * apostrophes taken out, digits read as the letters they stand for, and letters
+ * held down for effect ("shiiit") read as one. Shorter words, which also turn
+ * up inside innocent names, are caught only as whole words.
+ */
+export function isOffensiveLineageName(raw: string): boolean {
+  const lower = plain(normaliseLineageName(raw));
+  const words = lower.split(/[ '-]+/).filter(Boolean);
+  if (words.some((word) => OFFENSIVE_WHOLE_WORD.includes(word))) return true;
+  const joined = words.join("");
+  // Letters held down for effect: three or more of the same read as two, and as one.
+  const forms = [joined, joined.replace(/(.)\1{2,}/g, "$1$1"), joined.replace(/(.)\1{2,}/g, "$1")];
+  return OFFENSIVE_ANYWHERE.some((word) => forms.some((form) => form.includes(word)));
 }
 
 /**

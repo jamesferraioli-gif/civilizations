@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SignInForm } from "../../components/sign-in-form";
 import { getMe, getProviders } from "../../lib/api";
+import { MINIMUM_AGE } from "../../lib/legal";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Sign in · Civilizations" };
@@ -57,6 +58,19 @@ export default async function SignInPage({
           Sign-in is not switched on for this site yet.
         </p>
       )}
+
+      <p className="text-sm text-stone-400">
+        Accounts are for adults aged {MINIMUM_AGE} or over. If your child wants to play, sign in
+        with your own email address and play together. See our{" "}
+        <Link href="/privacy" className="underline underline-offset-4">
+          privacy policy
+        </Link>{" "}
+        and{" "}
+        <Link href="/terms" className="underline underline-offset-4">
+          terms
+        </Link>
+        .
+      </p>
 
       <Link href="/" className="text-sm text-stone-400 underline">
         Back

@@ -1,5 +1,5 @@
 import { type LineageNameRule, lineageNameSchema } from "@civ/config";
-import { type Database, bornNow, createLineage } from "@civ/db";
+import { type Database, bornNow, confirmAdult, createLineage } from "@civ/db";
 import type { Ruleset } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -15,7 +15,8 @@ export interface LineageDeps {
 }
 
 /**
- * POST /api/lineage: a signed-in player names their lineage, once.
+ * POST /api/lineage: a signed-in player names their lineage, once, confirming
+ * as they do that they are an adult and accept the terms.
  *
  * There is deliberately no route that changes a name.
  */
@@ -25,8 +26,20 @@ export function installLineage(app: FastifyInstance, deps: LineageDeps): void {
   // Registered after sign-in has loaded, so the session hook runs for this route.
   app.after(() => {
     app.post("/api/lineage", { preHandler: requireUser }, async (request, reply) => {
+      // Asked before the name is looked at: accounts are for adults, who may play
+      // with their children. See docs/privacy-and-accounts.md.
+      const adult = z.object({ adult: z.literal(true) }).safeParse(request.body);
+      if (!adult.success) {
+        return reply.code(400).send({
+          code: "ADULT_CONFIRMATION_REQUIRED",
+          message: "Confirm that you are 18 or older and accept the terms.",
+        });
+      }
       const body = z
-        .strictObject({ name: lineageNameSchema(await deps.blockedNames()) })
+        .strictObject({
+          name: lineageNameSchema(await deps.blockedNames()),
+          adult: z.literal(true),
+        })
         .safeParse(request.body);
       if (!body.success) {
         const issue = body.error.issues[0];
@@ -48,6 +61,7 @@ export function installLineage(app: FastifyInstance, deps: LineageDeps): void {
 
       switch (result.status) {
         case "created": {
+          await confirmAdult(deps.db, request.user!.id, now());
           // While the world is small nobody waits: the new player is born now.
           const birth = deps.ruleset
             ? await bornNow(deps.db, {

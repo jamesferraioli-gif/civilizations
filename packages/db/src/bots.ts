@@ -1,7 +1,8 @@
+import { isOffensiveLineageName } from "@civ/config";
 import { type Ruleset, botTarget, botsToAdd, rngFor } from "@civ/rules";
 import { sql } from "drizzle-orm";
 import { botNames } from "./bot-names";
-import type { Transaction } from "./client";
+import type { Database, Transaction } from "./client";
 
 /**
  * Computer-run lineages: creating them, having them play, and removing them.
@@ -223,4 +224,30 @@ export async function playBotTurns(
     `);
   }
   return { bots: bots.length, submitted: written.length };
+}
+
+/**
+ * Gives a new name to any computer-run lineage whose name the family-safe
+ * filter would now refuse. Their names are put together from syllables and
+ * were made before the filter existed. Run on every deploy; it does nothing
+ * once they are all clean. Players' names are never touched.
+ */
+export async function renameOffensiveBots(db: Database): Promise<number> {
+  return db.transaction(async (tx) => {
+    const all = await rowsOf<{ id: string; name: string; is_bot: boolean }>(
+      tx,
+      sql`select id, name, is_bot from lineages`,
+    );
+    const bad = all.filter((row) => row.is_bot && isOffensiveLineageName(row.name));
+    if (bad.length === 0) return 0;
+    const taken = new Set(all.map((row) => row.name.toLowerCase()));
+    // Any fixed seed will do: the names only have to be new and clean.
+    const fresh = botNames(rngFor(bad.length, all.length, "bot-renames"), bad.length, taken);
+    for (const [index, row] of bad.entries()) {
+      await tx.execute(
+        sql`update lineages set name = ${fresh[index]!} where id = ${Number(row.id)}`,
+      );
+    }
+    return bad.length;
+  });
 }

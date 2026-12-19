@@ -542,6 +542,12 @@ export async function saveYear(
     await tx
       .insert(queueEntries)
       .values(deadLineages.map((lineageId) => ({ lineageId, worldId, joinedAt: input.now })));
+    // Nobody whose account was deleted while this year was being worked out comes back.
+    await tx.execute(sql`
+      delete from queue_entries
+      where world_id = ${worldId}
+        and lineage_id in (select id from lineages where retired_at is not null)
+    `);
   }
 
   // Gold entries, goal progress, lineage records and titles.

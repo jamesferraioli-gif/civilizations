@@ -1,3 +1,4 @@
+import { isOffensiveLineageName } from "@civ/config";
 import type { Rng } from "@civ/rules";
 
 /**
@@ -342,6 +343,9 @@ export function botNames(rng: Rng, count: number, taken: Set<string>): string[] 
     if (++tries > count * 20 + 200) name = `${name} ${rng.int(2, 9999)}`;
     const key = name.toLowerCase();
     if (name.length > 24 || name.length < 3 || taken.has(key)) continue;
+    // Put together from syllables, a name can spell something by accident. A
+    // computer-run lineage keeps to the same rule as a player's.
+    if (isOffensiveLineageName(name)) continue;
     taken.add(key);
     names.push(name);
   }

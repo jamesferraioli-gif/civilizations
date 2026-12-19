@@ -8,6 +8,7 @@ export default defineConfig({
     seed: "src/seed.ts",
     rollback: "src/rollback.ts",
     reset: "src/reset.ts",
+    "delete-account": "src/delete-account.ts",
   },
   format: "esm",
   target: "node22",

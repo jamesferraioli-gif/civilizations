@@ -5,7 +5,12 @@ import { LineageForm } from "./lineage-form";
 
 const input = () => screen.getByLabelText("Lineage name") as HTMLInputElement;
 const button = () => screen.getByRole("button") as HTMLButtonElement;
-const type = (value: string) => fireEvent.change(input(), { target: { value } });
+const box = () => screen.getByRole("checkbox") as HTMLInputElement;
+/** Types a name. Unless told otherwise, also ticks the box, as a player ready to go would have. */
+const type = (value: string, confirm = true) => {
+  fireEvent.change(input(), { target: { value } });
+  if (confirm && !box().checked) fireEvent.click(box());
+};
 const hint = (rule: string) =>
   document.querySelector(`[data-rule="${rule}"]`)!.getAttribute("data-state");
 
@@ -110,7 +115,7 @@ describe("lineage naming form", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]).toMatchObject([
       "/api/lineage",
-      { method: "POST", body: JSON.stringify({ name: "Oakwood" }) },
+      { method: "POST", body: JSON.stringify({ name: "Oakwood", adult: true }) },
     ]);
 
     finish(new Response("{}", { status: 201 }));
@@ -132,5 +137,39 @@ describe("lineage naming form", () => {
     respondWith(401, { code: "NOT_SIGNED_IN" });
     fireEvent.click(button());
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Sign in again/));
+  });
+
+  it("asks the player to confirm they are an adult and accept the terms, and sends nothing until they do", () => {
+    const fetchMock = respondWith(201, {});
+    render(<LineageForm onNamed={() => {}} />);
+    expect(box().checked).toBe(false);
+    expect(screen.getByRole("link", { name: "terms" }).getAttribute("href")).toBe("/terms");
+    expect(screen.getByRole("link", { name: "privacy policy" }).getAttribute("href")).toBe(
+      "/privacy",
+    );
+
+    type("Oakwood", false);
+    fireEvent.click(button());
+    expect(screen.getByRole("alert").textContent).toMatch(/18 or older/);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(box());
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(button());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a name that is not fit for all ages before it is sent", () => {
+    const fetchMock = respondWith(201, {});
+    render(<LineageForm onNamed={() => {}} />);
+    type("Sh1t Lords");
+    fireEvent.click(button());
+    expect(screen.getByRole("alert").textContent).toMatch(/all ages/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("tells the player not to use a real name", () => {
+    render(<LineageForm onNamed={() => {}} />);
+    expect(screen.getByText(/permanent/).textContent).toMatch(/real name/);
   });
 });
