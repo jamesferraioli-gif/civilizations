@@ -9,6 +9,7 @@ import {
 import { inTransition } from "../eras/transition";
 import { politicalEffects } from "../politics/structures";
 import { crowdingCapacity } from "./attrition";
+import { combinedModifiers } from "./modifiers";
 import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
 import {
@@ -98,6 +99,8 @@ export interface TallyResult {
     reserve: number;
     /** What output was multiplied by this year. Below 1 after a cataclysm. */
     outputMultiplier: number;
+    /** What Work's food was multiplied by this year, by the year's condition. 1 when none. */
+    workMultiplier: number;
   };
   knowledge: { discoveries: number; gained: number; total: number };
   /** One unit for each Build. With no project to take it, all of it is unspent. */
@@ -215,9 +218,17 @@ export function tallyYear(
   const { era, year, outputMultiplier, outputPenaltyUntilYear } = state.world;
   const penalty =
     outputPenaltyUntilYear !== null && year <= outputPenaltyUntilYear ? outputMultiplier : 1;
+  // This year's condition (a harsh winter, a herd on the move) and whatever
+  // lasting effects are running (a bumper harvest, a long winter after a disaster).
+  const condition = state.conditions ?? {};
+  const lasting = combinedModifiers(state);
   // While a transition lasts, the new era's tools raise output.
   const multiplier =
-    penalty * (inTransition(state.world) ? ruleset.eras.transition.outputMultiplier : 1);
+    penalty *
+    (inTransition(state.world) ? ruleset.eras.transition.outputMultiplier : 1) *
+    (condition.foodMultiplier ?? 1) *
+    lasting.foodOutput;
+  const workMultiplier = condition.workMultiplier ?? 1;
 
   const actionCounts = Object.fromEntries(YEAR_ACTION_TYPES.map((action) => [action, 0])) as Record<
     YearActionType,
@@ -232,7 +243,7 @@ export function tallyYear(
     for (const character of here) {
       gathered +=
         foodProduced(character.action, era, ruleset) *
-        (character.action === "work" ? factor(character, "food") : 1);
+        (character.action === "work" ? factor(character, "food") * workMultiplier : 1);
       effort += effortFoodCost(character.action, ruleset);
     }
     const produced = roundFood(gathered * multiplier * politics.foodFactor);
@@ -269,7 +280,8 @@ export function tallyYear(
     stream,
   );
   const discoveries = explored.discoveries.length;
-  const gained = explored.knowledgeGained;
+  // A golden age makes every discovery worth more.
+  const gained = explored.knowledgeGained * lasting.knowledge;
   const labour = roundFood(
     living
       .filter((character) => character.action === "build")
@@ -298,6 +310,7 @@ export function tallyYear(
     spoiled: sum((region) => region.spoiled),
     reserve: sum((region) => region.reserve),
     outputMultiplier: multiplier,
+    workMultiplier,
   };
 
   const stabilityFood = { needed: food.consumed + food.effortCost, shortfall: food.shortfall };

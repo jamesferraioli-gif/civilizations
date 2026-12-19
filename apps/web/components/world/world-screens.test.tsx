@@ -718,7 +718,7 @@ describe("political structure on the dashboard", () => {
   it("is simply absent when the server sends none", async () => {
     serve({ "/api/world/dashboard": () => json(200, dashboard()) });
     render(<DashboardScreen />);
-    await screen.findByText("Warning signs");
+    await screen.findByText("Risk of a die-off");
     expect(screen.queryByText("Political structure")).toBeNull();
   });
 });

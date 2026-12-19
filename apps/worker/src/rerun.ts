@@ -50,7 +50,7 @@ async function main(): Promise<number> {
       return 2;
     }
     const result = await rerunYear(
-      { db, registry: buildRegistry(), log, bots: true },
+      { db, registry: buildRegistry(), log, bots: true, situations: true },
       worldId,
       year,
     );

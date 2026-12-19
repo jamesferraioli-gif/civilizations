@@ -1,4 +1,5 @@
 import type { Ruleset } from "../ruleset/schema";
+import { combinedModifiers } from "./modifiers";
 import type { YearStepHandler } from "./pipeline";
 import { type YearQueueEntry, type YearState, livingCharacters, withSummary } from "./state";
 
@@ -34,6 +35,18 @@ function eraCap(ruleset: Ruleset, era: number): number {
  */
 export function populationCap(ruleset: Ruleset, era: number, sizedFor?: number | null): number {
   return Math.max(eraCap(ruleset, era), sizedFor ?? 0);
+}
+
+/**
+ * The cap as it stands this year: the era's, times whatever lasting effects
+ * are running (strangers welcomed raise it; an ice age lowers it).
+ */
+export function currentPopulationCap(
+  state: Pick<YearState, "world" | "modifiers">,
+  ruleset: Ruleset,
+): number {
+  const cap = populationCap(ruleset, state.world.era, state.world.sizedFor);
+  return Math.max(Math.round(cap * combinedModifiers(state).populationCap), 0);
 }
 
 /**
@@ -107,6 +120,8 @@ export function birthsAllowed(
     shortfall?: boolean;
     /** Stability is below the floor. */
     unrest?: boolean;
+    /** What a baby boom multiplies the year's births by. Missing: 1. */
+    boom?: number;
   },
   ruleset: Ruleset,
 ): number {
@@ -133,7 +148,8 @@ export function birthsAllowed(
   } else {
     const expected = living * yearlyRate;
     const base = expected < 1 ? minBirths : shareOf(living, yearlyRate);
-    const boom = input.newAge ? newAgeMultiplier : 1;
+    // A new age and a baby boom each bring more children; together, more still.
+    const boom = (input.newAge ? newAgeMultiplier : 1) * Math.max(input.boom ?? 1, 1);
     const wanted = Math.floor((base + shareOf(queueLength, queueShare)) * boom);
     const ceiling = Math.max(base, shareOf(living, maxGrowthRate * boom));
     bearable = Math.min(wanted, ceiling);
@@ -175,9 +191,10 @@ export function admitFromQueue(state: YearState, ruleset: Ruleset): YearQueueEnt
   const allowed = birthsAllowed(
     {
       living: livingCharacters(state).length,
-      cap: populationCap(ruleset, state.world.era, state.world.sizedFor),
+      cap: currentPopulationCap(state, ruleset),
       queueLength: state.queue.length,
       newAge: isNewAge(state.world, ruleset),
+      boom: combinedModifiers(state).births,
       peakLiving: state.world.peakLiving ?? 0,
       shortfall: yearShortfall(state) > 0,
       unrest: state.world.stability < ruleset.attrition.stabilityFloor,
@@ -246,8 +263,10 @@ export const births: YearStepHandler = {
       {
         born: admitted.length,
         waiting: state.queue.length - admitted.length,
-        populationCap: populationCap(ruleset, state.world.era, state.world.sizedFor),
+        populationCap: currentPopulationCap(state, ruleset),
         newAge: isNewAge(state.world, ruleset),
+        // True while a baby boom from a windfall is running.
+        ...(combinedModifiers(state).births > 1 ? { babyBoom: true } : {}),
         // Why fewer were born than usual, if they were: published so the year can explain itself.
         heldBack:
           yearShortfall(state) > 0

@@ -1,3 +1,4 @@
+import type { DilemmaSplit } from "./turn";
 import type { TurnGoal } from "./turn";
 /** Shapes of the world endpoints. The API is the single source of truth for all of it. */
 
@@ -62,6 +63,45 @@ export interface Politics {
   readings: string[];
 }
 
+export type RiskLevel = "low" | "elevated" | "high" | "severe";
+
+/** One attrition trigger's level, as the server words it. */
+export interface RiskReading {
+  trigger: string;
+  name: string;
+  level: RiskLevel;
+  /** "Low", "Raised", "High" or "Severe". */
+  label: string;
+  /** The cause, in plain words. Null while the trigger is quiet. */
+  reason: string | null;
+}
+
+/** GET /api/attrition/:id. Public: one die-off's published calculation. */
+export interface AttritionCalculation {
+  id: number;
+  world: { number: number };
+  year: number;
+  triggers: {
+    trigger: string;
+    name: string;
+    active: boolean;
+    fired: boolean;
+    level: string;
+    level_label: string;
+    reason: string | null;
+    expected_toll: number | null;
+    note: string | null;
+  }[];
+  expected_toll: number;
+  luck: number;
+  relief: number;
+  final_toll: number;
+  living: number;
+  deaths: number;
+  weights: { factor: string; label: string; value: number; unit: "times" | "share" }[];
+  chances: { average: number; highest: number; lowest: number; at_cap: number };
+}
+
 /** GET /api/world/dashboard. Public: totals only. */
 export interface Dashboard {
   server_now: string;
@@ -74,7 +114,15 @@ export interface Dashboard {
   /** Risk indicators the civilization can act on. */
   risks: { food_reserve_low: boolean };
   /** Attrition warning signs from the last year: level and cause, never a date. */
-  warnings?: { trigger: string; level: "low" | "elevated" | "high"; reason: string }[];
+  warnings?: { trigger: string; level: RiskLevel; reason: string }[];
+  /** One level for each of the five attrition triggers. Missing from an older server. */
+  risk_levels?: RiskReading[];
+  /** The four levels in order, with the labels to show. Decided by the server. */
+  risk_scale?: { level: RiskLevel; label: string; from: number }[];
+  /** How long since a cataclysm last struck. Information only. Null when none has. */
+  years_since_cataclysm?: number | null;
+  /** Windfalls whose effect is still running. */
+  windfalls?: { type: string; name: string; years_left: number }[];
   knowledge: number;
   stability: { value: number; max: number };
   /** The political structure. Missing from an older server. */
@@ -136,6 +184,24 @@ export interface YearReview {
       }
     | { outcome: "born" | "waiting" | "not_playing" };
   world_year: YearTotals;
+  /** The card the year was lived under. Missing from an older server. */
+  situation?: {
+    kind: "quiet" | "condition" | "dilemma";
+    title: string | null;
+    body: string | null;
+    effects: string[];
+    dilemma: {
+      options: { a: string | null; b: string | null };
+      /** The reader's own answer. Nobody else's is ever sent. */
+      your_answer: "a" | "b" | null;
+      split: DilemmaSplit | null;
+    } | null;
+  };
+  /** That year's die-off, if there was one, and the reader's own score against the cut-off. */
+  die_off?: {
+    id: number;
+    you: { survival_score: number; cut_off: number; survived: boolean } | null;
+  } | null;
   previous_year: number | null;
   next_year: number | null;
 }

@@ -105,6 +105,18 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
   ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
   sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
+  situations: [
+    "answer_a",
+    "answer_b",
+    "body",
+    "effect",
+    "era",
+    "id",
+    "key",
+    "kind",
+    "retired",
+    "title",
+  ],
   skills: [
     "cost",
     "era",
@@ -140,6 +152,9 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "id",
     "reminder_opt_in",
   ],
+  windfalls: ["ends_year", "id", "type", "world_id", "year"],
+  world_modifiers: ["ends_year", "id", "source", "type", "values", "world_id", "year"],
+  world_situations: ["created_at", "dilemma_split", "id", "situation_id", "world_id", "year"],
   worlds: [
     "accumulated_industry",
     "current_year",
@@ -165,6 +180,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "transition_era",
     "transition_start_year",
     "transition_sync_score",
+    "warned_events",
     "years_below_floor",
   ],
   year_results: ["id", "resolved_at", "summary", "world_id", "year"],
@@ -441,6 +457,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0017_situations");
+    expect(Object.keys(await publicColumns())).not.toContain("situations");
     expect(await rollbackLatest(sql)).toBe("0016_age-confirmed");
     expect((await publicColumns()).users).toContain("adult_confirmed_at");
     expect(await rollbackLatest(sql)).toBe("0015_accounts");

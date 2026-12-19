@@ -31,7 +31,40 @@ interface YearSummary {
   };
   births?: { heldBack?: "famine" | "unrest" | null };
   starvation?: { deaths?: number };
-  attrition?: { fired?: string[]; transition?: string };
+  attrition?: {
+    fired?: string[];
+    transition?: string;
+    relief?: number;
+    surplusFromWindfall?: boolean;
+  };
+  situation?: { kind?: string; title?: string | null; effects?: string[] };
+  dilemma?: {
+    title?: string;
+    answers?: { a?: string; b?: string };
+    counts?: { a?: number; b?: number };
+    shares?: { a?: number; b?: number };
+    carried?: "a" | "b" | null;
+    commonGoodCarried?: boolean;
+    goldPaid?: boolean;
+  };
+  windfall?: {
+    type?: string;
+    name?: string;
+    endsYear?: number;
+    year?: number;
+    knowledge?: number;
+    gold?: number;
+  };
+  cataclysm?: {
+    name?: string;
+    mitigation?: number;
+    warned?: boolean;
+    reserveLost?: number;
+    capMultiplier?: number;
+    effectYears?: number;
+    buildingsDamaged?: boolean;
+  };
+  strangeLights?: boolean;
   eraProgress?: { advanced?: { from?: string; to?: string; risk?: string } | null };
   collapse?: { collapsed?: boolean; line?: number; living?: number; recentPeak?: number };
   upkeep?: {
@@ -193,6 +226,93 @@ function eraWords(name: string | undefined): string {
   return /(Age|Present|Future|Exploration)$/.test(name) ? `the ${name}` : `the ${name} era`;
 }
 
+const WINDFALL_WORDS: Record<string, (years: number) => string> = {
+  bumper_harvest: () => "A bumper harvest is on the way: all food grown next year is up by half.",
+  mild_decade: (years) => `A mild decade has begun: die-offs will be smaller for ${years} years.`,
+  baby_boom: (years) =>
+    `A baby boom has begun: twice as many will be born each year for ${years} years.`,
+  golden_age: (years) =>
+    `A golden age has begun: for ${years} years discoveries are worth double, and a year of work pays extra gold.`,
+};
+
+/**
+ * The year's situation, dilemma, windfall and what a cataclysm did beyond the
+ * dead. Totals and shares only: never who answered what.
+ */
+function explainFortune(summary: YearSummary): string[] {
+  const reasons: string[] = [];
+
+  const card = summary.situation;
+  if (card?.kind === "condition" && card.title) {
+    reasons.push(
+      `${card.title}: ${(card.effects ?? []).join(" ") || "the year's numbers changed."}`,
+    );
+  }
+
+  const asked = summary.dilemma;
+  if (asked?.counts) {
+    const a = asked.counts.a ?? 0;
+    const b = asked.counts.b ?? 0;
+    const name = (side: "a" | "b") =>
+      `"${asked.answers?.[side] ?? `Answer ${side.toUpperCase()}`}"`;
+    const about = asked.title ? `${asked.title}: ` : "The dilemma: ";
+    if (a + b === 0) {
+      reasons.push(`${about}nobody answered, so nothing came of it.`);
+    } else {
+      const shares = `${percent(asked.shares?.a ?? 0)} chose ${name("a")} and ${percent(asked.shares?.b ?? 0)} chose ${name("b")}`;
+      reasons.push(
+        asked.carried
+          ? `${about}${shares}. ${name(asked.carried)} carried, and each answer took effect in proportion.${asked.goldPaid ? " Those who chose it earned 1 extra gold." : ""}`
+          : `${about}${shares}. It was a tie, so neither carried; each answer took effect in proportion.`,
+      );
+    }
+  }
+
+  const struck = summary.cataclysm;
+  if (struck?.name) {
+    const parts: string[] = [];
+    if ((struck.reserveLost ?? 0) > 0)
+      parts.push(`${percent(struck.reserveLost!)} of the food in store was lost`);
+    if ((struck.capMultiplier ?? 1) < 1) {
+      parts.push(
+        `the land can hold ${percent(1 - struck.capMultiplier!)} fewer people for ${struck.effectYears ?? 1} years`,
+      );
+    }
+    if (struck.buildingsDamaged) parts.push("what had been built was damaged");
+    if (parts.length > 0) reasons.push(`The ${struck.name.toLowerCase()}: ${list(parts)}.`);
+    if ((struck.mitigation ?? 0) > 0) {
+      reasons.push(
+        `The civilization's skills softened the ${struck.name.toLowerCase()} by ${percent(struck.mitigation!)}.`,
+      );
+    }
+    if (struck.warned) reasons.push("Some had the skill to see it coming, and fewer died for it.");
+  }
+  if (summary.strangeLights) {
+    reasons.push("Strange lights were seen in the sky for several nights. Nothing came of it.");
+  }
+
+  const luck = summary.windfall;
+  if (luck?.type) {
+    const years = (luck.endsYear ?? 0) - (luck.year ?? luck.endsYear ?? 0);
+    if (luck.type === "great_discovery") {
+      reasons.push(`A great discovery: knowledge jumped by ${whole(luck.knowledge ?? 0)} at once.`);
+    } else if (luck.type === "rich_find") {
+      reasons.push(`A rich find: everyone alive was paid ${whole(luck.gold ?? 0)} gold.`);
+    } else {
+      reasons.push(WINDFALL_WORDS[luck.type]?.(years) ?? `${luck.name ?? "A windfall"} came.`);
+    }
+  }
+  if ((summary.attrition?.relief ?? 1) < 1 && (summary.attrition?.fired?.length ?? 0) > 0) {
+    reasons.push("The mild decade made the die-off smaller than it would have been.");
+  }
+  if (summary.attrition?.surplusFromWindfall) {
+    reasons.push(
+      "Good fortune is swelling the civilization: more than it can keep up is itself a risk.",
+    );
+  }
+  return reasons;
+}
+
 export function explainYear(raw: unknown): string[] {
   const summary = (raw ?? {}) as YearSummary;
   const reasons: string[] = [];
@@ -268,6 +388,8 @@ export function explainYear(raw: unknown): string[] {
 
   const sick = causes.sickness ?? 0;
   if (sick > 0) reasons.push(`${people(sick)} died of sickness after missing turns.`);
+
+  reasons.push(...explainFortune(summary));
 
   reasons.push(...explainPolitics(summary));
 

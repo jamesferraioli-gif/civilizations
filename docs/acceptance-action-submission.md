@@ -13,7 +13,7 @@ Both endpoints were also called through the built web app and API on a local mac
 | 2   | `PUT /api/me/action` with Work creates one row for the character and year; a second PUT with Rest replaces it, leaving one row                            | Verified |
 | 3   | With nothing submitted, the turn reports `default_action` Work and no `actions` row exists                                                                | Verified |
 | 4   | A character under three years old gets Learn disabled with "Newborns cannot learn for 3 years" and PUT Learn returns 422; the other five work on day one  | Verified |
-| 5   | A `dilemma_answer` of `a` or `b` is stored when the situation is a dilemma, and rejected with 422 when it is not                                          | Verified |
+| 5   | A `dilemma_answer` of `a` or `b` is stored when the situation is a dilemma, and rejected with 400 when it is not                                          | Verified |
 | 6   | A successful PUT sets `characters.missed_turns` to 0 in the same transaction                                                                              | Verified |
 | 7   | A PUT after the deadline, or while a `tick_runs` row for the year is running, returns 409 "Year is resolving" and changes nothing                         | Verified |
 
@@ -24,7 +24,7 @@ Notes on individual items:
 - **4.** The three years come from the ruleset (`births.childhoodYears`), not from code.
 - **5.** Situations do not exist yet. The endpoint asks a `situation` function for the
   current one; tests supply a dilemma. In the deployed API that function always answers
-  "none" until the situations part replaces it, so today every dilemma answer gets 422.
+  "none" until the situations part replaces it, so today every dilemma answer gets 422. (Since the situations part: the card comes from the database, and the refusal is 400.)
 - **6.** Proven both ways: the count is cleared with the action, and when storing the action
   fails the count is left alone.
 - **7.** Tested at 23:59:59 (accepted) and at 00:00:00, 00:00:01 and nine hours late (all
@@ -79,7 +79,7 @@ gives the same result. Success is `200` with `{ year, action, missed_turns: 0 }`
 | Action is disabled for this character             | 422    | `ACTION_UNAVAILABLE`                                    |
 | Migrate with no target, or a target not allowed   | 422    | `MIGRATE_NEEDS_TARGET`, `INVALID_TARGET_REGION`         |
 | A target on an action that does not take one      | 422    | `UNEXPECTED_TARGET_REGION`, `UNEXPECTED_TARGET_PROJECT` |
-| Dilemma answer when there is no dilemma           | 422    | `NO_DILEMMA`                                            |
+| Dilemma answer when there is no dilemma           | 400    | `NO_DILEMMA`                                            |
 
 ## How the deadline works
 

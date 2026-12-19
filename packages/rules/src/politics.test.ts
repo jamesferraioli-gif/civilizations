@@ -45,6 +45,7 @@ import {
   starvation,
   stepContext,
   strainOf,
+  cataclysmEvent,
   strike,
   structureEffects,
   survivalInputs,
@@ -805,7 +806,7 @@ describe("what a structure changes", () => {
         state,
         {
           tier: "major",
-          type: { id: "great_flood", name: "Great flood", tiers: ["major"] },
+          type: cataclysmEvent("great_flood")!,
           toll: 0.2,
           effectYears: 2,
           outputMultiplier: 0.65,

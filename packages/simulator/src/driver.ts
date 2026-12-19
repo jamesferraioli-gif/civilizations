@@ -8,7 +8,13 @@ import {
   type YearRegion,
   type YearState,
   type YearStepRegistry,
+  type ActiveModifier,
+  type DrawnBefore,
+  SITUATION_DECK,
+  SITUATION_STEP,
+  applyConditionEffects,
   deployedRegistry,
+  drawSituation,
   initialPolitics,
   rngFor,
   runYearSteps,
@@ -67,6 +73,8 @@ export interface WorldRecord {
    */
   exposure: Record<BotType, { alive: number; died: number }>;
 }
+
+const HALF = 0.5;
 
 /** Causes that are not a die-off: they are left out of the prepared-to-unprepared ratio. */
 const NOT_A_DIE_OFF = new Set(["starvation", "sickness", "wipe_out"]);
@@ -146,6 +154,12 @@ export function playWorld(options: WorldOptions): WorldRecord {
   ];
   let living: YearCharacter[] = [];
   let queue: number[] = [...types.keys()];
+  // The situation each year faces, drawn at the end of the year before as the
+  // worker does; and whatever lasting effects past years have left behind.
+  const deck = SITUATION_DECK.map((card, index) => ({ ...card, id: index + 1 }));
+  const drawn: DrawnBefore[] = [];
+  let card: (typeof deck)[number] | null = null;
+  let modifiers: ActiveModifier[] = [];
   // How many were alive at the start of each recent year, newest first.
   const recent: number[] = [];
   let riskHigh = false;
@@ -210,9 +224,28 @@ export function playWorld(options: WorldOptions): WorldRecord {
       riskHigh,
     };
     const choices = rngFor(seed, year, "simulator.turns");
-    const characters = living.map((character) =>
-      chooseTurn(character, types.get(character.lineageId)!, seen, skills, mix, ruleset, choices),
-    );
+    const sides = card?.kind === "dilemma" ? card.effect.dilemmaEffect : undefined;
+    const answers = rngFor(seed, year, "simulator.answers");
+    const characters = living.map((character) => {
+      const type = types.get(character.lineageId)!;
+      const turn = chooseTurn(character, type, seen, skills, mix, ruleset, choices);
+      if (!sides) return { ...turn, dilemmaAnswer: null };
+      // The careful answer for the common good, the careless for themselves,
+      // the rest either way; and nobody who missed the turn answers at all.
+      const coin = answers.chance(HALF);
+      const other = sides.commonGood === "a" ? "b" : "a";
+      const answer = !turn.submitted
+        ? null
+        : type === "prepared"
+          ? sides.commonGood
+          : type === "unprepared"
+            ? other
+            : coin
+              ? sides.commonGood
+              : other;
+      return { ...turn, dilemmaAnswer: answer };
+    });
+    const condition = applyConditionEffects(card?.kind === "condition" ? card.effect : null);
 
     const after = runYearSteps(
       {
@@ -221,6 +254,22 @@ export function playWorld(options: WorldOptions): WorldRecord {
         eras,
         regions,
         characters,
+        conditions: {
+          foodMultiplier: condition.foodOutput,
+          workMultiplier: condition.workOutput,
+          discoveryMultiplier: condition.exploreChance,
+          restRiskMultiplier: condition.restRisk,
+        },
+        situation: card
+          ? {
+              id: card.id,
+              key: card.key,
+              kind: card.kind,
+              ...(sides ? { dilemmaEffect: sides } : {}),
+            }
+          : null,
+        dilemma: sides ? { commonGood: sides.commonGood, carried: null } : null,
+        modifiers,
         queue: queue.map((lineageId) => ({ lineageId })),
         births: [],
         summary: {},
@@ -248,7 +297,7 @@ export function playWorld(options: WorldOptions): WorldRecord {
       }
     }
     const risks = (after.summary.attrition as { risks?: { level: string }[] } | undefined)?.risks;
-    riskHigh = (risks ?? []).some((risk) => risk.level === "high");
+    riskHigh = (risks ?? []).some((risk) => risk.level === "high" || risk.level === "severe");
 
     // What the database does between years.
     const born = new Set(after.births.map((birth) => birth.lineageId));
@@ -262,6 +311,17 @@ export function playWorld(options: WorldOptions): WorldRecord {
     ];
     regions = after.regions.map((region) => ({ ...region }));
     world = { ...after.world, knowledge: Math.round(after.world.knowledge) };
+    // Effects that have run their course are dropped; next year's card is drawn.
+    modifiers = (after.modifiers ?? []).filter((modifier) => modifier.endsYear > year);
+    if (card) drawn.unshift({ id: card.id, kind: card.kind });
+    const nextId = drawSituation(
+      ruleset,
+      world.era,
+      rngFor(seed, year + 1, SITUATION_STEP),
+      drawn,
+      deck,
+    );
+    card = deck.find((candidate) => candidate.id === nextId) ?? null;
 
     options.onYear?.(after, living.length);
     record.years = year;

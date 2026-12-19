@@ -50,6 +50,7 @@ describe("the year's tally", () => {
         spoiled: 0,
         reserve: 13,
         outputMultiplier: 1,
+        workMultiplier: 1,
       });
       expect(result.actionCounts).toEqual({
         work: 10,

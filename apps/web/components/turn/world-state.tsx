@@ -12,10 +12,14 @@ import { type Dashboard, foodText } from "../../lib/world";
  */
 
 const LEVEL_STYLE = {
+  severe: "border-red-600 bg-red-950/50 text-red-100",
   high: "border-red-800 bg-red-950/30 text-red-200",
   elevated: "border-amber-800 bg-amber-950/30 text-amber-200",
   low: "border-stone-700 text-stone-300",
 } as const;
+
+/** The levels as players read them. */
+const LEVEL_WORD = { low: "Low", elevated: "Raised", high: "High", severe: "Severe" } as const;
 
 /** Stability below this holds back births. The Dashboard says the same. */
 const LOW_STABILITY = 50;
@@ -86,7 +90,7 @@ export function WorldState({
               key={warning.trigger}
               className={`rounded-lg border p-3 text-sm ${LEVEL_STYLE[warning.level]}`}
             >
-              <span className="font-semibold capitalize">{warning.level}</span> · {warning.reason}
+              <span className="font-semibold">{LEVEL_WORD[warning.level]}</span> · {warning.reason}
             </li>
           ))}
         </ul>

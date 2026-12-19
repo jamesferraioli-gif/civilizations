@@ -12,7 +12,9 @@ import type { GoldEntry } from "../gold";
 import type { PoliticsState } from "../politics/schema";
 import type { LearnMode } from "../skills/learn";
 import type { SkillDef } from "../skills/schema";
+import type { DilemmaEffect, SituationKind } from "../situations/schema";
 import type { YearAttrition } from "./attrition";
+import type { ActiveModifier } from "./modifiers";
 
 export const YEAR_ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 export type YearActionType = (typeof YEAR_ACTION_TYPES)[number];
@@ -184,6 +186,11 @@ export interface YearState {
     recentLiving?: readonly number[];
     /** True once a Library stands: knowledge is kept through a fall. No project exists yet. */
     hasLibrary?: boolean;
+    /**
+     * Cataclysms due in the next few years, as things stand. Private: only the
+     * holders of a skill that warns of an event may be told of it.
+     */
+    warnedEvents?: readonly { year: number; type: string; tier: string }[];
   };
   /** Shared projects open to Build this year. Missing: there are none to build. */
   projects?: { open: number };
@@ -195,16 +202,45 @@ export interface YearState {
   skills?: readonly SkillDef[];
   /** The goal catalogue, for judging progress. */
   goalCatalogue?: readonly GoalDef[];
-  /** What this year's situation changes. Situations arrive with a later part. */
+  /**
+   * What this year's situation changes, as four multipliers. Missing: a year
+   * with no condition. See situations/effects.ts.
+   */
   conditions?: {
+    /** What all food grown is multiplied by. Harsh winter: below 1. */
+    foodMultiplier?: number;
+    /** What Work's food is multiplied by. Herd migration: above 1. */
+    workMultiplier?: number;
     /** What the chance of a discovery is multiplied by. Clear skies: 2. */
     discoveryMultiplier?: number;
+    /** What a rester's danger in a die-off is multiplied by. Below 1 protects. */
+    restRiskMultiplier?: number;
   };
   /**
-   * This year's dilemma, once resolved: which answer was for the common good,
-   * and which answer carried. Dilemmas arrive with a later part.
+   * This year's situation card, when there is one. Its text is not needed to
+   * resolve a year; a dilemma's two sides are.
+   */
+  situation?: {
+    id: number;
+    key: string;
+    kind: SituationKind;
+    dilemmaEffect?: DilemmaEffect;
+    /** The card's words, carried through so the year's result can name it. */
+    title?: string;
+    answers?: { a: string; b: string };
+  } | null;
+  /**
+   * This year's dilemma: which answer was for the common good, and, once it
+   * has been resolved, which answer carried (null for a tie or no answers).
    */
   dilemma?: { commonGood: "a" | "b"; carried: "a" | "b" | null } | null;
+  /**
+   * Lasting effects, from past years and from this one. Those begun this year
+   * are saved with it. See modifiers.ts.
+   */
+  modifiers?: readonly ActiveModifier[];
+  /** The windfall that came this year, if one did. Saved as its own record. */
+  windfall?: { type: string; endsYear: number } | null;
   /** Characters whose labour or gold went into a project finished this year. */
   projectContributors?: readonly number[];
   /** Discoveries made this year. */

@@ -28,12 +28,35 @@ export interface SubmittedAction {
 }
 
 export interface TurnSituation {
-  id: number;
-  kind: "event" | "condition" | "dilemma";
-  title?: string;
-  description?: string;
+  /** The card's id. Null for a year with nothing drawn. */
+  id: number | null;
+  kind: "quiet" | "condition" | "dilemma";
+  title?: string | null;
+  description?: string | null;
+  /** What a condition changes this year, in plain words. */
+  effects?: string[];
   /** Labels of a dilemma's two answers. */
-  options?: { a: string; b: string };
+  options?: { a: string; b: string } | null;
+}
+
+/** How a dilemma came out, as published once its year resolved: counts, never names. */
+export interface DilemmaSplit {
+  counts: { a: number; b: number };
+  shares: { a: number; b: number };
+  /** The answer more chose. Null for a tie, or when nobody answered. */
+  carried: DilemmaAnswer | null;
+  common_good: DilemmaAnswer;
+  common_good_carried: boolean;
+  /** True when those who chose the common good were paid 1 extra gold. Missing from an older server. */
+  gold_paid?: boolean;
+}
+
+/** Last year's dilemma and its published result. */
+export interface LastDilemma {
+  year: number;
+  title: string | null;
+  options: { a: string | null; b: string | null };
+  split: DilemmaSplit;
 }
 
 export type LearnMode = "learn" | "upgrade";
@@ -86,6 +109,10 @@ export interface Turn {
   default_action_label: string;
   action: SubmittedAction | null;
   situation: TurnSituation | null;
+  /** How last year's dilemma came out. Null when there was none. */
+  last_dilemma?: LastDilemma | null;
+  /** Cataclysms this character's own skill lets them see coming. Nobody else is told. */
+  warnings?: { type: string; name: string; in_years: number }[];
   actions: TurnActionOption[];
   learn_options?: LearnOption[];
   migrate_targets: { id: number; name: string }[];

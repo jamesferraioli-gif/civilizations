@@ -47,6 +47,8 @@ export const GOLD_REASON_NAMES = [
   "goal",
   "deficit_work",
   "common_good",
+  "rich_find",
+  "golden_age",
   "learn_spend",
   "donation",
   "destroyed",
@@ -260,6 +262,12 @@ export const worlds = pgTable(
     highestEraReached: integer("highest_era_reached").notNull().default(1),
     // Industrial output added up since the Industrial era, for the climate.
     accumulatedIndustry: doublePrecision("accumulated_industry").notNull().default(0),
+    // Cataclysms due in the next few years, as things stand. Private: only the
+    // holders of a skill that warns of an event may be told. See /api/me/turn.
+    warnedEvents: jsonb("warned_events")
+      .$type<{ year: number; type: string; tier: string }[]>()
+      .notNull()
+      .default([]),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Written once when the world ends: furthest era, years lasted, cause.
@@ -786,3 +794,115 @@ export type NewAction = typeof actions.$inferInsert;
 export type NewQueueEntry = typeof queueEntries.$inferInsert;
 export type NewYearResult = typeof yearResults.$inferInsert;
 export type NewRulesetVersion = typeof rulesetVersions.$inferInsert;
+
+export const SITUATION_KIND_NAMES = ["quiet", "condition", "dilemma"] as const;
+export type SituationKindName = (typeof SITUATION_KIND_NAMES)[number];
+
+/**
+ * The situation cards: every era's deck. Owned by the part "Situation decks and
+ * conditions"; the words come from "Situation deck content". Seeded from the
+ * rules package on every deploy and matched by `key`. A card dropped from the
+ * deck is retired, not deleted: years that drew it still point at it.
+ */
+export const situations = pgTable(
+  "situations",
+  {
+    id: id(),
+    key: text("key").notNull(),
+    era: integer("era").notNull(),
+    kind: text("kind").$type<SituationKindName>().notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    // Validated by the rules package's situationEffectSchema before it is written.
+    effect: jsonb("effect").notNull(),
+    answerA: text("answer_a"),
+    answerB: text("answer_b"),
+    retired: boolean("retired").notNull().default(false),
+  },
+  (t) => [
+    unique("situations_key_key").on(t.key),
+    index("situations_era_kind_idx").on(t.era, t.kind),
+    check("situations_kind_valid", sql`${t.kind} in (${inList(SITUATION_KIND_NAMES)})`),
+    check("situations_era_positive", sql`${t.era} >= 1`),
+    check(
+      "situations_answers_match_kind",
+      sql`(${t.kind} = 'dilemma') = (${t.answerA} is not null and ${t.answerB} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * The situation each year of each world faces. The row for a year is written
+ * when the year before it resolves, so it is never knowable sooner.
+ * `situation_id` is null for a year with nothing to show (no card could be
+ * drawn). `dilemma_split` is null until that year has itself resolved: it is
+ * the only place a dilemma's result is kept, and it holds counts, never names.
+ */
+export const worldSituations = pgTable(
+  "world_situations",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    situationId: bigint("situation_id", { mode: "number" }).references(() => situations.id, {
+      onDelete: "restrict",
+    }),
+    dilemmaSplit: jsonb("dilemma_split"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("world_situations_world_id_year_key").on(t.worldId, t.year),
+    check("world_situations_year_positive", sql`${t.year} >= 1`),
+  ],
+);
+
+/** One row per windfall that came. Written when its year resolves. */
+export const windfalls = pgTable(
+  "windfalls",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    type: text("type").notNull(),
+    // The last year its effect applies to. The year it came, for one that happens at once.
+    endsYear: integer("ends_year").notNull(),
+  },
+  (t) => [
+    // A year that is run again cannot record the same windfall twice.
+    unique("windfalls_world_id_year_type_key").on(t.worldId, t.year, t.type),
+    check("windfalls_years_in_order", sql`${t.endsYear} >= ${t.year}`),
+  ],
+);
+
+export const MODIFIER_SOURCE_NAMES = ["dilemma", "windfall", "cataclysm"] as const;
+
+/**
+ * Effects that last more than a year: what a dilemma's outcome, a windfall or a
+ * cataclysm leaves behind. One applies from the year after `year` up to and
+ * including `ends_year`; nothing counts down. See year/modifiers.ts in the rules.
+ */
+export const worldModifiers = pgTable(
+  "world_modifiers",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    // The year it began.
+    year: integer("year").notNull(),
+    source: text("source").$type<(typeof MODIFIER_SOURCE_NAMES)[number]>().notNull(),
+    type: text("type").notNull(),
+    endsYear: integer("ends_year").notNull(),
+    values: jsonb("values").notNull(),
+  },
+  (t) => [
+    unique("world_modifiers_world_year_source_type_key").on(t.worldId, t.year, t.source, t.type),
+    index("world_modifiers_world_id_ends_year_idx").on(t.worldId, t.endsYear),
+    check("world_modifiers_source_valid", sql`${t.source} in (${inList(MODIFIER_SOURCE_NAMES)})`),
+    check("world_modifiers_years_in_order", sql`${t.endsYear} >= ${t.year}`),
+  ],
+);

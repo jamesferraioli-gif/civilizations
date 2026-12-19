@@ -6,15 +6,25 @@ import {
   findTurnEmail,
   type GoalView,
   loadGoalViews,
+  loadSituationView,
   loadSkillCatalogue,
   loadTurn,
+  loadWarnedEvents,
   markBriefingSeen,
   openYear,
+  type SituationView,
   type StoredAction,
   submitAction,
   type TurnContext,
 } from "@civ/db";
-import { LEARN_MODES, RULESET_DEFAULTS, type Ruleset, type SkillDef } from "@civ/rules";
+import {
+  type DilemmaSplit,
+  LEARN_MODES,
+  RULESET_DEFAULTS,
+  type Ruleset,
+  type SkillDef,
+  warningsFor,
+} from "@civ/rules";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { checkTurnLearn, learnOptions } from "../skills/learning";
@@ -22,11 +32,41 @@ import { optionalUser } from "../auth/plugin";
 import { EMAIL_ACTIONS } from "../email/send";
 import { ACTION_LABELS, turnAvailability } from "./availability";
 
-/** What the world is facing this year, as far as a turn needs to know. */
+/** What the world is facing this year: the card everyone sees. */
 export interface TurnSituation {
-  id: number;
-  kind: "event" | "dilemma";
+  /** The card's id. Null for a year with nothing drawn. */
+  id: number | null;
+  kind: "quiet" | "condition" | "dilemma";
+  title?: string | null;
+  description?: string | null;
+  /** What a condition changes this year, in plain words. */
+  effects?: string[];
+  /** The two answers of a dilemma. */
+  options?: { a: string; b: string } | null;
 }
+
+/** A resolved dilemma's result: counts and shares for each answer, and which carried. */
+export const publicSplit = (split: DilemmaSplit) => ({
+  counts: split.counts,
+  shares: split.shares,
+  carried: split.carried,
+  common_good: split.commonGood,
+  common_good_carried: split.commonGoodCarried,
+  /** True when the common-good side was paid its extra gold. Not so before gold exists. */
+  gold_paid: split.goldPaid ?? false,
+});
+
+const turnSituation = (view: SituationView): TurnSituation => ({
+  id: view.id,
+  kind: view.kind,
+  title: view.title,
+  description: view.body,
+  effects: view.effects,
+  options:
+    view.kind === "dilemma" && view.answerA !== null && view.answerB !== null
+      ? { a: view.answerA, b: view.answerB }
+      : null,
+});
 
 export interface TurnRules {
   /** Years after birth before a character may learn: `births.childhoodYears`. */
@@ -42,8 +82,8 @@ export interface TurnDeps {
   /** When a year that began at the given moment closes. */
   yearDeadline: (yearStartedAt: Date) => Date;
   /**
-   * The current situation for a world's year, or null. Situations arrive with a
-   * later part; until then there is never one, so no dilemma answer is accepted.
+   * The current situation for a world's year, or null. Left out, it is read
+   * from the database: the card drawn when the year before resolved.
    */
   situation?: (world: { id: number; year: number }) => Promise<TurnSituation | null>;
   /** The active ruleset, for what learning costs and allows. */
@@ -86,7 +126,7 @@ const skillBody = z.strictObject({
 });
 
 interface Refusal {
-  status: 409 | 422;
+  status: 400 | 409 | 422;
   code: string;
   message: string;
 }
@@ -122,7 +162,12 @@ const publicAction = (action: StoredAction) => ({
 export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
-  const situationFor = deps.situation ?? (async () => null);
+  const situationFor =
+    deps.situation ??
+    (async (world: { id: number; year: number }) =>
+      turnSituation(
+        await loadSituationView(db, { worldId: world.id, year: world.year, resolved: false }),
+      ));
   const rulesetFor = deps.ruleset ?? (async () => RULESET_DEFAULTS as Ruleset);
   const skillsFor = deps.skills ?? (() => loadSkillCatalogue(db));
 
@@ -139,12 +184,21 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
       if (!turn) return reply.code(404).send(NO_CHARACTER);
 
       const at = now();
-      const [rules, situation, ruleset, skills, goals] = await Promise.all([
+      const [rules, situation, ruleset, skills, goals, lastYear, warned] = await Promise.all([
         deps.rules(),
         situationFor(turn.world),
         rulesetFor(),
         skillsFor(),
         loadGoalViews(db, turn.character.id),
+        // Last year's card: if it was a dilemma, how it came out heads the new year.
+        turn.world.year > 1
+          ? loadSituationView(db, {
+              worldId: turn.world.id,
+              year: turn.world.year - 1,
+              resolved: true,
+            })
+          : null,
+        loadWarnedEvents(db, turn.world.id),
       ]);
       const held = skills.find((skill) => skill.id === turn.character.skillId);
       const { childhoodYears } = rules;
@@ -193,6 +247,25 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
         /** The caller's own choice for this year, or null. */
         action: turn.action ? publicAction(turn.action) : null,
         situation,
+        /** How last year's dilemma came out, now that its split is published. Null if there was none. */
+        last_dilemma:
+          lastYear?.kind === "dilemma" && lastYear.dilemmaSplit
+            ? {
+                year: lastYear.year,
+                title: lastYear.title,
+                options: { a: lastYear.answerA, b: lastYear.answerB },
+                split: publicSplit(lastYear.dilemmaSplit),
+              }
+            : null,
+        /**
+         * Cataclysms this character's own skill lets them see coming. Empty for
+         * anyone without such a skill: nobody else is told anything.
+         */
+        warnings: warningsFor(turn.character.skillId, turn.world.year, warned).map((warning) => ({
+          type: warning.type,
+          name: warning.name,
+          in_years: warning.inYears,
+        })),
         actions: availabilityFor(turn, childhoodYears, ruleset),
         /** Where Migrate can go. */
         migrate_targets: turn.otherRegions,
@@ -296,7 +369,7 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
 
         if (action.dilemmaAnswer !== null && situation?.kind !== "dilemma") {
           return {
-            status: 422,
+            status: 400,
             code: "NO_DILEMMA",
             message: "There is no dilemma to answer this year",
           };

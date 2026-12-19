@@ -180,12 +180,10 @@ describe("a cataclysm striking", () => {
       regionIds: [1],
       effectYears: 3,
     });
-    // Struck in year 50: output is reduced in years 51, 52 and 53.
-    expect(after.world).toMatchObject({
-      lastCataclysmYear: 50,
-      outputMultiplier: 0.65,
-      outputPenaltyUntilYear: 53,
-    });
+    // Struck in year 50: output is reduced in years 51, 52 and 53. A flood
+    // brings half of the tier's loss of output: 1 - 0.35 / 2.
+    expect(after.world).toMatchObject({ lastCataclysmYear: 50, outputPenaltyUntilYear: 53 });
+    expect(after.world.outputMultiplier).toBeCloseTo(0.825, 10);
     expect(after.summary.cataclysm).toMatchObject({
       type: "great_flood",
       name: "Great flood",
@@ -243,9 +241,11 @@ describe("as a step of the year", () => {
     const quiet = { ...ruleset, cataclysm: { ...ruleset.cataclysm, dailyChance: 0 } };
     const before = world(crowd(10));
     const after = step(before, quiet);
-    expect(after).toBe(before);
+    expect(after.characters).toBe(before.characters);
+    expect(after.regions).toBe(before.regions);
     expect(after.summary).toEqual({});
     expect(after.cataclysm).toBeUndefined();
+    expect(after.world).toEqual({ ...before.world, warnedEvents: [] });
   });
 
   it("strikes when it fires, and not inside the lockout", () => {
@@ -254,6 +254,9 @@ describe("as a step of the year", () => {
     expect(struck.world.lastCataclysmYear).toBe(50);
 
     const locked = world(crowd(50), { lastCataclysmYear: 40 });
-    expect(step(locked, CERTAIN)).toBe(locked);
+    const spared = step(locked, CERTAIN);
+    expect(spared.cataclysm).toBeUndefined();
+    expect(spared.characters).toBe(locked.characters);
+    expect(spared.world.lastCataclysmYear).toBe(40);
   });
 });

@@ -1,3 +1,4 @@
+import { combinedModifiers } from "./year/modifiers";
 import { politicalEffects } from "./politics/structures";
 import type { Rng } from "./rng";
 import type { Ruleset } from "./ruleset/schema";
@@ -26,6 +27,10 @@ export const GOLD_REASONS = [
   "deficit_work",
   /** Answered a dilemma for the common good, and that side carried. */
   "common_good",
+  /** A rich find: paid once to everyone alive. */
+  "rich_find",
+  /** A golden age: extra for a year of anything but resting or learning. */
+  "golden_age",
   /** Spent on learning or upgrading a skill. */
   "learn_spend",
   /** Given to a shared project. */
@@ -67,6 +72,8 @@ export interface EarningsContext {
   goalsCompleted: number;
   /** The dilemma's common-good answer, if that side carried. Null otherwise. */
   commonGoodCarried: "a" | "b" | null;
+  /** Extra gold for the year's work while a golden age lasts. Missing: none. */
+  goldenAgePay?: number;
 }
 
 /**
@@ -96,6 +103,8 @@ export function computeEarnings(
         ? commonGoodPay
         : 0,
     ],
+    // A golden age pays for work: not for a year of rest, nor one spent learning.
+    ["golden_age", rested || character.action === "learn" ? 0 : (context.goldenAgePay ?? 0)],
   ];
   return amounts
     .filter(([, amount]) => amount > 0)
@@ -203,6 +212,7 @@ export const payGold: YearStepHandler = {
       state.dilemma && state.dilemma.carried === state.dilemma.commonGood
         ? state.dilemma.commonGood
         : null;
+    const goldenAgePay = combinedModifiers(state).workGold;
     const count = (ids: Iterable<number>) => {
       const counts = new Map<number, number>();
       for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -231,6 +241,7 @@ export const payGold: YearStepHandler = {
           discoveries: discoveries.get(character.id) ?? 0,
           goalsCompleted: goalsCompleted.get(character.id) ?? 0,
           commonGoodCarried,
+          goldenAgePay,
         },
         ruleset,
       );

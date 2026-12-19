@@ -6,6 +6,8 @@ import { type Adoption, percent } from "../../lib/skills";
 import { eraName } from "../../lib/turn";
 import {
   type Dashboard,
+  type RiskLevel,
+  type RiskReading,
   cataclysmText,
   causeLabel,
   deathsByCauseText,
@@ -133,7 +135,14 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
 
       <EraPanel />
 
-      <Warnings warnings={data.warnings ?? []} />
+      <Windfalls windfalls={data.windfalls ?? []} />
+
+      <RiskIndicators
+        levels={data.risk_levels ?? legacyLevels(data.warnings ?? [])}
+        scale={data.risk_scale}
+      />
+
+      <SinceCataclysm years={data.years_since_cataclysm} />
 
       {data.politics && <PoliticsPanel politics={data.politics} year={data.world.year} />}
 
@@ -248,43 +257,118 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
   );
 }
 
-const LEVEL_STYLE = {
+const LEVEL_STYLE: Record<RiskLevel, string> = {
+  severe: "border-red-600 bg-red-950/50 text-red-100",
   high: "border-red-800 bg-red-950/30 text-red-200",
   elevated: "border-amber-800 bg-amber-950/30 text-amber-200",
   low: "border-stone-700 text-stone-300",
-} as const;
+};
+/** A mark beside the word, so the level never rests on colour alone. */
+const LEVEL_MARK: Record<RiskLevel, string> = { low: "○", elevated: "◔", high: "◑", severe: "●" };
+const FALLBACK_LABEL: Record<RiskLevel, string> = {
+  low: "Low",
+  elevated: "Raised",
+  high: "High",
+  severe: "Severe",
+};
 
 /**
- * What could bring on a die-off, and how close it is. Levels and causes only:
- * the game never says when, because nothing happens on a date.
+ * What could bring on a die-off, and how close each cause is: one level for
+ * each of the five triggers, always all five. A level and a cause only: the
+ * game never says when, because nothing happens on a date.
  */
-function Warnings({ warnings }: { warnings: NonNullable<Dashboard["warnings"]> }) {
+export function RiskIndicators({
+  levels,
+  scale,
+}: {
+  levels: RiskReading[];
+  scale?: Dashboard["risk_scale"];
+}) {
+  const quiet = levels.every((risk) => risk.level === "low");
   return (
     <section aria-labelledby="warnings-heading" className="space-y-2">
       <h3 id="warnings-heading" className="text-sm text-stone-400">
-        Warning signs
+        Risk of a die-off
       </h3>
-      {warnings.length === 0 ? (
-        <p className="text-sm text-stone-400">
-          None. The civilization is in balance: no die-off is brewing.
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {warnings.map((warning) => (
-            <li
-              key={warning.trigger}
-              className={`rounded-lg border p-3 text-sm ${LEVEL_STYLE[warning.level]}`}
-            >
-              <span className="font-semibold capitalize">{warning.level}</span> · {warning.reason}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {levels.map((risk) => (
+          <li
+            key={risk.trigger}
+            className={`rounded-lg border p-3 text-sm ${LEVEL_STYLE[risk.level]}`}
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-stone-200">{risk.name}</span>
+              <span className="whitespace-nowrap font-semibold">
+                <span aria-hidden="true">{LEVEL_MARK[risk.level]} </span>
+                {risk.label}
+              </span>
+            </div>
+            {risk.reason && <p className="mt-1 text-xs opacity-90">{risk.reason}</p>}
+          </li>
+        ))}
+      </ul>
       <p className="text-xs text-stone-500">
-        While a warning lasts, every year carries a chance of a die-off, growing the further out of
-        balance things are. There is never a date.
+        {quiet
+          ? "The civilization is in balance: no die-off is brewing. "
+          : "While a risk is raised, every year carries a chance of a die-off, growing the further out of balance things are. "}
+        There is never a date.
+        {scale && scale.length > 0 && (
+          <> Levels, in order: {scale.map((s) => s.label).join(", ")}.</>
+        )}
       </p>
     </section>
+  );
+}
+
+/** For a server from before the panel had all five triggers: only the ones that are up. */
+function legacyLevels(warnings: NonNullable<Dashboard["warnings"]>): RiskReading[] {
+  return warnings.map((warning) => ({
+    trigger: warning.trigger,
+    name: warning.trigger.replace(/_/g, " "),
+    level: warning.level,
+    label: FALLBACK_LABEL[warning.level],
+    reason: warning.reason,
+  }));
+}
+
+/**
+ * How long since the last cataclysm, as a plain fact. There is no cataclysm
+ * risk indicator, because nothing about one can be known or changed.
+ */
+export function SinceCataclysm({ years }: { years: number | null | undefined }) {
+  if (years === undefined) return null;
+  return (
+    <p
+      className="text-sm text-stone-400"
+      title="This is information only. It does not predict anything: a cataclysm cannot be forecast or prevented."
+    >
+      {years === null
+        ? "No cataclysm has struck this world."
+        : `Years since last cataclysm: ${years}`}
+      <span className="ml-2 text-xs text-stone-500">
+        Information only. It does not predict anything.
+      </span>
+    </p>
+  );
+}
+
+/** Good fortune still running: a bumper harvest, a golden age. */
+function Windfalls({ windfalls }: { windfalls: NonNullable<Dashboard["windfalls"]> }) {
+  if (windfalls.length === 0) return null;
+  return (
+    <ul aria-label="Windfalls" className="flex flex-wrap gap-2 text-sm">
+      {windfalls.map((windfall) => (
+        <li
+          key={windfall.type}
+          className="rounded-lg border border-emerald-800 bg-emerald-950/30 px-3 py-1.5 text-emerald-100"
+        >
+          {windfall.name}
+          <span className="ml-2 text-xs text-emerald-300/80">
+            {windfall.years_left} {windfall.years_left === 1 ? "year" : "years"} left
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

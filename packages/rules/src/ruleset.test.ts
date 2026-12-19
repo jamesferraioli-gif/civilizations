@@ -185,7 +185,11 @@ describe("fillMissingParameters", () => {
     delete stored.risk.probabilityCap;
 
     const { filled, added } = fillMissingParameters(stored, RULESET_DEFAULTS);
-    expect(added).toEqual(["risk.probabilityCap", "windfall.dailyChance"]);
+    expect(added).toContain("risk.probabilityCap");
+    expect(added).toContain("windfall.dailyChance");
+    expect(added).toContain("windfall.goldenAge.years");
+    // Nothing outside the two parts that were removed.
+    expect(added.every((path) => /^(risk\.probabilityCap|windfall\.)/.test(path))).toBe(true);
     expect(parseRuleset(filled).cataclysm.dailyChance).toBe(0.004);
     expect(parseRuleset(filled).windfall.dailyChance).toBe(0.015);
   });

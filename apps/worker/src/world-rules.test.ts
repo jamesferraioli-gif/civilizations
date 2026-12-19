@@ -175,6 +175,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
           spoiled: 0,
           reserve: 9.5,
           outputMultiplier: 1,
+          workMultiplier: 1,
         },
         knowledge: { discoveries: 0, gained: 0, total: 3 },
         // No project exists to take the labour.
@@ -539,8 +540,13 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       const famine = summary.attrition.risks.find(
         (risk: { trigger: string }) => risk.trigger === "food_shortage_or_surplus",
       );
-      expect(famine).toMatchObject({ level: "high" });
-      expect(famine.reason).toMatch(/famine risk high$/);
+      // Far enough out of balance for the fourth level.
+      expect(famine).toMatchObject({ level: "severe" });
+      expect(famine.reason).toMatch(/famine risk severe$/);
+      expect(summary.attrition.levels).toMatchObject({
+        food_shortage_or_surplus: "severe",
+        density: "low",
+      });
     });
 
     it("starves a share of a hungry world for certain, and has no births that year", async () => {
@@ -790,6 +796,13 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
             major: { ...RULESET_DEFAULTS.cataclysm.tiers.major, tollMin: 1, tollMax: 1 },
             extinction: { ...RULESET_DEFAULTS.cataclysm.tiers.extinction, tollMin: 1, tollMax: 1 },
           },
+          // Whichever event it is, it falls on everyone alike.
+          events: Object.fromEntries(
+            Object.entries(RULESET_DEFAULTS.cataclysm.events).map(([id, event]) => [
+              id,
+              { ...event, tollFactor: 1, densityWeight: 0, tradeWeight: 0 },
+            ]),
+          ) as Ruleset["cataclysm"]["events"],
         },
       };
       await setup(total);

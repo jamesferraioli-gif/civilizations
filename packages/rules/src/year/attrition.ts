@@ -1,11 +1,12 @@
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
-import { populationCap } from "./births";
+import { currentPopulationCap } from "./births";
 import type { YearStepHandler } from "./pipeline";
 import { type YearState, killCharacters, livingCharacters, withSummary } from "./state";
 import { computeAdoptionShares, withBandWidth } from "../skills/adoption";
 import { politicalEffects } from "../politics/structures";
-import { computeSurvivalScores, survivalInputs } from "./survival";
+import { activeModifiers, combinedModifiers } from "./modifiers";
+import { computeSurvivalScores, restRiskOf, survivalInputs } from "./survival";
 import { eraOf } from "../eras/table";
 import { transitionOutlook } from "../eras/transition";
 
@@ -48,10 +49,15 @@ export const TRIGGER_TAGS: Record<AttritionTrigger, readonly string[]> = {
   low_stability: ["conflict", "war"],
 };
 
+/** Windfalls that can push a civilization past what it can keep up. */
+export const SURPLUS_WINDFALLS: readonly string[] = ["bumper_harvest", "baby_boom"];
+
 /** The cause written on everyone attrition takes. */
 export const ATTRITION_CAUSE = "attrition";
 
-export type RiskLevel = "low" | "elevated" | "high";
+/** In rising order. "elevated" is shown to players as Raised. */
+export const RISK_LEVELS = ["low", "elevated", "high", "severe"] as const;
+export type RiskLevel = (typeof RISK_LEVELS)[number];
 
 /** Everything the triggers look at. Built from the year's state; see triggerState. */
 export interface TriggerState {
@@ -85,6 +91,11 @@ export interface TriggerState {
   regions: readonly { name: string; people: number; capacity: number }[];
   stability: number;
   stabilityMax: number;
+  /**
+   * Extra risk of disease, from a lasting effect: strangers welcomed, say. It
+   * adds to the crowding trigger, whose die-off is disease. Missing: none.
+   */
+  plagueRisk?: number;
 }
 
 /** What one trigger found this year. */
@@ -226,7 +237,17 @@ export function densityImbalance(state: TriggerState, ruleset: Ruleset): Imbalan
       };
     }
   }
-  return worst;
+  const extra = Math.max(state.plagueRisk ?? 0, 0);
+  if (extra <= 0) return worst;
+  // Disease travels with people: newcomers add to whatever crowding already risks.
+  const crowded = worst.imbalance > 0;
+  return {
+    imbalance: Math.max(worst.imbalance, 0) + extra,
+    reason: (level) =>
+      crowded
+        ? `${worst.reason(level)}, and sickness among newcomers`
+        : `Sickness is spreading among newcomers, disease risk ${level}`,
+  };
 }
 
 /** Stability under its floor: unrest. */
@@ -265,7 +286,8 @@ export function triggerChance(
 
 /** low, elevated or high, for the dashboard. */
 export function riskLevel(imbalance: number, ruleset: Ruleset): RiskLevel {
-  const { elevatedFrom, highFrom } = ruleset.attrition;
+  const { elevatedFrom, highFrom, severeFrom } = ruleset.attrition;
+  if (imbalance >= severeFrom) return "severe";
   if (imbalance >= highFrom) return "high";
   if (imbalance >= elevatedFrom) return "elevated";
   return "low";
@@ -354,6 +376,8 @@ export interface AttritionSize {
   luck: number;
   /** The expected toll times luck, held to the stacking cap again. */
   finalToll: number;
+  /** What a mild decade multiplied the toll by. 1 when there is none. */
+  relief: number;
 }
 
 /**
@@ -369,6 +393,8 @@ export function sizeAttrition(
   era: number,
   ruleset: Ruleset,
   rng: Rng,
+  /** What a lasting effect multiplies the toll by: below 1 in a mild decade. */
+  relief = 1,
 ): AttritionSize {
   const { luckMin, luckMax, stackingCap } = ruleset.attrition;
   const factors = fired.map((entry) => ({
@@ -387,7 +413,8 @@ export function sizeAttrition(
     factors,
     expectedToll: expected,
     luck,
-    finalToll: Math.min(expected * luck, stackingCap),
+    finalToll: Math.min(expected * luck * relief, stackingCap),
+    relief,
   };
 }
 
@@ -420,7 +447,11 @@ export function selectDeaths(
     "attrition",
     ruleset,
     stream("attrition-luck-share"),
-    { causeTags, evenness: politicalEffects(state, ruleset).evenDieOff },
+    {
+      causeTags,
+      evenness: politicalEffects(state, ruleset).evenDieOff,
+      restRiskMultiplier: restRiskOf(state),
+    },
   );
   return scores.scores.map((score) => {
     const roll = stream(`attrition-select.${score.id}`).next();
@@ -455,7 +486,7 @@ export function crowdingCapacity(
   const known = state.regions.filter((candidate) => candidate.discovered).length;
   return known > 1
     ? region.capacity
-    : Math.max(region.capacity, populationCap(ruleset, state.world.era, state.world.sizedFor));
+    : Math.max(region.capacity, currentPopulationCap(state, ruleset));
 }
 
 /** What the triggers look at, read from the year's state after the tally. */
@@ -480,8 +511,7 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
           severity: outlook.severity,
           chance: outlook.chance,
           expectedToll: outlook.expectedToll,
-          // The dashboard's three levels: the era display has its own fourth.
-          level: outlook.level === "severe" ? "high" : outlook.level,
+          level: outlook.level,
           label: `${outlook.risk}. ${outlook.rule.label}`,
           rule: {
             era: outlook.era,
@@ -517,6 +547,7 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
       })),
     stability: state.world.stability,
     stabilityMax: ruleset.stability.max,
+    plagueRisk: combinedModifiers(state).plagueRisk,
   };
 }
 
@@ -532,7 +563,14 @@ export const attrition: YearStepHandler = {
     let state = given;
     const triggers = evaluateTriggers(triggerState(state, ruleset), ruleset, stream);
     const fired = triggers.filter((result) => result.fired);
-    const size = sizeAttrition(fired, state.world.era, ruleset, stream("attrition-luck"));
+    const lasting = combinedModifiers(state);
+    const size = sizeAttrition(
+      fired,
+      state.world.era,
+      ruleset,
+      stream("attrition-luck"),
+      lasting.attritionToll,
+    );
     // The transition as the dashboard may show it: a level and what is at risk.
     const outlook = transitionOutlook(state, ruleset);
     const transitionNow = outlook
@@ -551,10 +589,21 @@ export const attrition: YearStepHandler = {
     const risks = triggers
       .filter((result) => result.active)
       .map(({ trigger, level, reason }) => ({ trigger, level, reason }));
+    // Every trigger's level, quiet ones included, so the dashboard can show all five.
+    const levels = Object.fromEntries(
+      triggers.map((result) => [result.trigger, result.active ? result.level : "low"]),
+    ) as Record<AttritionTrigger, RiskLevel>;
+    // A bumper harvest or a baby boom can push a civilization past what it can
+    // keep up: say so when the food trigger is up while one is running.
+    const fromWindfall = activeModifiers(state).some(
+      (modifier) => modifier.source === "windfall" && SURPLUS_WINDFALLS.includes(modifier.type),
+    );
 
     if (fired.length === 0 || livingCharacters(state).length === 0) {
       return withSummary({ ...state, attrition: null }, "attrition", {
         risks,
+        levels,
+        ...(fromWindfall ? { surplusFromWindfall: true } : {}),
         fired: [],
         toll: 0,
         deaths: 0,
@@ -576,6 +625,7 @@ export const attrition: YearStepHandler = {
       luck: size.luck,
       finalToll: size.finalToll,
       factors: {
+        ...(size.relief !== 1 ? { relief: size.relief } : {}),
         triggers: size.factors,
         living: selections.length,
         deaths: dead.length,
@@ -587,6 +637,9 @@ export const attrition: YearStepHandler = {
       "attrition",
       {
         risks,
+        levels,
+        ...(fromWindfall ? { surplusFromWindfall: true } : {}),
+        ...(size.relief !== 1 ? { relief: size.relief } : {}),
         fired: fired.map((result) => result.trigger),
         toll: size.finalToll,
         deaths: dead.length,
