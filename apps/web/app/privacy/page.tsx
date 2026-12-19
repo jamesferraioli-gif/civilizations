@@ -20,10 +20,7 @@ export default function PrivacyPage() {
           <li>We collect your email address so you can sign in and get the daily email.</li>
           <li>We do not sell your information, show adverts, or track you across other sites.</li>
           <li>Players cannot message or contact each other. There is no chat.</li>
-          <li>
-            Accounts are for adults aged {MINIMUM_AGE} or over. Children play alongside a parent, on
-            the parent&rsquo;s account.
-          </li>
+          <li>You must be {MINIMUM_AGE} or older to have an account.</li>
           <li>You can delete your account yourself at any time.</li>
         </ul>
       </Section>
@@ -37,7 +34,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Your lineage name.</strong> You choose it, and it is public: other players can
-            see it. Do not use your real name or your child&rsquo;s.
+            see it. Do not use your real name.
           </li>
           <li>
             <strong>What you do in the game.</strong> Your daily move and what became of your
@@ -91,13 +88,12 @@ export default function PrivacyPage() {
         </ul>
       </Section>
 
-      <Section title="Children">
+      <Section title="Age">
         <p>
-          The game is made for families, but accounts are for adults. You must be {MINIMUM_AGE} or
-          over to create one. A child may play together with a parent or guardian on that
-          adult&rsquo;s account. We do not knowingly collect personal information from children
-          under 13. If you believe a child has created an account, <Contact email={email} /> and we
-          will delete it.
+          You must be {MINIMUM_AGE} or older to have an account, and we ask you to confirm this when
+          you join. We do not knowingly collect personal information from anyone under {MINIMUM_AGE}
+          . If you believe someone under {MINIMUM_AGE} has created an account,{" "}
+          <Contact email={email} /> and we will delete it.
         </p>
       </Section>
 

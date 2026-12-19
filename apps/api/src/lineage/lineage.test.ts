@@ -35,9 +35,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
       headers: cookie ? { cookie } : {},
       payload: payload as object,
     });
-  /** Names a lineage as the page does: with the adult box ticked. */
+  /** Names a lineage as the page does: with the age box ticked. */
   const submit = (cookie: string | null, payload: object) =>
-    submitRaw(cookie, { adult: true, ...payload });
+    submitRaw(cookie, { ageConfirmed: true, ...payload });
 
   const lineages = () => database.sql`select id, user_id, name, lives from lineages order by id`;
   const queue = () =>
@@ -194,20 +194,20 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     expect((await submit(ash.cookie, { name: "Cassidy" })).statusCode).toBe(201);
   });
 
-  it("names nothing until the player confirms they are an adult, and records when they did", async () => {
+  it("names nothing until the player confirms they are old enough, and records when they did", async () => {
     const ash = await signedIn("ash@example.com");
-    for (const payload of [{ name: "Oakwood" }, { name: "Oakwood", adult: false }]) {
+    for (const payload of [{ name: "Oakwood" }, { name: "Oakwood", ageConfirmed: false }]) {
       const response = await submitRaw(ash.cookie, payload);
       expect(response.statusCode).toBe(400);
-      expect(response.json().code).toBe("ADULT_CONFIRMATION_REQUIRED");
+      expect(response.json().code).toBe("AGE_CONFIRMATION_REQUIRED");
     }
     expect(await lineages()).toHaveLength(0);
     const confirmed = () =>
-      database.sql`select adult_confirmed_at from users where id = ${ash.userId}`;
-    expect((await confirmed())[0]!.adult_confirmed_at).toBeNull();
+      database.sql`select age_confirmed_at from users where id = ${ash.userId}`;
+    expect((await confirmed())[0]!.age_confirmed_at).toBeNull();
 
     expect((await submit(ash.cookie, { name: "Oakwood" })).statusCode).toBe(201);
-    expect(new Date((await confirmed())[0]!.adult_confirmed_at).toISOString()).toBe(
+    expect(new Date((await confirmed())[0]!.age_confirmed_at).toISOString()).toBe(
       clock.toISOString(),
     );
   });
@@ -233,7 +233,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
         method,
         url: "/api/lineage",
         headers: { cookie: ash.cookie },
-        payload: { name: "Birch", adult: true },
+        payload: { name: "Birch", ageConfirmed: true },
       });
       expect(response.statusCode).toBe(404);
     }
@@ -321,7 +321,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
         method: "POST",
         url: "/api/lineage",
         headers: { cookie: ash.cookie },
-        payload: { name: "Ash", adult: true },
+        payload: { name: "Ash", ageConfirmed: true },
       });
       expect(response.statusCode, response.body).toBe(201);
       expect(response.json()).toEqual({ lineage: { name: "Ash" }, born: true, queue: null });

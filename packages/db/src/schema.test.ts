@@ -132,7 +132,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "year",
   ],
   users: [
-    "adult_confirmed_at",
+    "age_confirmed_at",
     "created_at",
     "deleted_at",
     "email",
@@ -441,6 +441,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0016_age-confirmed");
+    expect((await publicColumns()).users).toContain("adult_confirmed_at");
     expect(await rollbackLatest(sql)).toBe("0015_accounts");
     expect((await publicColumns()).users).not.toContain("adult_confirmed_at");
     expect(await rollbackLatest(sql)).toBe("0014_turn-emails");

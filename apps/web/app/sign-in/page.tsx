@@ -60,8 +60,7 @@ export default async function SignInPage({
       )}
 
       <p className="text-sm text-stone-400">
-        Accounts are for adults aged {MINIMUM_AGE} or over. If your child wants to play, sign in
-        with your own email address and play together. See our{" "}
+        You must be {MINIMUM_AGE} or older to have an account. See our{" "}
         <Link href="/privacy" className="underline underline-offset-4">
           privacy policy
         </Link>{" "}

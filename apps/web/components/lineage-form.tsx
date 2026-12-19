@@ -8,6 +8,7 @@ import {
   lineageNameProblems,
   normaliseLineageName,
 } from "@civ/config/lineage-name";
+import { MINIMUM_AGE } from "@civ/config/age";
 import { type FormEvent, useState } from "react";
 
 type Status =
@@ -28,7 +29,7 @@ export function LineageForm({
   onNamed?: () => void;
 }) {
   const [name, setName] = useState("");
-  const [adult, setAdult] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   const tidied = normaliseLineageName(name);
@@ -44,10 +45,10 @@ export function LineageForm({
       setStatus({ kind: "error", message: LINEAGE_NAME_MESSAGES[problem] });
       return;
     }
-    if (!adult) {
+    if (!ageConfirmed) {
       setStatus({
         kind: "error",
-        message: "Tick the box to confirm you are 18 or older and accept the terms.",
+        message: `Tick the box to confirm you are ${MINIMUM_AGE} or older and accept the terms.`,
       });
       return;
     }
@@ -57,7 +58,7 @@ export function LineageForm({
       const response = await fetch("/api/lineage", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, adult: true }),
+        body: JSON.stringify({ name, ageConfirmed: true }),
       });
       if (response.status === 201) {
         onNamed();
@@ -143,22 +144,21 @@ export function LineageForm({
 
       <p className="rounded-md border border-amber-800 p-3 text-sm text-amber-200">
         This name is permanent. It cannot be changed later, and it is shown publicly in the
-        chronicle. Do not use your real name or your child&rsquo;s, and keep it suitable for all
-        ages.
+        chronicle. Do not use your real name, and keep it suitable for all ages.
       </p>
 
       <label className="flex items-start gap-3 text-sm text-stone-300">
         <input
           type="checkbox"
-          checked={adult}
+          checked={ageConfirmed}
           onChange={(event) => {
-            setAdult(event.target.checked);
+            setAgeConfirmed(event.target.checked);
             if (status.kind === "error") setStatus({ kind: "idle" });
           }}
           className="mt-1 h-4 w-4"
         />
         <span>
-          I am 18 or older, and I accept the{" "}
+          I am {MINIMUM_AGE} or older, and I accept the{" "}
           <a
             href="/terms"
             target="_blank"
@@ -176,7 +176,7 @@ export function LineageForm({
           >
             privacy policy
           </a>
-          . Children play with me, on my account.
+          .
         </span>
       </label>
 

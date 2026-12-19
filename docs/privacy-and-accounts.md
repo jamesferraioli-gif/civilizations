@@ -38,20 +38,28 @@ the game, which only works if the `EMAIL_FROM` inbox is read.
 Adding an analytics tool, a new email provider, a chat feature, or a new stored field about
 a person makes the page wrong. Update the page in the same change.
 
-## Adults only, children alongside
+## Minimum age
 
-Accounts are for adults aged 18 or over; a child plays with a parent on the parent's
-account. This keeps the game from collecting a child's email address.
+You must be 13 or older to have an account. The number is `MINIMUM_AGE` in
+`packages/config/src/age.ts`; the sign-in page, the naming page, the API's message and both
+policy pages all read it from there. Thirteen is the age under which United States law
+(COPPA) requires a parent's consent before a child's email address is collected. Some
+countries set the line higher, up to 16.
 
-- The sign-in page says so, with links to both pages.
+The game is for anyone of that age, not only families. Nothing on the site addresses
+children or parents; advertising it to families is a separate matter from what the site
+says, but see the note at the top about a lawyer's review before doing so.
+
+- The sign-in page states the minimum age, with links to both pages.
 - Naming a lineage (the one-time step that makes someone a player) needs a ticked box: "I am
-  18 or older, and I accept the terms and privacy policy." `POST /api/lineage` refuses
-  without `"adult": true` (`ADULT_CONFIRMATION_REQUIRED`).
-- The moment is recorded in `users.adult_confirmed_at`. It is null for accounts made before
-  this was added; they were not asked.
+  13 or older, and I accept the terms and privacy policy." `POST /api/lineage` refuses
+  without `"ageConfirmed": true` (`AGE_CONFIRMATION_REQUIRED`).
+- The moment is recorded in `users.age_confirmed_at`. It is null for accounts made before
+  this was added; they were not asked. (The column was first named `adult_confirmed_at`; migration `0016_age-confirmed` renamed it.)
+- The terms ask anyone under 18 to have a parent or guardian's permission.
 
-This is a statement by the account holder, not a check of their age. If a parent or anyone
-else reports that a child made an account, delete it (below).
+This is a statement by the account holder, not a check of their age. If anyone reports that
+a child under 13 made an account, delete it (below).
 
 ## Lineage names
 

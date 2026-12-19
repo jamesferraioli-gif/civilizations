@@ -156,9 +156,9 @@ export const users = pgTable(
     email: text("email"),
     googleId: text("google_id"),
     reminderOptIn: boolean("reminder_opt_in").notNull().default(true),
-    // When the account holder confirmed they are an adult and accepted the terms:
+    // When the account holder confirmed they are old enough and accepted the terms:
     // asked once, when they name their lineage. Null for accounts from before that.
-    adultConfirmedAt: timestamp("adult_confirmed_at", { withTimezone: true }),
+    ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
     createdAt: createdAt(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
