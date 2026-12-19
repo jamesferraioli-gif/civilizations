@@ -600,6 +600,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
       sentryTest: false,
       opsToken: null,
       tickHeartbeatUrl: null,
+      adminEmails: [],
     } as const;
     const invoke = (at: string) => {
       clock = new Date(at);

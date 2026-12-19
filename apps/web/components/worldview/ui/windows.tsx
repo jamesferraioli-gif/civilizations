@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { YearReview } from "../../../lib/world";
+import { AdminScreen } from "../../admin/admin-screen";
 import { ProfileScreen } from "../../lineage/profile-screen";
 import { SkillsScreen } from "../../skills/skills-screen";
 import { TurnScreen } from "../../turn/turn-screen";
@@ -18,7 +19,15 @@ import { useAddressParam } from "./shell";
  * (?panel=turn, review, queue or dashboard), so links, the back button and old
  * addresses such as /home all land on the right window.
  */
-export const PANELS = ["turn", "queue", "skills", "review", "dashboard", "profile"] as const;
+export const PANELS = [
+  "turn",
+  "queue",
+  "skills",
+  "review",
+  "dashboard",
+  "profile",
+  "admin",
+] as const;
 export type PanelId = (typeof PANELS)[number];
 
 export const PANEL_TITLES: Record<PanelId, string> = {
@@ -28,6 +37,7 @@ export const PANEL_TITLES: Record<PanelId, string> = {
   review: "Last year",
   dashboard: "Dashboard",
   profile: "Your lineage",
+  admin: "Admin",
 };
 
 /** What each button says. Short, so five fit across a phone. */
@@ -38,6 +48,7 @@ const BUTTON_LABELS: Record<PanelId, string> = {
   review: "Last year",
   dashboard: "Dashboard",
   profile: "You",
+  admin: "Admin",
 };
 
 const isPanel = (value: string | null): value is PanelId =>
@@ -102,6 +113,8 @@ export interface Viewer {
   signedIn: boolean;
   /** Whether they have a living character, or are waiting to be born. */
   living: boolean;
+  /** The owner. Only they are offered the admin window, and only they can load it. */
+  admin?: boolean;
 }
 
 /** The buttons that open the windows. */
@@ -125,6 +138,7 @@ export function PanelButtons({
   if (viewer.signedIn) buttons.push("review");
   if (live) buttons.push("dashboard");
   if (viewer.signedIn) buttons.push("profile");
+  if (viewer.signedIn && viewer.admin) buttons.push("admin");
   return (
     <div className={`flex items-center gap-1 sm:flex-wrap sm:gap-2 ${className}`}>
       {buttons.map((id) => {
@@ -247,6 +261,8 @@ export function PanelContent({
       return <SkillsScreen navigate={navigate} />;
     case "profile":
       return <ProfileScreen />;
+    case "admin":
+      return <AdminScreen />;
     default:
       return null;
   }

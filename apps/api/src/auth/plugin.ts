@@ -9,6 +9,7 @@ import {
   createMagicLink,
   createSession,
   deleteAccount,
+  loadAdminStats,
   deleteSession,
   findLineageForUser,
   findOrCreateUser,
@@ -44,6 +45,11 @@ export interface AuthDeps {
   mailer: Mailer | null;
   /** Null switches Google sign-in off. */
   google: GoogleClient | null;
+  /**
+   * The email addresses that may open the admin window, lowercased. An address
+   * is proved by signing in with it, which is the only way to hold a session.
+   */
+  adminEmails?: readonly string[];
   now?: () => Date;
 }
 
@@ -79,6 +85,8 @@ export async function optionalUser() {}
 export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
+  const admins = new Set((deps.adminEmails ?? []).map((email) => email.toLowerCase()));
+  const isAdmin = (email: string | null | undefined) => !!email && admins.has(email.toLowerCase());
   const secure = deps.appUrl?.startsWith("https://") ?? true;
   const redirectUri = `${deps.appUrl}/api/auth/callback`;
 
@@ -387,7 +395,19 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
         email: user.email,
         hasLineage: !!lineage,
         lineage: lineage ? { name: lineage.name } : null,
+        // Present only for an admin, so nobody else's answer hints that it exists.
+        ...(isAdmin(user.email) ? { admin: true } : {}),
       };
+    });
+
+    // The owner's numbers: people, computer-run lineages, skipped turns. To
+    // anyone else this route does not exist.
+    app.get("/api/me/admin/stats", async (request, reply) => {
+      if (!isAdmin(request.user!.email)) {
+        return reply.code(404).send({ code: "NOT_FOUND", message: "Nothing here." });
+      }
+      reply.header("cache-control", "no-store");
+      return loadAdminStats(db, now());
     });
   });
 }

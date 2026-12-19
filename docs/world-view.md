@@ -139,7 +139,7 @@ buttons top right (a bar along the bottom on a phone):
 The address carries `?panel=` (and `&year=` for Last year) while a window is open, so a
 window can be linked and survives a reload. × or Escape closes it. On a phone a window
 covers the screen above the button bar; elsewhere it sits on the right. An ended world
-shows only Last year.
+shows only Last year. The owner also sees an Admin button: see `docs/admin.md`.
 
 The dashboard's **Warning signs** list each attrition trigger that is elevated or high,
 with a plain reason ("Food in store covers 40% of a year's eating, famine risk elevated").
