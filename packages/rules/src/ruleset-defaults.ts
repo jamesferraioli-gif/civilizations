@@ -61,10 +61,136 @@ export const RULESET_DEFAULTS = {
         outputMultiplier: 0.5,
       },
     },
+    // Every value from here to the end of the block is a placeholder.
+    mitigation: { perShare: 0.5, perUpgrade: 0.25, cap: 0.3 },
+    warnedTollReduction: 0.3,
+    strangeLightsChance: 0.01,
+    events: {
+      // Hits food for several years.
+      megadrought: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 1,
+        yearsFactor: 1.5,
+        reserveLoss: 0,
+        capMultiplier: 1,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+      // Hits the food in store, and buildings.
+      great_flood: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 0.5,
+        yearsFactor: 1,
+        reserveLoss: 0.5,
+        capMultiplier: 1,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+      // Hits people, in proportion to how crowded they are.
+      earthquake: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 0.25,
+        yearsFactor: 1,
+        reserveLoss: 0,
+        capMultiplier: 1,
+        densityWeight: 1,
+        tradeWeight: 0,
+      },
+      // Hits food everywhere.
+      volcanic_winter: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 1,
+        yearsFactor: 1,
+        reserveLoss: 0,
+        capMultiplier: 1,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+      // Hits food and the population cap, for many years.
+      ice_age: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 0.75,
+        yearsFactor: 3,
+        reserveLoss: 0,
+        capMultiplier: 0.8,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+      // Damages everything. Never minor.
+      meteor_impact: {
+        weight: 1,
+        eraFrom: 1,
+        tollFactor: 1,
+        foodFactor: 1,
+        yearsFactor: 1,
+        reserveLoss: 0.5,
+        capMultiplier: 1,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+      // Hits people: worse where they are crowded and where many trade.
+      plague: {
+        weight: 1,
+        eraFrom: 2,
+        tollFactor: 1,
+        foodFactor: 0.25,
+        yearsFactor: 1,
+        reserveLoss: 0,
+        capMultiplier: 1,
+        densityWeight: 0.5,
+        tradeWeight: 1,
+      },
+      // From the Modern era: hits what runs on power. Few die of it directly.
+      solar_storm: {
+        weight: 1,
+        eraFrom: 9,
+        tollFactor: 0.5,
+        foodFactor: 0.75,
+        yearsFactor: 1,
+        reserveLoss: 0,
+        capMultiplier: 1,
+        densityWeight: 0,
+        tradeWeight: 0,
+      },
+    },
   },
 
   windfall: {
     dailyChance: 0.015,
+    // Placeholders, except that the golden age is the rarest.
+    weights: {
+      bumper_harvest: 5,
+      mild_decade: 3,
+      great_discovery: 3,
+      baby_boom: 4,
+      rich_find: 4,
+      golden_age: 1,
+    },
+    bumperHarvest: { foodMultiplier: 1.5, years: 1 },
+    mildDecade: { attritionMultiplier: 0.85, years: 10 }, // placeholder reduction
+    greatDiscovery: { targetShare: 0.05 }, // placeholder
+    babyBoom: { birthMultiplier: 2, years: 3 },
+    richFind: { gold: 3 }, // placeholder
+    goldenAge: { knowledgeMultiplier: 2, workGold: 1, years: 5 },
+  },
+
+  situation: {
+    weights: { quiet: 1, condition: 1, dilemma: 1 },
+    noRepeatWindow: 1,
+  },
+
+  dilemma: {
+    effectYears: 5, // placeholder
   },
 
   attrition: {
@@ -99,6 +225,7 @@ export const RULESET_DEFAULTS = {
     densityLimit: 1,
     elevatedFrom: 0.25, // placeholder
     highFrom: 1, // placeholder
+    severeFrom: 2, // placeholder
   },
 
   births: {

@@ -138,6 +138,21 @@ day: 1,000 worlds of up to 1,000 years, 400 bots a world, seed 42. In short:
   little easier to reach than the Near Future, because its own risk rule waits on planets
   being built and reads "in balance" until then.
 
+`packages/simulator/baselines/2026-12-18/` is the same run after situations, dilemmas,
+the eight cataclysm events and windfalls were added. The bots now live under each year's
+card and answer dilemmas: a prepared bot answers for the common good, an unprepared one
+the other way, the rest toss a coin, and a bot that missed its turn does not answer.
+
+- About 58% of worlds reach the Present, in the middle case in year 297.
+- 19 of 1,000 reach Interstellar: up from 4, and at the top of the 0.2% to 2% band. Late
+  eras are a little kinder than before. Making cataclysms softer or harsher, the great
+  discovery smaller and the mild decade weaker each left this where it is, so the cause
+  is elsewhere, most likely knowledge and room gained from conditions and dilemmas. It
+  is still to be tuned down toward 1%.
+- 980 of 1,000 worlds end with nobody left alive. The middle world lasts 299 years.
+- One target fails: the prepared-to-unprepared ratio is 0.72. No era is now easier to
+  reach than the one before it.
+
 Run it again after any change to the rules or the ruleset, and commit the new report
 beside the old one.
 

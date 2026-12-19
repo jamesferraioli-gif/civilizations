@@ -192,7 +192,11 @@ describe.skipIf(!isLocal)("ruleset versions", () => {
       `;
 
       const result = await upgradeActiveRuleset(db);
-      expect(result).toEqual({ upgradedTo: 2, added: ["windfall.dailyChance"], retuned: [] });
+      expect(result).toMatchObject({ upgradedTo: 2, retuned: [] });
+      // Everything under the part that was removed, and nothing else.
+      expect(result.added).toContain("windfall.dailyChance");
+      expect(result.added).toContain("windfall.weights.golden_age");
+      expect(result.added.every((path) => path.startsWith("windfall."))).toBe(true);
 
       const { ruleset } = await loadActiveRuleset(db);
       expect(ruleset.cataclysm.dailyChance).toBe(0.004);

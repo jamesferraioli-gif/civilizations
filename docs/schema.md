@@ -165,33 +165,34 @@ Public: `name` and the record. Private: `user_id`.
 
 One run of the game, from the Stone Age until its population reaches zero.
 
-| Column                      | Type             | Notes                                                                                    |
-| --------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| `id`                        | bigint           | Primary key.                                                                             |
-| `number`                    | integer          | Unique. World 1, world 2, and so on.                                                     |
-| `status`                    | text             | `active` or `ended`.                                                                     |
-| `seed`                      | bigint           | Root of every random roll, so any year can be replayed.                                  |
-| `current_year`              | integer          | Starts at 1.                                                                             |
-| `era`                       | integer          | Starts at 1, the Stone Age.                                                              |
-| `knowledge`                 | integer          | Knowledge gathered so far, toward the next era.                                          |
-| `stability`                 | double precision | How well the civilization is holding together: 0 to the ruleset's maximum.               |
-| `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                                    |
-| `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise.         |
-| `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.                |
-| `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.              |
-| `sized_for`                 | integer          | The people the world was sized for when it opened after a wipe-out. Null: ordinary size. |
-| `era_started_year`          | integer          | The year the current era began, or was fallen back into. Null reads as year 1.           |
-| `transition_start_year`     | integer          | The year the transition in progress began. Null when there is none.                      |
-| `transition_era`            | integer          | The era that transition is into.                                                         |
-| `transition_sync_score`     | double precision | 0 to 1: how much of the gateway skill was taken up together. Fixed when the era began.   |
-| `years_below_floor`         | integer          | Years in a row below the era's upkeep floor. 0 in any year above it.                     |
-| `floor_status`              | text             | `above` or `below`, as of the last year resolved.                                        |
-| `regression_count`          | integer          | How many times this world has fallen back an era.                                        |
-| `highest_era_reached`       | integer          | The furthest era this world has held.                                                    |
-| `accumulated_industry`      | double precision | Industrial output added up since the Industrial era, for the Present's climate rule.     |
-| `started_at`                | timestamptz      |                                                                                          |
-| `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                                    |
-| `final_record`              | jsonb            | Written once when the world ends.                                                        |
+| Column                      | Type             | Notes                                                                                                                                                                                |
+| --------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                        | bigint           | Primary key.                                                                                                                                                                         |
+| `number`                    | integer          | Unique. World 1, world 2, and so on.                                                                                                                                                 |
+| `status`                    | text             | `active` or `ended`.                                                                                                                                                                 |
+| `seed`                      | bigint           | Root of every random roll, so any year can be replayed.                                                                                                                              |
+| `current_year`              | integer          | Starts at 1.                                                                                                                                                                         |
+| `era`                       | integer          | Starts at 1, the Stone Age.                                                                                                                                                          |
+| `knowledge`                 | integer          | Knowledge gathered so far, toward the next era.                                                                                                                                      |
+| `stability`                 | double precision | How well the civilization is holding together: 0 to the ruleset's maximum.                                                                                                           |
+| `last_cataclysm_year`       | integer          | The year the last cataclysm struck. Null if none has.                                                                                                                                |
+| `output_multiplier`         | double precision | What food output is multiplied by while a cataclysm's effect lasts. 1 otherwise.                                                                                                     |
+| `output_penalty_until_year` | integer          | The last year that multiplier applies to. Null when no effect is running.                                                                                                            |
+| `politics`                  | jsonb            | The political structure and the three scales. Null until a year records it.                                                                                                          |
+| `sized_for`                 | integer          | The people the world was sized for when it opened after a wipe-out. Null: ordinary size.                                                                                             |
+| `era_started_year`          | integer          | The year the current era began, or was fallen back into. Null reads as year 1.                                                                                                       |
+| `transition_start_year`     | integer          | The year the transition in progress began. Null when there is none.                                                                                                                  |
+| `transition_era`            | integer          | The era that transition is into.                                                                                                                                                     |
+| `transition_sync_score`     | double precision | 0 to 1: how much of the gateway skill was taken up together. Fixed when the era began.                                                                                               |
+| `years_below_floor`         | integer          | Years in a row below the era's upkeep floor. 0 in any year above it.                                                                                                                 |
+| `floor_status`              | text             | `above` or `below`, as of the last year resolved.                                                                                                                                    |
+| `regression_count`          | integer          | How many times this world has fallen back an era.                                                                                                                                    |
+| `highest_era_reached`       | integer          | The furthest era this world has held.                                                                                                                                                |
+| `accumulated_industry`      | double precision | Industrial output added up since the Industrial era, for the Present's climate rule.                                                                                                 |
+| `warned_events`             | jsonb            | Cataclysms due in the next few years, as last forecast: `[{year, type, tier}]`. Private: served only through `/api/me/turn`, and only to holders of a skill that warns of the event. |
+| `started_at`                | timestamptz      |                                                                                                                                                                                      |
+| `ended_at`                  | timestamptz      | Set exactly when `status` is `ended`.                                                                                                                                                |
+| `final_record`              | jsonb            | Written once when the world ends.                                                                                                                                                    |
 
 Constraints: only one world can be `active` at a time, since there is one shared civilization.
 
@@ -474,6 +475,50 @@ token in that email's links. See `docs/daily-email.md`.
 
 Private: nothing in this table is ever returned by the API. `users.reminder_opt_in`, which
 has been there since the first migration, is the switch that turns the email off.
+
+### situations, world_situations, windfalls, world_modifiers
+
+Added with the danger and situations parts (migration `0017_situations`). See
+`docs/situations.md`, `docs/windfalls.md` and `docs/cataclysm-events.md`.
+
+**situations**: every era's deck. Seeded from `packages/rules/src/situations/catalogue.ts`
+on every deploy, matched by `key`.
+
+| Column                 | Notes                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `key`                  | Unique and stable, for example `e3-strangers-at-the-border`.                                |
+| `era`, `kind`          | The era whose deck it is in; `quiet`, `condition` or `dilemma`.                             |
+| `title`, `body`        | What players read: at most 60 and 300 characters.                                           |
+| `effect`               | jsonb, validated before it is written: a condition's multipliers, or a dilemma's two sides. |
+| `answer_a`, `answer_b` | A dilemma's two answers. Null for anything else.                                            |
+| `retired`              | True for a card dropped from the deck: never drawn again, kept for years that drew it.      |
+
+**world_situations**: the card each year of each world faces.
+
+| Column             | Notes                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world_id`, `year` | Unique together. The row is written when the year before resolves, never sooner.                                                                          |
+| `situation_id`     | The card. Null when none could be drawn: a year with nothing to show.                                                                                     |
+| `dilemma_split`    | jsonb, null until that year has itself resolved: counts and shares for each answer, which carried, and whether it was the common-good side. Never a name. |
+
+**windfalls**: one row per windfall that came.
+
+| Column             | Notes                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `world_id`, `year` | When it came. Unique with `type`, so a year run again records nothing twice.                  |
+| `type`             | `bumper_harvest`, `mild_decade`, `great_discovery`, `baby_boom`, `rich_find` or `golden_age`. |
+| `ends_year`        | The last year its effect applies to. Equal to `year` for one that happens at once.            |
+
+**world_modifiers**: effects that last more than a year, whatever left them.
+
+| Column             | Notes                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `world_id`, `year` | The year it began. It applies from the year after.                                                                                   |
+| `source`, `type`   | `dilemma`, `windfall` or `cataclysm`, and which. Unique with the two above.                                                          |
+| `ends_year`        | The last year it applies to. Nothing counts down: active is `year < now <= ends_year`.                                               |
+| `values`           | jsonb: any of `foodOutput`, `populationCap`, `births`, `knowledge`, `attritionToll` (multipliers), `plagueRisk`, `workGold` (added). |
+
+`gold_entries.reason` gained `rich_find` and `golden_age`.
 
 ## What later parts are expected to add
 

@@ -99,6 +99,11 @@ export interface SurvivalOptions {
    * gives everyone the same chance. Set where a structure shares a loss evenly.
    */
   evenness?: number;
+  /**
+   * What a rester's danger is multiplied by this year, from the year's
+   * condition. Below 1: Rest protects more than usual. Missing: 1.
+   */
+  restRiskMultiplier?: number;
 }
 
 /** How one character's chance was arrived at. Every factor that weighed is here. */
@@ -171,7 +176,7 @@ export function computeSurvivalScores(
   const partial = characters.map((character) => {
     const actionFactor =
       character.action === "rest"
-        ? restRiskModifier
+        ? Math.min(restRiskModifier * (options.restRiskMultiplier ?? 1), 1)
         : character.action === "explore"
           ? exploreRiskModifier
           : 1;
@@ -294,6 +299,11 @@ export interface SelectionRecord {
   cappedCount: number;
 }
 
+/** What this year's condition does to a rester's danger. 1 in a year without one. */
+export function restRiskOf(state: Pick<YearState, "conditions">): number {
+  return state.conditions?.restRiskMultiplier ?? 1;
+}
+
 function average(values: number[]): number {
   return values.length > 0 ? values.reduce((total, value) => total + value, 0) / values.length : 0;
 }
@@ -321,7 +331,7 @@ export function applyToll(
     input.cause,
     input.ruleset,
     input.stream("luck"),
-    input,
+    { ...input, restRiskMultiplier: input.restRiskMultiplier ?? restRiskOf(state) },
   );
   const dead = selectDead(scores, (id) => input.stream(`die.${id}`));
   const { risk, survival } = input.ruleset;

@@ -55,6 +55,49 @@ const cataclysmTier = z
   .refine(effectInOrder, effectMessage);
 
 /** The readings the political scales are worked out from. */
+/** The eight cataclysms. Their names, tiers and protecting skills are in year/cataclysm-events.ts. */
+export const CATACLYSM_EVENT_IDS = [
+  "megadrought",
+  "great_flood",
+  "earthquake",
+  "volcanic_winter",
+  "ice_age",
+  "meteor_impact",
+  "plague",
+  "solar_storm",
+] as const;
+
+/** What can be tuned about one kind of cataclysm. */
+const cataclysmEvent = z.strictObject({
+  /** How likely it is to be the one that strikes, against the others possible in the era. */
+  weight: notNegative,
+  /** The first era it can strike in. */
+  eraFrom: wholePositive,
+  /** Multiplies the tier's toll: how hard it falls on people. */
+  tollFactor: notNegative,
+  /** How much of the tier's loss of output it brings: 1 all of it, 0 none. */
+  foodFactor: fraction,
+  /** Multiplies how many years the loss of output lasts. */
+  yearsFactor: positive,
+  /** The share of food in store destroyed at once. */
+  reserveLoss: fraction,
+  /** What the population cap is multiplied by while it lasts. 1: unchanged. */
+  capMultiplier: z.number().positive().max(1),
+  /** How much crowding adds to the toll: 0 not at all. */
+  densityWeight: notNegative,
+  /** How much the share of traders adds to the toll: 0 not at all. */
+  tradeWeight: notNegative,
+});
+
+export const WINDFALL_TYPES = [
+  "bumper_harvest",
+  "mild_decade",
+  "great_discovery",
+  "baby_boom",
+  "rich_find",
+  "golden_age",
+] as const;
+
 export const POLITICAL_SIGNALS = [
   "goldTopShare",
   "skillGap",
@@ -129,6 +172,33 @@ export const rulesetSchema = z.strictObject({
         // Extinction-level takes whatever share minor and major leave over.
         extinction: tollRange,
       }),
+      /** How much a prepared civilization softens a cataclysm. */
+      mitigation: z.strictObject({
+        /**
+         * The share of the damage removed for each share of the living who hold
+         * one of the event's protecting skills: 1 means a tenth holding it
+         * removes a tenth.
+         */
+        perShare: notNegative,
+        /** How much more an upgraded holder counts, for each upgrade. */
+        perUpgrade: notNegative,
+        /** The most that can ever be removed. Below 1: nobody is immune. */
+        cap: z.number().min(0).max(1),
+      }),
+      /** How much of a meteor's toll is removed when it was seen coming. */
+      warnedTollReduction: fraction,
+      /**
+       * Before the era a solar storm can do harm, the yearly chance of strange
+       * lights in the sky: a line in the chronicle, and nothing else.
+       */
+      strangeLightsChance: fraction,
+      /** Each event's own numbers. */
+      events: z.strictObject(
+        Object.fromEntries(CATACLYSM_EVENT_IDS.map((id) => [id, cataclysmEvent])) as Record<
+          (typeof CATACLYSM_EVENT_IDS)[number],
+          typeof cataclysmEvent
+        >,
+      ),
     })
     .refine((value) => value.tiers.minor.share + value.tiers.major.share <= 1, {
       path: ["tiers", "major", "share"],
@@ -138,6 +208,44 @@ export const rulesetSchema = z.strictObject({
   windfall: z.strictObject({
     /** Chance per day of a windfall. */
     dailyChance: fraction,
+    /** How likely each is to be the one that comes. The golden age is the rarest. */
+    weights: z.strictObject(
+      Object.fromEntries(WINDFALL_TYPES.map((type) => [type, notNegative])) as Record<
+        (typeof WINDFALL_TYPES)[number],
+        typeof notNegative
+      >,
+    ),
+    /** All food grown is multiplied by this, for this many years. */
+    bumperHarvest: z.strictObject({ foodMultiplier: z.number().min(1), years: wholePositive }),
+    /** An attrition die-off's toll is multiplied by this, for this many years. */
+    mildDecade: z.strictObject({ attritionMultiplier: fraction, years: wholePositive }),
+    /** Knowledge jumps once, by this share of the next era's target. */
+    greatDiscovery: z.strictObject({ targetShare: fraction }),
+    /** Births each year are multiplied by this, for this many years. */
+    babyBoom: z.strictObject({ birthMultiplier: z.number().min(1), years: wholePositive }),
+    /** Every living character is paid this much gold, once. */
+    richFind: z.strictObject({ gold: z.number().int().min(0) }),
+    /**
+     * Knowledge from discoveries is multiplied, and everyone who neither rested
+     * nor learned is paid extra gold each year, for this many years.
+     */
+    goldenAge: z.strictObject({
+      knowledgeMultiplier: z.number().min(1),
+      workGold: z.number().int().min(0),
+      years: wholePositive,
+    }),
+  }),
+
+  situation: z.strictObject({
+    /** How often each kind of year comes, against the others. Equal: a third each. */
+    weights: z.strictObject({ quiet: notNegative, condition: notNegative, dilemma: notNegative }),
+    /** How many of the last cards of a kind sit out the next draw of that kind. */
+    noRepeatWindow: z.number().int().min(0),
+  }),
+
+  dilemma: z.strictObject({
+    /** How long a dilemma's lasting effects last when its card does not say. */
+    effectYears: wholePositive,
   }),
 
   attrition: z
@@ -201,9 +309,10 @@ export const rulesetSchema = z.strictObject({
       starvationCap: fraction,
       /** A region holding more than this share of what its land can hold is crowded. */
       densityLimit: positive,
-      /** Imbalance from which the dashboard calls a risk elevated, then high. */
+      /** Imbalance from which the dashboard calls a risk raised, then high, then severe. */
       elevatedFrom: positive,
       highFrom: positive,
+      severeFrom: positive,
     })
     .refine((value) => value.luckMin <= value.luckMax, {
       path: ["luckMax"],

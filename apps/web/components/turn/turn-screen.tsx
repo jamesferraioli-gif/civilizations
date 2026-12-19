@@ -6,7 +6,14 @@ import type { ActionRequest, DilemmaAnswer } from "../../lib/turn";
 import { ActionCards } from "./action-cards";
 import { DeadlineCountdown, useServerNow } from "./deadline-countdown";
 import { NewbornBriefing } from "./newborn-briefing";
-import { CharacterStatus, GoalsList, MissedTurnWarning, SituationPanel } from "./panels";
+import {
+  CharacterStatus,
+  ForewarningPanel,
+  GoalsList,
+  LastDilemmaPanel,
+  MissedTurnWarning,
+  SituationPanel,
+} from "./panels";
 import { type LoadedTurn, useTurn } from "./use-turn";
 import { WorldState } from "./world-state";
 
@@ -139,6 +146,7 @@ function LoadedView({
   return (
     <div className="space-y-4">
       <MissedTurnWarning turn={turn} />
+      <ForewarningPanel turn={turn} />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <DeadlineCountdown
@@ -151,6 +159,8 @@ function LoadedView({
           <SituationPanel turn={turn} answer={answer} closed={closed} onAnswer={chooseAnswer} />
         </div>
       </div>
+
+      <LastDilemmaPanel turn={turn} />
 
       <WorldState year={turn.world.year} onOpenDashboard={() => navigate("/dashboard")} />
 

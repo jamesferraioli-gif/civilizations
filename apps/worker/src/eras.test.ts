@@ -133,7 +133,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("eras, played through the worker"
     expect(Object.keys(registry).indexOf("eraCheck")).toBeLessThan(
       Object.keys(registry).indexOf("attrition"),
     );
-    expect(names("cataclysmAndWindfall")).toEqual(["cataclysm", "collapse", "upkeepFloor"]);
+    expect(names("cataclysmAndWindfall")).toEqual([
+      "cataclysm",
+      "windfall",
+      "collapse",
+      "upkeepFloor",
+    ]);
   });
 
   it("seeds the fifteen eras, and reads back exactly the table in the rules", async () => {

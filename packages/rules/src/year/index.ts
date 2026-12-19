@@ -9,3 +9,5 @@ export * from "./tally";
 export * from "./attrition";
 export * from "./starvation";
 export * from "./explore";
+export * from "./modifiers";
+export * from "./windfall";

@@ -3,6 +3,7 @@ import { RULESET_DEFAULTS } from "@civ/rules";
 import { eq } from "drizzle-orm";
 import { renameOffensiveBots } from "./bots";
 import type { Database } from "./client";
+import { seedSituations } from "./situations";
 import { seedCatalogues } from "./catalogue";
 import { backfillGoals } from "./progress";
 import { loadActiveRuleset, upgradeActiveRuleset } from "./ruleset";
@@ -51,6 +52,8 @@ export async function seedFirstWorld(db: Database): Promise<SeedResult> {
 
   // The skill and goal catalogues, brought up to date with this release.
   await seedCatalogues(db);
+  // Every era's situation deck, likewise.
+  await seedSituations(db);
 
   // 3. The first world and its homeland, sized from the active ruleset.
   const { ruleset } = await loadActiveRuleset(db);

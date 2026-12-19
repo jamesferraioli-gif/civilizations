@@ -1,7 +1,7 @@
 import { loadWebEnv } from "@civ/config";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Dashboard, YearReview } from "./world";
+import type { AttritionCalculation, Dashboard, YearReview } from "./world";
 
 export interface Me {
   email: string;
@@ -152,6 +152,29 @@ export async function getReview(year: number | null): Promise<ReviewResult> {
       return { status: "none", lastYear: body?.last_year ?? null };
     }
     return { status: "error" };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export type AttritionResult =
+  | { status: "ok"; calculation: AttritionCalculation }
+  | { status: "not_found" }
+  | { status: "error" };
+
+/** One die-off's published calculation. Public: nobody need be signed in. */
+export async function getAttritionCalculation(id: string): Promise<AttritionResult> {
+  if (!/^\d{1,12}$/.test(id)) return { status: "not_found" };
+  const { apiUrl } = loadWebEnv();
+  try {
+    const response = await fetch(`${apiUrl}/api/attrition/${id}`, {
+      // Never cached: a page asked for before its die-off was stored must not stay empty.
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 404) return { status: "not_found" };
+    if (!response.ok) return { status: "error" };
+    return { status: "ok", calculation: (await response.json()) as AttritionCalculation };
   } catch {
     return { status: "error" };
   }

@@ -3,17 +3,20 @@ import {
   type YearTotals,
   bornNow,
   findLineageForUser,
+  loadAttritionCalculation,
   loadDashboard,
+  loadPublicSituation,
   loadEraProgress,
   loadQueueStanding,
   loadTickHealth,
   loadYearReview,
 } from "@civ/db";
-import { isOpenForBirth } from "@civ/rules";
+import { type AttritionTrigger, type RiskLevel, isOpenForBirth } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { optionalUser } from "../auth/plugin";
 import { ACTION_LABELS } from "../turn/availability";
+import { publicSplit } from "../turn/routes";
 
 type RulesetOf = Parameters<typeof loadDashboard>[1];
 
@@ -44,6 +47,7 @@ const totals = (year: YearTotals) => ({
   food: year.food,
   food_reserve_low: year.foodReserveLow,
   cataclysm: year.cataclysm,
+  windfall: year.windfall,
   reasons: year.reasons,
 });
 
@@ -52,6 +56,8 @@ const totals = (year: YearTotals) => ({
  *
  *   GET /api/world/dashboard   public    totals for the active world
  *   GET /api/world/era         public    progress toward the next era, transition risk, upkeep
+ *   GET /api/world/situation   public    the card a year is lived under; a dilemma's split once resolved
+ *   GET /api/attrition/:id     public    the published calculation of one die-off
  *   GET /api/me/queue          private   the caller's place in the queue
  *   GET /api/me/review         private   one resolved year, as the caller lived it
  *   GET /health/tick           public    whether years are resolving on time
@@ -59,6 +65,25 @@ const totals = (year: YearTotals) => ({
  * Public responses hold totals only. Actions are blind: no response here says
  * what any other player chose, or how many chose what.
  */
+/** Survival scores and cut-offs are given out of this, as whole numbers. */
+const SCORE_MAX = 100;
+
+/** The levels as players read them. "elevated" is shown as Raised. */
+export const LEVEL_LABELS: Record<RiskLevel, string> = {
+  low: "Low",
+  elevated: "Raised",
+  high: "High",
+  severe: "Severe",
+};
+
+export const TRIGGER_NAMES: Record<AttritionTrigger, string> = {
+  era_transition: "Era transition",
+  skill_out_of_band: "Skill outside its band",
+  food_shortage_or_surplus: "Food",
+  density: "Crowding and disease",
+  low_stability: "Low stability",
+};
+
 export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
@@ -89,6 +114,37 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         risks: { food_reserve_low: dashboard.risks.foodReserveLow },
         /** Attrition warning signs: level and cause, never a chance or a date. */
         warnings: dashboard.warnings,
+        /**
+         * One level for each of the five attrition triggers. A word for the
+         * level and a cause where there is one: never a chance, a countdown or a date.
+         */
+        risk_levels: dashboard.riskLevels.map((risk) => ({
+          trigger: risk.trigger,
+          name: TRIGGER_NAMES[risk.trigger],
+          level: risk.level,
+          label: LEVEL_LABELS[risk.level],
+          reason: risk.reason,
+        })),
+        /** The four levels in order, with their labels, so no client decides a level itself. */
+        risk_scale: dashboard.riskScale.map((step) => ({
+          level: step.level,
+          label: LEVEL_LABELS[step.level],
+          from: step.from,
+        })),
+        /**
+         * How long since a cataclysm last struck: information only. It does not
+         * say when, or whether, another will come. Null when none ever has.
+         */
+        years_since_cataclysm:
+          dashboard.lastCataclysmYear === null
+            ? null
+            : dashboard.world.year - dashboard.lastCataclysmYear,
+        /** Windfalls whose effect is still running. */
+        windfalls: dashboard.activeWindfalls.map((windfall) => ({
+          type: windfall.type,
+          name: windfall.name,
+          years_left: windfall.endsYear - dashboard.world.year + 1,
+        })),
         knowledge: dashboard.knowledge,
         stability: dashboard.stability,
         // The political structure: nobody chooses it. A level and a cause for
@@ -123,6 +179,90 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
           births: year.births,
           deaths: year.deaths,
         })),
+      };
+    });
+
+    // The situation the whole world faces this year, or faced in a past year.
+    // Open to anyone, signed in or not. A dilemma's split is only ever here for
+    // a year that has resolved: never for the year being lived.
+    app.get("/api/world/situation", { preHandler: optionalUser }, async (request, reply) => {
+      const query = reviewQuery.safeParse(request.query);
+      if (!query.success) {
+        return reply
+          .code(400)
+          .send({ code: "INVALID_YEAR", message: "year must be a whole number." });
+      }
+      const found = await loadPublicSituation(db, query.data.year ?? null);
+      if (found.status === "no_world") return reply.code(503).send(NO_WORLD);
+      if (found.status === "no_such_year") {
+        return reply.code(404).send({
+          code: "YEAR_NOT_REACHED",
+          message: "That year has not begun.",
+          current_year: found.currentYear,
+        });
+      }
+      const { situation, world } = found;
+      const dilemma = situation.kind === "dilemma";
+      return {
+        world: { number: world.number, current_year: world.currentYear },
+        year: situation.year,
+        kind: situation.kind,
+        title: situation.title,
+        body: situation.body,
+        ...(dilemma ? { answer_a: situation.answerA, answer_b: situation.answerB } : {}),
+        /** What a condition changes this year: plain words, and the multipliers behind them. */
+        effects: situation.effects,
+        effect: situation.effect
+          ? {
+              food_mult: situation.effect.foodMult,
+              work_mult: situation.effect.workMult,
+              explore_chance_mult: situation.effect.exploreChanceMult,
+              rest_risk_mult: situation.effect.restRiskMult,
+            }
+          : null,
+        /** Null until the year has resolved. */
+        dilemma_split: situation.dilemmaSplit ? publicSplit(situation.dilemmaSplit) : null,
+      };
+    });
+
+    // The published calculation of one die-off. Open to anyone. Totals and
+    // weights only: no character, no individual roll, no gold, no action.
+    app.get("/api/attrition/:id", { preHandler: optionalUser }, async (request, reply) => {
+      const params = z.object({ id: z.coerce.number().int().min(1) }).safeParse(request.params);
+      const found = params.success
+        ? await loadAttritionCalculation(db, params.data.id, await deps.ruleset())
+        : null;
+      if (!found) {
+        return reply.code(404).send({ code: "NOT_FOUND", message: "There is no such die-off." });
+      }
+      return {
+        id: found.id,
+        world: found.world,
+        year: found.year,
+        triggers: found.triggers.map((trigger) => ({
+          trigger: trigger.trigger,
+          name: TRIGGER_NAMES[trigger.trigger as AttritionTrigger] ?? trigger.trigger,
+          active: trigger.active,
+          fired: trigger.fired,
+          level: trigger.level,
+          level_label: LEVEL_LABELS[trigger.level as RiskLevel] ?? trigger.level,
+          reason: trigger.reason,
+          expected_toll: trigger.expectedToll,
+          note: trigger.label,
+        })),
+        expected_toll: found.expectedToll,
+        luck: found.luck,
+        relief: found.relief,
+        final_toll: found.finalToll,
+        living: found.living,
+        deaths: found.deaths,
+        weights: found.weights,
+        chances: {
+          average: found.chances.average,
+          highest: found.chances.highest,
+          lowest: found.chances.lowest,
+          at_cap: found.chances.atCap,
+        },
       };
     });
 
@@ -325,6 +465,46 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
               }
             : { outcome: you.outcome },
         world_year: totals(year),
+        /**
+         * The card the year was lived under. For a dilemma: how it came out, as
+         * published, and the caller's own answer (nobody else's is ever returned).
+         */
+        situation: {
+          kind: review.situation.kind,
+          title: review.situation.title,
+          body: review.situation.body,
+          effects: review.situation.effects,
+          dilemma:
+            review.situation.kind === "dilemma"
+              ? {
+                  options: { a: review.situation.answerA, b: review.situation.answerB },
+                  your_answer:
+                    you.outcome === "lived" || you.outcome === "died" ? you.dilemmaAnswer : null,
+                  split: review.situation.dilemmaSplit
+                    ? publicSplit(review.situation.dilemmaSplit)
+                    : null,
+                }
+              : null,
+        },
+        /**
+         * That year's die-off, if there was one: where its published
+         * calculation is, and the caller's own survival score against the
+         * cut-off. A score at or above the cut-off survived.
+         */
+        die_off:
+          review.attritionEventId === null
+            ? null
+            : {
+                id: review.attritionEventId,
+                you:
+                  (you.outcome === "lived" || you.outcome === "died") && you.survival
+                    ? {
+                        survival_score: Math.floor(you.survival.roll * SCORE_MAX),
+                        cut_off: Math.ceil(you.survival.risk * SCORE_MAX),
+                        survived: !you.survival.died,
+                      }
+                    : null,
+              },
         previous_year: year.year > review.firstYear ? year.year - 1 : null,
         next_year: year.year < review.lastYear ? year.year + 1 : null,
       };

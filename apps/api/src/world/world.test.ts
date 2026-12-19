@@ -194,6 +194,52 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         food: { reserve: 0 },
         risks: { food_reserve_low: true },
         warnings: [],
+        // One level for each of the five triggers, all quiet.
+        risk_levels: [
+          {
+            trigger: "era_transition",
+            name: "Era transition",
+            level: "low",
+            label: "Low",
+            reason: null,
+          },
+          {
+            trigger: "skill_out_of_band",
+            name: "Skill outside its band",
+            level: "low",
+            label: "Low",
+            reason: null,
+          },
+          {
+            trigger: "food_shortage_or_surplus",
+            name: "Food",
+            level: "low",
+            label: "Low",
+            reason: null,
+          },
+          {
+            trigger: "density",
+            name: "Crowding and disease",
+            level: "low",
+            label: "Low",
+            reason: null,
+          },
+          {
+            trigger: "low_stability",
+            name: "Low stability",
+            level: "low",
+            label: "Low",
+            reason: null,
+          },
+        ],
+        risk_scale: [
+          { level: "low", label: "Low", from: 0 },
+          { level: "elevated", label: "Raised", from: 0.25 },
+          { level: "high", label: "High", from: 1 },
+          { level: "severe", label: "Severe", from: 2 },
+        ],
+        years_since_cataclysm: null,
+        windfalls: [],
         knowledge: 0,
         stability: { value: 100, max: 100 },
         // A world from before politics reads as the first structure, at its own position.
@@ -237,6 +283,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           food: null,
           food_reserve_low: false,
           cataclysm: null,
+          windfall: null,
           reasons: expect.any(Array),
         },
         history: [
@@ -326,18 +373,35 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
         "queue",
         "regions",
         "resolving",
+        "risk_levels",
+        "risk_scale",
         "risks",
         "server_now",
         "stability",
         "warnings",
+        "windfalls",
         "world",
+        "years_since_cataclysm",
       ]);
+      // How long since the last one is shown, as information only.
+      expect(response.json().years_since_cataclysm).toBe(3);
+      // The risk panel is the five attrition triggers. None of them is a cataclysm.
+      expect(response.json().risk_levels.map((risk: { trigger: string }) => risk.trigger)).toEqual([
+        "era_transition",
+        "skill_out_of_band",
+        "food_shortage_or_surplus",
+        "density",
+        "low_stability",
+      ]);
+      expect(JSON.stringify(response.json().risk_levels)).not.toMatch(/cataclysm/i);
       expect(Object.keys(response.json().risks)).toEqual(["food_reserve_low"]);
       expect(Object.keys(response.json().world).sort()).toEqual(["era", "number", "year"]);
       for (const hidden of [
         "lockout",
         "chance",
         "last_cataclysm",
+        "warned",
+        "forecast",
         "countdown",
         "penalty",
         "0.008",
@@ -741,8 +805,11 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
           food: null,
           food_reserve_low: false,
           cataclysm: null,
+          windfall: null,
           reasons: expect.any(Array),
         },
+        situation: { kind: "quiet", title: null, body: null, effects: [], dilemma: null },
+        die_off: null,
         previous_year: YEAR - 2,
         next_year: null,
       });

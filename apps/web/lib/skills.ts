@@ -91,6 +91,8 @@ const GOLD_REASONS: Record<string, string> = {
   goal: "for a goal completed",
   deficit_work: "for working through a food shortage",
   common_good: "for choosing the common good",
+  rich_find: "from a rich find",
+  golden_age: "for working in a golden age",
   learn_spend: "spent on learning",
   donation: "given to a project",
   destroyed: "lost at death",

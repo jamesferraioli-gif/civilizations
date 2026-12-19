@@ -9,12 +9,21 @@ import {
   type StrainLevel,
   initialPolitics,
   populationCap,
+  ATTRITION_TRIGGERS,
+  type AttritionTrigger,
+  type RiskLevel,
+  WINDFALL_NAMES,
+  type WindfallType,
+  currentPopulationCap,
+  isActive,
   projectBirthYears,
   strainLevel,
   structureOf,
 } from "@civ/rules";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { findAttritionEvent, ownSurvival } from "./attrition-view";
 import type { Database, Executor } from "./client";
+import { type SituationView, loadModifiers, loadSituationView } from "./situations";
 import {
   type ActionType,
   actions,
@@ -46,6 +55,7 @@ interface ActiveWorldRow {
   startedAt: Date;
   politics: PoliticsState | null;
   sizedFor: number | null;
+  lastCataclysmYear: number | null;
 }
 
 async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
@@ -60,6 +70,7 @@ async function activeWorld(db: Database): Promise<ActiveWorldRow | null> {
       startedAt: worlds.startedAt,
       politics: worlds.politics,
       sizedFor: worlds.sizedFor,
+      lastCataclysmYear: worlds.lastCataclysmYear,
     })
     .from(worlds)
     .where(eq(worlds.status, "active"))
@@ -167,6 +178,8 @@ export interface YearTotals {
   foodReserveLow: boolean;
   /** The cataclysm that struck that year, if one did. */
   cataclysm: { type: string; name: string; tier: string } | null;
+  /** The windfall that came that year, if one did. */
+  windfall: { type: string; name: string } | null;
   /** Why the year went as it did, in plain sentences. Totals only. */
   reasons: string[];
 }
@@ -181,6 +194,7 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
       indicators?: { foodReserveLow?: boolean };
     };
     cataclysm?: { type?: string; name?: string; tier?: string };
+    windfall?: { type?: string; name?: string };
   };
   const food = summary.tally?.food;
   const struck = summary.cataclysm;
@@ -205,6 +219,9 @@ function totalsOf(row: { year: number; summary: unknown; resolvedAt: Date }): Ye
     foodReserveLow: summary.tally?.indicators?.foodReserveLow ?? false,
     cataclysm: struck?.type
       ? { type: struck.type, name: struck.name ?? struck.type, tier: struck.tier ?? "unknown" }
+      : null,
+    windfall: summary.windfall?.type
+      ? { type: summary.windfall.type, name: summary.windfall.name ?? summary.windfall.type }
       : null,
   };
 }
@@ -312,7 +329,21 @@ export interface Dashboard {
    * Attrition warning signs from the last resolved year: each active trigger's
    * level and cause. Never a chance and never a date.
    */
-  warnings: { trigger: string; level: "low" | "elevated" | "high"; reason: string }[];
+  warnings: { trigger: string; level: RiskLevel; reason: string }[];
+  /**
+   * One level for each of the five attrition triggers, from the last resolved
+   * year: low when a trigger is quiet. A level and a cause, never a chance or a date.
+   */
+  riskLevels: { trigger: AttritionTrigger; level: RiskLevel; reason: string | null }[];
+  /** The imbalance from which each level begins, so no client decides a level itself. */
+  riskScale: { level: RiskLevel; from: number }[];
+  /**
+   * The year the last cataclysm struck, or null if none has. Information
+   * only: nothing about when, or whether, another will come.
+   */
+  lastCataclysmYear: number | null;
+  /** Windfalls whose effect is still running. */
+  activeWindfalls: { type: string; name: string; endsYear: number }[];
   risks: {
     /** True when the food in store would not feed the living for one year. */
     foodReserveLow: boolean;
@@ -389,17 +420,44 @@ export async function loadDashboard(
 
   const living = await livingCount(db, world.id);
   const foodReserve = reserve?.total ?? 0;
+  const lastAttrition = (
+    recent[0]?.summary as {
+      attrition?: {
+        risks?: Dashboard["warnings"];
+        levels?: Partial<Record<AttritionTrigger, RiskLevel>>;
+      };
+    } | null
+  )?.attrition;
+  const modifiers = await loadModifiers(db, world.id, world.year);
+  const { elevatedFrom, highFrom, severeFrom } = ruleset.attrition;
 
   return {
     world: { id: world.id, number: world.number, year: world.year, era: world.era },
     foodReserve,
     risks: { foodReserveLow: foodReserve < living * ruleset.stoneAge.foodPerPerson },
-    warnings:
-      (
-        recent[0]?.summary as {
-          attrition?: { risks?: Dashboard["warnings"] };
-        } | null
-      )?.attrition?.risks ?? [],
+    warnings: lastAttrition?.risks ?? [],
+    riskLevels: ATTRITION_TRIGGERS.map((trigger) => {
+      const active = lastAttrition?.risks?.find((risk) => risk.trigger === trigger);
+      return {
+        trigger,
+        level: lastAttrition?.levels?.[trigger] ?? active?.level ?? "low",
+        reason: active?.reason ?? null,
+      };
+    }),
+    riskScale: [
+      { level: "low", from: 0 },
+      { level: "elevated", from: elevatedFrom },
+      { level: "high", from: highFrom },
+      { level: "severe", from: severeFrom },
+    ],
+    lastCataclysmYear: world.lastCataclysmYear,
+    activeWindfalls: modifiers
+      .filter((modifier) => modifier.source === "windfall" && isActive(modifier, world.year))
+      .map((modifier) => ({
+        type: modifier.type,
+        name: WINDFALL_NAMES[modifier.type as WindfallType] ?? modifier.type,
+        endsYear: modifier.endsYear,
+      })),
     knowledge: world.knowledge,
     stability: { value: world.stability, max: ruleset.stability.max },
     politics: politicsView(world, recent[0]?.summary ?? null, ruleset),
@@ -414,7 +472,17 @@ export async function loadDashboard(
         : null,
     yearStartedAt: recent[0]?.resolvedAt ?? world.startedAt,
     tickRunning: await isTickRunning(db, world),
-    population: { living, cap: populationCap(ruleset, world.era, world.sizedFor) },
+    // The cap as it stands this year: lasting effects can raise or lower it.
+    population: {
+      living,
+      cap: currentPopulationCap(
+        {
+          world: { ...world, seed: 0, outputMultiplier: 1, outputPenaltyUntilYear: null },
+          modifiers,
+        },
+        ruleset,
+      ),
+    },
     queueLength: await queueLength(db, world.id),
     regions: regionRows,
     history: recent.map(totalsOf).reverse(),
@@ -570,6 +638,13 @@ export type YearReview =
             causeOfDeath: string | null;
             /** Their age at the start of the year. */
             age: number;
+            /** How they answered that year's dilemma. Null if they did not, or there was none. */
+            dilemmaAnswer: "a" | "b" | null;
+            /**
+             * Their own part in that year's die-off, if there was one: their
+             * chance of death and their own roll. A roll below the chance is death.
+             */
+            survival: { risk: number; roll: number; died: boolean } | null;
           }
         /** Born when this year resolved. Their first turn is the year after. */
         | { outcome: "born" }
@@ -580,6 +655,10 @@ export type YearReview =
       /** The first and last years that can be reviewed. */
       firstYear: number;
       lastYear: number;
+      /** The card that year was lived under, with a dilemma's published split. */
+      situation: SituationView;
+      /** That year's die-off, if there was one: its id, for the published calculation. */
+      attritionEventId: number | null;
     }
   | { status: "no_world" }
   /** No year has been resolved yet, or the year asked for has not been. */
@@ -626,6 +705,9 @@ export async function loadYearReview(
     totals,
     firstYear: range?.first ?? lastYear,
     lastYear,
+    // Every reviewed year has resolved, so its split may be shown.
+    situation: await loadSituationView(db, { worldId: world.id, year: wanted, resolved: true }),
+    attritionEventId: (await findAttritionEvent(db, world.id, wanted))?.id ?? null,
   };
 
   const [lineage] = await db
@@ -664,11 +746,12 @@ export async function loadYearReview(
 
   // Their own action, and only theirs.
   const [action] = await db
-    .select({ actionType: actions.actionType })
+    .select({ actionType: actions.actionType, dilemmaAnswer: actions.dilemmaAnswer })
     .from(actions)
     .where(and(eq(actions.characterId, life.id), eq(actions.year, wanted)))
     .limit(1);
   const died = life.diedYear === wanted;
+  const mine = await ownSurvival(db, { worldId: world.id, year: wanted, characterId: life.id });
   const ledger = await loadGoldEntries(db, life.id, wanted);
   const goals =
     wanted === lastYear || life.diedYear !== null ? await loadGoalViews(db, life.id) : null;
@@ -685,6 +768,8 @@ export async function loadYearReview(
       goals,
       causeOfDeath: died ? (life.causeOfDeath ?? "unknown") : null,
       age: wanted - life.bornYear,
+      dilemmaAnswer: action?.dilemmaAnswer ?? null,
+      survival: mine ? { risk: mine.risk, roll: mine.roll, died: mine.died } : null,
     },
   };
 }

@@ -407,12 +407,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       expect((await actionRows())[0]).toMatchObject({ action_type: "rest", dilemma_answer: null });
     });
 
-    it("rejects a dilemma answer with 422 when the situation is not a dilemma", async () => {
+    it("rejects a dilemma answer with 400 when the situation is not a dilemma", async () => {
       const ash = await player("Ash", { missedTurns: 1 });
-      for (const current of [null, { id: 8, kind: "event" } as const]) {
+      for (const current of [null, { id: 8, kind: "condition" } as const]) {
         situation = current;
         const response = await put(ash, { action_type: "work", dilemma_answer: "a" });
-        expect(response.statusCode).toBe(422);
+        expect(response.statusCode).toBe(400);
         expect(response.json().code).toBe("NO_DILEMMA");
       }
       expect(await actionRows()).toHaveLength(0);
@@ -692,6 +692,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         "default_action",
         "default_action_label",
         "goals",
+        "last_dilemma",
         "learn_options",
         "lineage",
         "migrate_targets",
@@ -699,6 +700,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         "resolving",
         "server_now",
         "situation",
+        "warnings",
         "world",
       ]);
     });

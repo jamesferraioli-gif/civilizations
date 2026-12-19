@@ -38,7 +38,8 @@ async function main(): Promise<number> {
           () => null,
         ),
       listActiveWorlds: () => listActiveWorlds(db),
-      resolveYear: (worldId, year) => resolveYear({ db, registry, log, bots: true }, worldId, year),
+      resolveYear: (worldId, year) =>
+        resolveYear({ db, registry, log, bots: true, situations: true }, worldId, year),
       sweepExpiredAuth: () => sweepExpiredAuth(db, new Date()),
       log,
       report: monitoring.report,

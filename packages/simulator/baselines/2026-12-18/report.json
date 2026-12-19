@@ -1,0 +1,392 @@
+{
+  "checks": [
+    {
+      "measured": "2.35 (1950 in 302,853 years)",
+      "name": "Cataclysms per 365 years",
+      "result": "PASS",
+      "target": "2 to 3"
+    },
+    {
+      "measured": "one every 2830.4 years (107 events; 95% interval 2379.5 to 3492.1)",
+      "name": "Extinction-level cataclysms",
+      "result": "PASS",
+      "target": "one every 2920 years, within 25%"
+    },
+    {
+      "measured": "0.715 (prepared 13.2%, unprepared 18.5% a die-off year)",
+      "name": "Prepared-to-unprepared death ratio",
+      "result": "FAIL",
+      "target": "0.4 to 0.6"
+    },
+    {
+      "measured": "year 292 (from 291 to 295 across 20 worlds)",
+      "name": "Present reached, no-regression control",
+      "result": "PASS",
+      "target": "year 270 to 330"
+    },
+    {
+      "measured": "1.9% (19 of 1000)",
+      "name": "Worlds reaching Interstellar",
+      "result": "PASS",
+      "target": "0.2% to 2%"
+    },
+    {
+      "measured": "no era easier than the one before",
+      "name": "Each era harder to reach than the last",
+      "result": "PASS",
+      "target": "from era 4 on"
+    }
+  ],
+  "control": {
+    "firstReached": {
+      "2": {
+        "max": 14,
+        "median": 11,
+        "min": 10
+      },
+      "3": {
+        "max": 29,
+        "median": 26,
+        "min": 25
+      },
+      "4": {
+        "max": 48,
+        "median": 45,
+        "min": 44
+      },
+      "5": {
+        "max": 71,
+        "median": 68,
+        "min": 67
+      },
+      "6": {
+        "max": 98,
+        "median": 95,
+        "min": 94
+      },
+      "7": {
+        "max": 129,
+        "median": 126,
+        "min": 125
+      },
+      "8": {
+        "max": 164,
+        "median": 161,
+        "min": 160
+      },
+      "9": {
+        "max": 203,
+        "median": 200,
+        "min": 199
+      },
+      "10": {
+        "max": 246,
+        "median": 243,
+        "min": 242
+      },
+      "11": {
+        "max": 295,
+        "median": 292,
+        "min": 291
+      },
+      "12": {
+        "max": 346,
+        "median": 343,
+        "min": 342
+      },
+      "13": {
+        "max": 401,
+        "median": 398,
+        "min": 397
+      },
+      "14": {
+        "max": 460,
+        "median": 457,
+        "min": 456
+      },
+      "15": {
+        "max": 523,
+        "median": 520,
+        "min": 519
+      }
+    },
+    "regressed": 0,
+    "worlds": 20
+  },
+  "metrics": {
+    "cataclysmFrequency": {
+      "events": 1950,
+      "per365Years": 2.35
+    },
+    "cataclysms": {
+      "extinction": {
+        "count": 107,
+        "max": 0.767121,
+        "mean": 0.502679,
+        "median": 0.507202,
+        "p10": 0.251168,
+        "p90": 0.711828
+      },
+      "major": {
+        "count": 475,
+        "max": 0.329132,
+        "mean": 0.191197,
+        "median": 0.194886,
+        "p10": 0.079419,
+        "p90": 0.291654
+      },
+      "minor": {
+        "count": 1368,
+        "max": 0.109949,
+        "mean": 0.062334,
+        "median": 0.063267,
+        "p10": 0.025546,
+        "p90": 0.095665
+      }
+    },
+    "deaths": {
+      "follower": {
+        "alive": 10495144,
+        "died": 1581596,
+        "rate": 0.150698
+      },
+      "lazy": {
+        "alive": 1301636,
+        "died": 239110,
+        "rate": 0.1837
+      },
+      "prepared": {
+        "alive": 10584757,
+        "died": 1398959,
+        "rate": 0.132167
+      },
+      "ratio": 0.715,
+      "unprepared": {
+        "alive": 3859978,
+        "died": 713074,
+        "rate": 0.184735
+      }
+    },
+    "eras": {
+      "meanRegressions": 0.121,
+      "medianYear": {
+        "1": 1,
+        "2": 12,
+        "3": 27,
+        "4": 46,
+        "5": 69,
+        "6": 97,
+        "7": 128,
+        "8": 163,
+        "9": 203,
+        "10": 247,
+        "11": 297,
+        "12": 348,
+        "13": 405,
+        "14": 466,
+        "15": 598
+      },
+      "passRate": {
+        "2": 1,
+        "3": 0.999,
+        "4": 0.987988,
+        "5": 0.978723,
+        "6": 0.966874,
+        "7": 0.930407,
+        "8": 0.941312,
+        "9": 0.919315,
+        "10": 0.892287,
+        "11": 0.865872,
+        "12": 0.593804,
+        "13": 0.628986,
+        "14": 0.516129,
+        "15": 0.169643
+      },
+      "reachedShare": {
+        "1": 1,
+        "2": 1,
+        "3": 0.999,
+        "4": 0.987,
+        "5": 0.966,
+        "6": 0.934,
+        "7": 0.869,
+        "8": 0.818,
+        "9": 0.752,
+        "10": 0.671,
+        "11": 0.581,
+        "12": 0.345,
+        "13": 0.217,
+        "14": 0.112,
+        "15": 0.019
+      }
+    },
+    "extinctionLevel": {
+      "events": 107,
+      "everyYears": 2830.4,
+      "interval95": [
+        2379.5,
+        3492.1
+      ]
+    },
+    "lifespans": {
+      "causes": {
+        "attrition": 616,
+        "great_flood": 14,
+        "ice_age": 12,
+        "megadrought": 10,
+        "meteor_impact": 10,
+        "plague": 1,
+        "volcanic_winter": 6,
+        "wipe_out": 311
+      },
+      "endedByExtinction": 980,
+      "histogram": [
+        82,
+        166,
+        261,
+        266,
+        154,
+        17,
+        21,
+        8,
+        4,
+        21
+      ],
+      "max": 1000,
+      "median": 299,
+      "min": 14,
+      "p90": 470,
+      "stillGoing": 20
+    },
+    "simulatedYears": 302853,
+    "tollHistograms": {
+      "density": [
+        3119,
+        2287,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "era_transition": [
+        0,
+        476,
+        2377,
+        2996,
+        1826,
+        1111,
+        379,
+        182,
+        11,
+        0
+      ],
+      "food_shortage_or_surplus": [
+        197,
+        41,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "skill_out_of_band": [
+        115,
+        41267,
+        15814,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "tolls": {
+      "density": {
+        "count": 5406,
+        "max": 0.135076,
+        "mean": 0.071552,
+        "median": 0.070863,
+        "p10": 0.047619,
+        "p90": 0.097007
+      },
+      "era_transition": {
+        "count": 9358,
+        "max": 0.643225,
+        "mean": 0.284192,
+        "median": 0.267886,
+        "p10": 0.171639,
+        "p90": 0.416013
+      },
+      "food_shortage_or_surplus": {
+        "count": 240,
+        "max": 0.159614,
+        "mean": 0.062097,
+        "median": 0.061247,
+        "p10": 0.038834,
+        "p90": 0.082825
+      },
+      "skill_out_of_band": {
+        "count": 57196,
+        "max": 0.182102,
+        "mean": 0.127154,
+        "median": 0.1271,
+        "p10": 0.086358,
+        "p90": 0.167951
+      }
+    },
+    "worlds": 1000
+  },
+  "run": {
+    "bots": {
+      "lazyMissedTurns": 0.5,
+      "missedTurns": 0.08,
+      "population": 400,
+      "shares": {
+        "follower": 0.4,
+        "lazy": 0.05,
+        "prepared": 0.4,
+        "unprepared": 0.15
+      }
+    },
+    "controlWorlds": 20,
+    "engineVersion": "0e3819af8789",
+    "rulesetHash": "1b23294ee139",
+    "seed": 42,
+    "worlds": 1000,
+    "years": 1000
+  },
+  "targets": {
+    "cataclysmsPer365Years": {
+      "max": 3,
+      "min": 2
+    },
+    "eachEraHarder": {
+      "from": 4
+    },
+    "extinctionLevelEveryYears": {
+      "target": 2920,
+      "tolerance": 0.25
+    },
+    "preparedDeathRatio": {
+      "max": 0.6,
+      "min": 0.4
+    },
+    "presentReachedYear": {
+      "max": 330,
+      "min": 270
+    },
+    "reachedInterstellarShare": {
+      "max": 0.02,
+      "min": 0.002
+    }
+  }
+}

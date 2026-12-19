@@ -5,7 +5,9 @@
 // from "@civ/db/testing".
 export * from "./account";
 export * from "./admin-stats";
+export * from "./attrition-view";
 export * from "./auth";
+export * from "./situations";
 export * from "./born-now";
 export * from "./bots";
 export * from "./bot-names";

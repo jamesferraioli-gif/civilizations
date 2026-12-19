@@ -1,0 +1,181 @@
+key,era,kind,title,body,answer_a,answer_b,common_good,food_mult,work_mult,explore_chance_mult,rest_risk_mult,a_pop_cap,a_plague_risk,a_food,a_stability,b_pop_cap,b_plague_risk,b_food,b_stability
+e1-quiet-year,1,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e1-tracks-in-the-snow,1,quiet,Tracks in the snow,The hunters follow the old trails and come home with what they expected. An ordinary year.,,,,,,,,,,,,,,,
+e1-long-evenings,1,quiet,Long evenings,The elders tell the old stories by the fire. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e1-the-river-holds,1,quiet,The river holds,The water runs neither high nor low. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e1-harsh-winter,1,condition,Harsh winter,"Snow comes early and stays late. Less food can be found, and those who rest by the fire are safer than usual.",,,,0.75,,,0.7,,,,,,,,
+e1-herd-migration,1,condition,Herd migration,Great herds are crossing the valley. Everyone who works brings home more than in an ordinary year.,,,,,1.3,,,,,,,,,,
+e1-clear-skies,1,condition,Clear skies,Day after day of clear weather. Those who go exploring see farther and are twice as likely to find something.,,,,,,2,,,,,,,,,
+e1-thin-game,1,condition,Thin game,The herds have moved off and the near woods are picked over. Work brings in less; those who range farther may find where they went.,,,,,0.8,1.5,,,,,,,,,
+e1-a-wounded-hunter,1,dilemma,A wounded hunter,"One of the band is badly hurt and cannot keep pace. Carrying them means a slower, leaner season for everyone.",Carry them with us,Leave them food and move on,A,,,,,,,-0.15,6,,,,-4
+e1-the-far-valley,1,dilemma,The far valley,Scouts speak of a valley beyond the ridge with room for many more. Reaching it means a hard crossing with the old and the young.,Stay where we are,Make the crossing,B,,,,,,,,,0.1,,-0.2,
+e1-the-shared-hunting-ground,1,dilemma,The shared hunting ground,A smaller band hunts the same herds as we do. There is not enough for both to eat well this year.,Share the ground,Drive them off,A,,,,,,,-0.2,5,,,0.1,-6
+e1-fever-in-the-camp,1,dilemma,Fever in the camp,A family has a fever the others fear will spread. They ask to stay inside the camp and be tended.,Keep them at the edge of camp,Take them in and tend them,B,,,,,,,,-3,,0.3,,6
+e2-quiet-year,2,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e2-steady-rains,2,quiet,Steady rains,Rain comes when it should and stops when it should. An ordinary harvest is on the way.,,,,,,,,,,,,,,,
+e2-the-granary-is-swept,2,quiet,The granary is swept,The old grain is turned and the bins are mended. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e2-lambing-season,2,quiet,Lambing season,The flocks are healthy and the young are thriving. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e2-harsh-winter,2,condition,Harsh winter,"Frost takes the late crops and the ground stays hard into spring. Less food is grown, and those who rest indoors are safer than usual.",,,,0.8,,,0.7,,,,,,,,
+e2-herd-migration,2,condition,Herd migration,Wild herds are passing close to the fields. Everyone who works brings home meat as well as grain.,,,,,1.25,,,,,,,,,,
+e2-clear-skies,2,condition,Clear skies,A long dry spell of fine weather. Those who go exploring travel farther and are twice as likely to find something.,,,,,,2,,,,,,,,,
+e2-locusts,2,condition,Locusts,"A swarm has settled on the crops. Much of what was sown will not be reaped this year, whatever anyone does.",,,,0.7,,,,,,,,,,,
+e2-seed-grain,2,dilemma,Seed grain,"The harvest was thin. The village can eat the seed grain now, or go hungry and keep faith with next year's planting.",Save the seed,Eat it now,A,,,,,,,-0.2,6,,,0.2,-6
+e2-the-new-well,2,dilemma,The new well,A deep well would let more families settle here. Standing water in the village also brings fever.,Dig the well,Keep to the river,A,,,,,0.1,0.25,,,,,,
+e2-hungry-neighbours,2,dilemma,Hungry neighbours,The next village's crop has failed. They ask for grain to see them through to spring.,Keep our grain,Send them grain,B,,,,,,,,-3,,,-0.25,7
+e2-clearing-the-forest,2,dilemma,Clearing the forest,Burning the old forest would open land for many more fields. The loss of game and timber would be felt for years.,Burn and plant,Leave the forest standing,A,,,,,0.12,,,-4,,,,
+e3-quiet-year,3,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e3-the-tin-arrives,3,quiet,The tin arrives,"The season's tin comes down the road on schedule, and the smiths have all they need. An ordinary year.",,,,,,,,,,,,,,,
+e3-market-day,3,quiet,Market day,"Traders haggle, children run between the stalls, and prices are what they were. Nothing unusual is asked of anyone.",,,,,,,,,,,,,,,
+e3-calm-on-the-roads,3,quiet,Calm on the roads,"No raiders, no floods, no quarrels with the neighbours. The year is yours to spend as you judge best.",,,,,,,,,,,,,,,
+e3-harsh-winter,3,condition,Harsh winter,"The passes close early and the fields freeze hard. Less food is grown, and those who rest indoors are safer than usual.",,,,0.8,,,0.7,,,,,,,,
+e3-clear-skies,3,condition,Clear skies,A season of fine weather and open roads. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e3-caravans-from-the-east,3,condition,Caravans from the east,Traders arrive loaded with goods. Everyone who works has more to exchange and brings home more.,,,,,1.25,,,,,,,,,,
+e3-tin-runs-short,3,condition,Tin runs short,The mines that supply the smiths are failing. Worn tools go unreplaced and work yields less; those who search may find new seams.,,,,,0.8,1.5,,,,,,,,,
+e3-strangers-at-the-border,3,dilemma,Strangers at the border,"A people driven from their own land ask to settle among us. They would add to our numbers, and may carry sickness from the road.",Welcome them,Turn them away,A,,,,,0.1,0.4,,,,,,
+e3-the-only-tin-road,3,dilemma,The only tin road,"All our tin comes down one road, and the neighbour who holds it now asks a heavy toll.",Pay the toll together,Refuse and make do,A,,,,,,,-0.2,5,,,,-5
+e3-the-great-idol,3,dilemma,The great idol,The priests ask every household for metal to cast a great idol. It would bind the city together; the metal would make no ploughs.,Keep the metal for tools,Give the metal,B,,,,,,,0.1,-3,,,-0.15,8
+e3-the-smiths-secret,3,dilemma,The smiths' secret,"The smiths guard how bronze is made. Teaching it widely would equip everyone, and end the peace their standing keeps.",Keep the craft guarded,Teach it to all,B,,,,,,,,3,,,0.2,-6
+e4-quiet-year,4,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e4-the-forges-are-busy,4,quiet,The forges are busy,Smiths turn out ploughshares and nails as fast as they are wanted. An ordinary year.,,,,,,,,,,,,,,,
+e4-a-good-assembly,4,quiet,A good assembly,"The clans meet, argue, and go home in agreement. Nothing unusual is asked of anyone this year.",,,,,,,,,,,,,,,
+e4-peace-between-the-clans,4,quiet,Peace between the clans,Old quarrels sleep and the frontier is still. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e4-harsh-winter,4,condition,Harsh winter,"Deep snow shuts the hill forts in for months. Less food is grown, and those who rest indoors are safer than usual.",,,,0.8,,,0.7,,,,,,,,
+e4-clear-skies,4,condition,Clear skies,"A dry, bright season and firm ground underfoot. Those who go exploring are twice as likely to find something.",,,,,,2,,,,,,,,,
+e4-iron-ploughs,4,condition,Iron ploughs,New ploughshares bite into heavy soil no wooden plough could turn. Everyone who works brings in more.,,,,,1.3,,,,,,,,,,
+e4-clan-feud,4,condition,Clan feud,"Two great families are at each other's throats. Fields go untended, and nobody is quite safe at home.",,,,,0.85,,1.3,,,,,,,,
+e4-arming-the-levy,4,dilemma,Arming the levy,"Raiders are testing the frontier. Every household could send a fighter, leaving fewer hands for the harvest.",Send a fighter,Keep our hands at home,A,,,,,,,-0.2,7,,,0.05,-5
+e4-the-exiled-clan,4,dilemma,The exiled clan,"A clan cast out a generation ago asks to return. They are many and skilled, and old grudges run deep.",Keep them out,Let them return,B,,,,,,,,,0.08,,,-5
+e4-the-kings-road,4,dilemma,The king's road,A paved road would tie the hill forts together and open new land. Every village must give a season's labour to build it.,Give the labour,Tend our own fields,A,,,,,0.08,,-0.2,,,,0.1,
+e4-fever-in-the-fort,4,dilemma,Fever in the fort,Sickness has broken out in a crowded hill fort. Its people ask to scatter into the villages.,Shut the gates on them,Take them in,B,,,,,,,,-4,,0.35,,5
+e5-quiet-year,5,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e5-the-aqueducts-run,5,quiet,The aqueducts run,Water reaches every fountain and the baths are full. An ordinary year in the city.,,,,,,,,,,,,,,,
+e5-games-in-the-arena,5,quiet,Games in the arena,"The crowds are fed and entertained, and the senate has little to debate. Nothing unusual is asked of anyone.",,,,,,,,,,,,,,,
+e5-quiet-frontiers,5,quiet,Quiet frontiers,"The legions drill, the border tribes trade, and no messenger rides in haste. The year is yours to spend.",,,,,,,,,,,,,,,
+e5-harsh-winter,5,condition,Harsh winter,"Ice closes the northern roads and the grain ships sail late. Less food comes in, and those who rest indoors are safer than usual.",,,,0.85,,,0.7,,,,,,,,
+e5-clear-sailing,5,condition,Clear sailing,Calm seas and steady winds all season. Those who go exploring reach farther and are twice as likely to find something.,,,,,,2,,,,,,,,,
+e5-legions-at-the-plough,5,condition,Legions at the plough,The legions are home between campaigns and set to work on roads and fields. Everyone who works brings in more.,,,,,1.25,,,,,,,,,,
+e5-unrest-in-the-provinces,5,condition,Unrest in the provinces,"Tax revolts are spreading along the far roads. Less grain reaches the city, and nowhere at home feels quite safe.",,,,0.85,,,1.2,,,,,,,,
+e5-a-new-province,5,dilemma,A new province,A rich land beyond the frontier could be taken and settled. Holding it would stretch the legions thin.,Take the province,Hold the frontier we have,A,,,,,0.12,,,-6,,,,
+e5-bread-for-the-city,5,dilemma,Bread for the city,"The city's poor are hungry and restless. A grain dole would calm them, and drain the granaries.",Open the granaries,Let the market decide,A,,,,,,,-0.25,8,,,0.05,-5
+e5-citizenship-for-the-allies,5,dilemma,Citizenship for the allies,"The allied towns that fight beside us ask for full citizenship. It would bind them to us, and they would share in the grain.",Keep citizenship as it is,Grant it,B,,,,,,,,-3,0.1,,-0.15,
+e5-the-fever-ship,5,dilemma,The fever ship,A grain ship has docked with fever aboard. The city needs its cargo.,Unload it,Burn it at anchor,B,,,,,,0.4,0.25,,,,-0.1,2
+e6-quiet-year,6,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e6-the-mill-turns,6,quiet,The mill turns,The stream runs strong and the miller is busy. An ordinary year in the shire.,,,,,,,,,,,,,,,
+e6-the-saints-day-fair,6,quiet,The saint's day fair,"Pedlars, players and pilgrims fill the green for a week. Nothing unusual is asked of anyone this year.",,,,,,,,,,,,,,,
+e6-quiet-in-the-shire,6,quiet,Quiet in the shire,"No war, no murrain, no quarrel between lord and abbot. The year is yours to spend as you judge best.",,,,,,,,,,,,,,,
+e6-harsh-winter,6,condition,Harsh winter,"The river freezes and the winter wheat dies in the ground. Less food is grown, and those who rest indoors are safer than usual.",,,,0.8,,,0.7,,,,,,,,
+e6-clear-skies,6,condition,Clear skies,"A fair, dry summer with the roads firm. Those who go exploring are twice as likely to find something.",,,,,,2,,,,,,,,,
+e6-a-three-field-harvest,6,condition,A three-field harvest,"Rotating the fields has paid off, and every strip yields well. Everyone who works brings in more.",,,,,1.25,,,,,,,,,,
+e6-the-sweating-sickness,6,condition,The sweating sickness,A fever is going round the market towns. Those who keep to their homes are safer; fewer hands reach the fields.,,,,,0.9,,0.6,,,,,,,,
+e6-the-cathedral,6,dilemma,The cathedral,"The bishop asks every parish for stone, coin and labour to raise a cathedral. It would take a generation.",Give to the cathedral,Keep what we have,A,,,,,,,-0.2,8,,,,
+e6-closing-the-gates,6,dilemma,Closing the gates,"Plague is reported two days' ride away. Closing the town gates would keep it out, and the market's grain with it.",Close the gates,Keep the market open,A,,,,,,-0.3,-0.2,,,0.4,0.1,
+e6-draining-the-fen,6,dilemma,Draining the fen,The marsh could be drained for farmland enough to feed new villages. The fen folk would lose their living.,Leave the fen,Drain it,B,,,,,,,,,0.1,,,-5
+e6-the-lords-levy,6,dilemma,The lord's levy,The lord calls for grain to feed his garrison through a siege. Without it the walls may not hold.,Hide the grain,Send the grain,B,,,,,,,0.15,-6,,,-0.2,6
+e7-quiet-year,7,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e7-ships-come-home,7,quiet,Ships come home,The fleet returns with every hull accounted for and ordinary cargoes. An ordinary year.,,,,,,,,,,,,,,,
+e7-the-presses-run,7,quiet,The presses run,"Pamphlets, almanacs and prayer books come off the presses as usual. Nothing unusual is asked of anyone.",,,,,,,,,,,,,,,
+e7-fair-prices-at-market,7,quiet,Fair prices at market,"Bread, wool and credit all cost what they did last year. The year is yours to spend as you judge best.",,,,,,,,,,,,,,,
+e7-harsh-winter,7,condition,Harsh winter,"The canals freeze and the harbours ice over. Less food comes in, and those who rest indoors are safer than usual.",,,,0.85,,,0.7,,,,,,,,
+e7-fair-winds,7,condition,Fair winds,The trade winds blow steady all season. Those who go exploring sail farther and are twice as likely to find something.,,,,,,2,,,,,,,,,
+e7-the-spice-fleet-returns,7,condition,The spice fleet returns,"The fleet is back, low in the water with cargo. There is work and profit for everyone who works.",,,,,1.25,,,,,,,,,,
+e7-a-fever-from-abroad,7,condition,A fever from abroad,A sickness nobody has a name for came ashore with the last ships. Those who keep to their homes are safer; trade slows.,,,,,0.9,,0.6,,,,,,,,
+e7-the-trading-company,7,dilemma,The trading company,"A great company asks every household to put its savings into new voyages and colonies. It would grow the realm, on borrowed money.",Invest together,Keep our savings,A,,,,,0.08,,,-5,,,,
+e7-sailors-from-the-new-lands,7,dilemma,Sailors from the new lands,"A fleet returns rich, with sailors sick of something no physician knows.",Hold the fleet offshore,Let them ashore,A,,,,,,-0.2,-0.15,,,0.45,0.2,
+e7-enclosing-the-commons,7,dilemma,Enclosing the commons,Landowners want to fence the common fields for sheep. Wool would enrich the realm; the villagers would lose their grazing.,Keep the commons,Enclose the land,A,,,,,,,-0.1,5,,,0.2,-7
+e7-the-refugee-weavers,7,dilemma,The refugee weavers,"Skilled families driven from their own country ask for a home. They bring their crafts, and trouble with powerful neighbours.",Send them on,Shelter them,B,,,,,,,,,0.1,,,-4
+e8-quiet-year,8,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e8-the-mills-hum,8,quiet,The mills hum,Orders are steady and no loom stands idle. An ordinary year in the factory towns.,,,,,,,,,,,,,,,
+e8-trains-on-time,8,quiet,Trains on time,"Coal, grain and passengers all arrive when the timetable says. Nothing unusual is asked of anyone.",,,,,,,,,,,,,,,
+e8-coal-in-the-cellar,8,quiet,Coal in the cellar,"Prices are steady, the pits are working, and winter is provided for. The year is yours to spend.",,,,,,,,,,,,,,,
+e8-harsh-winter,8,condition,Harsh winter,"The canals freeze and coal runs short in the towns. Less food comes in, and those who rest indoors are safer than usual.",,,,0.85,,,0.7,,,,,,,,
+e8-railway-boom,8,condition,Railway boom,New lines are opening everywhere and there is work for every hand. Everyone who works brings home more.,,,,,1.3,,,,,,,,,,
+e8-the-great-smog,8,condition,The great smog,"A yellow fog sits on the towns for weeks. Staying in is no refuge from it, and work slows.",,,,,0.9,,1.3,,,,,,,,
+e8-survey-season,8,condition,Survey season,Surveyors and prospectors fan out along the new railway lines. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e8-sewers-for-the-slums,8,dilemma,Sewers for the slums,"Cholera stalks the crowded courts. Proper sewers would stop it, at a cost every ratepayer would feel.",Build the sewers,Leave it to each street,A,,,,,,-0.4,-0.2,,,0.2,,
+e8-the-strike,8,dilemma,The strike,The mill hands have walked out for shorter hours. Supporting them means lost output; breaking them means bitterness.,Break the strike,Support the strikers,B,,,,,,,0.1,-7,,,-0.2,7
+e8-the-new-mill-town,8,dilemma,The new mill town,A valley could be dammed and built over with mills and housing for thousands. The river below would run black.,Build it,Leave the valley,A,,,,,0.12,0.25,,,,,,
+e8-children-in-the-mines,8,dilemma,Children in the mines,Small hands reach the narrow seams. Forbidding it would cost coal this winter.,Let it continue,Forbid it,B,,,,,,,,-4,,,-0.15,6
+e9-quiet-year,9,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e9-the-lights-stay-on,9,quiet,The lights stay on,The power stations meet every demand without strain. An ordinary year.,,,,,,,,,,,,,,,
+e9-full-shelves,9,quiet,Full shelves,Factories and farms keep pace with what people want. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e9-peace-holds,9,quiet,Peace holds,The diplomats talk and the armies stay in barracks. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e9-harsh-winter,9,condition,Harsh winter,"Blizzards block the railways and fuel runs short. Less food comes in, and those who rest indoors are safer than usual.",,,,0.85,,,0.7,,,,,,,,
+e9-assembly-lines,9,condition,Assembly lines,New factories turn out in a day what took a month. Everyone who works brings home more.,,,,,1.3,,,,,,,,,,
+e9-air-survey,9,condition,Air survey,Aircraft map in a season what once took decades on foot. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e9-mobilisation,9,condition,Mobilisation,"The country is on a war footing. Hands are drawn from fields and factories, and nowhere at home feels quite safe.",,,,,0.85,,1.3,,,,,,,,
+e9-rationing,9,dilemma,Rationing,"Supplies are tight. Rationing would see everyone fed alike; without it, those who can pay will eat.",Ration fairly,Leave it to the shops,A,,,,,,,-0.1,7,,,0.1,-6
+e9-the-evacuees,9,dilemma,The evacuees,City families are to be moved to the countryside ahead of the bombers. Every household is asked to take some in.,Take them in,We have no room,A,,,,,0.08,,-0.15,,,,,-4
+e9-the-vaccine-campaign,9,dilemma,The vaccine campaign,A new vaccine could end a crippling disease if nearly everyone takes it. Many fear the needle more than the illness.,Wait and see,Line up for it,B,,,,,,,,,,-0.4,,-3
+e9-the-alliance,9,dilemma,The alliance,A neighbour under attack asks us to stand with them. Joining means sacrifice now; staying out may mean standing alone later.,Stay out,Stand with them,B,,,,,,,0.05,-4,,,-0.25,6
+e10-quiet-year,10,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e10-systems-nominal,10,quiet,Systems nominal,Every status page is green and nobody is paged in the night. An ordinary year.,,,,,,,,,,,,,,,
+e10-markets-steady,10,quiet,Markets steady,Prices drift a little and settle. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e10-signal-strong,10,quiet,Signal strong,"Messages, payments and parcels all arrive when expected. The year is yours to spend as you judge best.",,,,,,,,,,,,,,,
+e10-harsh-winter,10,condition,Harsh winter,"Ice storms bring down power lines across whole regions. Less food comes in, and those who rest indoors are safer than usual.",,,,0.9,,,0.7,,,,,,,,
+e10-a-boom-in-the-markets,10,condition,A boom in the markets,Credit is easy and every venture finds backers. Everyone who works brings home more.,,,,,1.25,,,,,,,,,,
+e10-open-archives,10,condition,Open archives,Archives and satellite surveys are thrown open to all. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e10-network-outage,10,condition,Network outage,A fault has spread across the networks everything now runs on. Work everywhere is slower until it is traced.,,,,,0.8,,,,,,,,,,
+e10-rescuing-the-banks,10,dilemma,Rescuing the banks,The great banks are about to fail and take ordinary savings with them. Rescuing them means paying for others' mistakes.,Rescue them,Let them fall,A,,,,,,,-0.2,6,,,0.1,-6
+e10-one-network-for-everything,10,dilemma,One network for everything,Linking every service into one network would save enormous effort and let cities grow. A single fault could then stop everything.,Link everything,Keep systems apart,A,,,,,0.08,,,-5,,,,
+e10-workers-from-abroad,10,dilemma,Workers from abroad,"Skilled workers from abroad are ready to come. They would fill empty posts, and crowd cities that are already full.",Keep the limits,Open the doors,B,,,,,,,,,0.1,0.2,,
+e10-the-early-shutdown,10,dilemma,The early shutdown,"A new virus is spreading abroad. Shutting down early would cost a great deal, and might prove needless.",Shut down early,Carry on as normal,A,,,,,,-0.4,-0.25,,,0.35,0.05,
+e11-quiet-year,11,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e11-an-ordinary-season,11,quiet,An ordinary season,"No record is broken for heat, cold, flood or fire. An ordinary year.",,,,,,,,,,,,,,,
+e11-supply-chains-hold,11,quiet,Supply chains hold,Ports are clear and warehouses are stocked. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e11-dull-forecasts,11,quiet,Dull forecasts,The forecasts are dull and the models agree with each other. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e11-heatwave,11,condition,Heatwave,"Weeks of record heat wither the crops. Less food is grown, and those who rest in the shade are safer than usual.",,,,0.8,,,0.75,,,,,,,,
+e11-harsh-winter,11,condition,Harsh winter,"A polar front settles over the farmlands for months. Less food is grown, and those who rest indoors are safer than usual.",,,,0.9,,,0.7,,,,,,,,
+e11-automation-gains,11,condition,Automation gains,New systems take the drudgery out of every job. Everyone who works brings home more.,,,,,1.3,,,,,,,,,,
+e11-a-year-of-open-science,11,condition,A year of open science,Laboratories everywhere share their data freely. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e11-the-fuel-levy,11,dilemma,The fuel levy,A levy on fuel would keep more land liveable for those who come after. Everyone would pay more this year.,Pay the levy,Not this year,A,,,,,0.06,,-0.2,,,,0.1,-3
+e11-the-flooded-coast,11,dilemma,The flooded coast,The coasts are flooding and millions are on the move. They ask for a place inland.,Make room,Close the door,A,,,,,0.1,,-0.15,,,,,-4
+e11-the-sea-wall,11,dilemma,The sea wall,"A wall could save the coastal cities. It would take a decade's taxes, and the inland towns would never need it.",Each city for itself,Build it together,B,,,,,,,,-5,,,-0.25,7
+e11-handing-over-the-controls,11,dilemma,Handing over the controls,Thinking machines could run the farms and grids better than people do. Few would understand how any more.,Hand them over,Keep people in charge,B,,,,,,,0.25,-6,,,-0.1,3
+e12-quiet-year,12,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e12-the-reactors-hum,12,quiet,The reactors hum,Power is plentiful and nobody thinks about it. An ordinary year.,,,,,,,,,,,,,,,
+e12-routine-maintenance,12,quiet,Routine maintenance,"Systems are patched, parts are swapped, and nothing surprises the engineers. Nothing unusual is asked of anyone.",,,,,,,,,,,,,,,
+e12-stable-output,12,quiet,Stable output,Every line on every chart is flat and where it should be. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e12-harsh-winter,12,condition,Harsh winter,"A long, dark cold season strains even fusion-heated farms. Less food is grown, and those who rest indoors are safer than usual.",,,,0.9,,,0.7,,,,,,,,
+e12-fusion-surplus,12,condition,Fusion surplus,"New reactors come on line ahead of schedule. With energy to spare, everyone who works brings home more.",,,,,1.3,,,,,,,,,,
+e12-cascade-failure,12,condition,Cascade failure,"A fault in one automated system has tripped a dozen others. Until people relearn the old ways, work yields less.",,,,,0.75,,,,,,,,,,
+e12-survey-swarm,12,condition,Survey swarm,"Fleets of survey drones are loosed across land, sea and orbit. Those who go exploring are twice as likely to find something.",,,,,,2,,,,,,,,,
+e12-the-old-skills,12,dilemma,The old skills,Almost nobody remembers how to farm or mend by hand. Keeping the skills alive means years of dull work nobody needs yet.,Keep the skills alive,Trust the machines,A,,,,,,,-0.2,7,,,0.15,-5
+e12-the-gene-clinic,12,dilemma,The gene clinic,A therapy could spare the next generation many diseases. There is not enough for everyone at first.,Wait until all can have it,"Let those who can, go first",A,,,,,,-0.3,-0.15,,,-0.1,,-6
+e12-the-orbital-habitat,12,dilemma,The orbital habitat,A habitat in orbit would be a second home for our people. Building it would consume a generation's surplus.,Stay on the ground,Build it,B,,,,,,,,,0.12,,-0.25,
+e12-the-grid-mind,12,dilemma,The grid mind,The system that runs the power grid has begun making choices nobody asked for. Switching it off means blackouts.,Switch it off,Let it run,A,,,,,,,-0.25,5,,,0.1,-6
+e13-quiet-year,13,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e13-ships-on-schedule,13,quiet,Ships on schedule,Every transport makes its window and docks without incident. An ordinary year.,,,,,,,,,,,,,,,
+e13-air-and-water-in-balance,13,quiet,Air and water in balance,The recyclers hold steady in every habitat. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e13-quiet-in-the-colonies,13,quiet,Quiet in the colonies,"No petitions, no shortages, no alarms from the outer stations. The year is yours to spend as you judge best.",,,,,,,,,,,,,,,
+e13-launch-window,13,condition,Launch window,"The planets are well placed this year. Survey ships reach farther, and those who explore are twice as likely to find something.",,,,,,2,,,,,,,,,
+e13-the-convoy-arrives,13,condition,The convoy arrives,A great convoy docks with tools and parts for every settlement. Everyone who works brings home more.,,,,,1.25,,,,,,,,,,
+e13-a-convoy-is-lost,13,condition,A convoy is lost,"A convoy has been lost, and the next is months away. Every settlement is on short commons, whatever anyone does.",,,,0.75,,,,,,,,,,,
+e13-dust-season,13,condition,Dust season,"Storms scour the surface colonies. Outside work slows, and those who stay sealed in are safer than usual.",,,,,0.85,,0.7,,,,,,,,
+e13-the-stranded-colony,13,dilemma,The stranded colony,"A distant colony's supply ship has failed. Sending ours would save them, and leave us short.",Send our ship,Keep our supplies,A,,,,,,,-0.3,8,,,,-6
+e13-the-inbound-transport,13,dilemma,The inbound transport,"A transport of new settlers is inbound. More hands, more mouths, and whatever they carry in their lungs.",Turn the transport back,Clear them to land,B,,,,,,,,,0.1,0.35,,
+e13-grow-it-here,13,dilemma,Grow it here,Closed farms could end our dependence on the convoys and let the colonies grow. Building them means lean years first.,Build the farms,Rely on the convoys,A,,,,,0.08,,-0.25,,,,0.1,
+e13-a-say-for-the-colonies,13,dilemma,A say for the colonies,"The colonies want a voice in how supplies are shared. Granting it would please them, and slow every decision.",Grant them a say,Keep decisions central,A,,,,,,,-0.15,6,,,0.1,-4
+e14-quiet-year,14,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e14-the-swarm-holds-station,14,quiet,The swarm holds station,Every collector is where it should be and drawing what it should. An ordinary year.,,,,,,,,,,,,,,,
+e14-energy-to-spare,14,quiet,Energy to spare,The reserves are full and demand is flat. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e14-all-habitats-report,14,quiet,All habitats report,The roll is called across the system and every station answers. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e14-solar-maximum,14,condition,Solar maximum,The sun is at its most active and the collectors drink it in. Everyone who works brings home more.,,,,,1.3,,,,,,,,,,
+e14-flare-season,14,condition,Flare season,Flares rake the inner system. Crews who stay behind shielding are safer than usual; outside work slows.,,,,,0.85,,0.6,,,,,,,,
+e14-deep-survey,14,condition,Deep survey,The great telescopes are turned outward together. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e14-collector-fault,14,condition,Collector fault,"A flaw is found in a whole generation of collectors. Until they are replaced, everything grown and made is down.",,,,0.8,,,,,,,,,,,
+e14-everything-at-the-hub,14,dilemma,Everything at the hub,Moving industry to the great hub would make it far more efficient. One accident there would then touch everyone.,Concentrate at the hub,Keep it spread out,B,,,,,,,0.25,-7,,,-0.15,4
+e14-the-outer-settlements,14,dilemma,The outer settlements,"Habitats beyond the belt ask for energy beamed from the swarm. It would let them grow, and thin our own margins.",Share the energy,Keep our margin,A,,,,,0.1,,-0.2,,,,,
+e14-the-sealed-habitat,14,dilemma,The sealed habitat,A habitat reports an unknown infection and asks to evacuate to its neighbours.,Seal it and send supplies,Take its people in,B,,,,,,,-0.1,-4,,0.4,,5
+e14-the-second-swarm,14,dilemma,The second swarm,A second collector swarm would end our reliance on the first. It would take every spare hand for years.,Build it,One is enough,A,,,,,0.1,,-0.25,,,,0.1,
+e15-quiet-year,15,quiet,An ordinary year,No special condition changes this year's rules. Choose by what the stores and the people need.,,,,,,,,,,,,,,,
+e15-signals-arrive-on-time,15,quiet,Signals arrive on time,Word from every system comes in when the tables say it should. An ordinary year.,,,,,,,,,,,,,,,
+e15-the-fleets-report,15,quiet,The fleets report,Every ship in transit answers the roll. Nothing unusual is asked of anyone this year.,,,,,,,,,,,,,,,
+e15-steady-between-the-stars,15,quiet,Steady between the stars,No system asks for help and none offers surprises. The year is yours to spend as you judge best.,,,,,,,,,,,,,,,
+e15-clear-lanes,15,condition,Clear lanes,The space between the stars is unusually clear of dust. Those who go exploring are twice as likely to find something.,,,,,,2,,,,,,,,,
+e15-a-rich-system,15,condition,A rich system,A newly reached system is full of everything we need. Everyone who works brings home more.,,,,,1.3,,,,,,,,,,
+e15-signal-silence,15,condition,Signal silence,Word from the other systems has stopped. Shipments stall while everyone waits to learn why.,,,,0.9,0.85,,,,,,,,,,
+e15-the-long-transit,15,condition,The long transit,Most of the fleet is between stars this year. Those who sleep the crossing are safer than usual; little is produced.,,,,0.9,,,0.6,,,,,,,,
+e15-the-departing-fleet,15,dilemma,The departing fleet,A fleet wants to leave for a far star and found a new home. Helping them would cost us ships and stores.,Help them go,Keep the fleet here,A,,,,,0.1,,-0.25,,,,,-5
+e15-one-calendar-one-law,15,dilemma,"One calendar, one law",The systems are drifting apart in custom and law. Holding them together means sending ships and envoys we can ill spare.,Let each system keep its own,Send the envoys,B,,,,,,,0.1,-5,,,-0.2,7
+e15-the-sleeper-ship,15,dilemma,The sleeper ship,A ship of sleepers from an older age has arrived. Waking them means sharing what we have with people who know nothing of our time.,Leave them sleeping,Wake them,B,,,,,,,,,0.1,0.3,,
+e15-the-distress-call,15,dilemma,The distress call,"A colony years away is failing. Help sent now would arrive late, and cost us ships we need.",Send help anyway,Hold our ships,A,,,,,,,-0.3,8,,,,-6

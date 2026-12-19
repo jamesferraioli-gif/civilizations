@@ -13,12 +13,13 @@ import {
   markTickFinished,
   markTickRunning,
   playBotTurns,
+  revealSituation,
   saveYear,
   setYearSummaryEntry,
   syncBots,
   takeResolverLock,
 } from "@civ/db";
-import { YEAR_STEP_ORDER, type YearStepRegistry, runYearStep } from "@civ/rules";
+import { type Ruleset, YEAR_STEP_ORDER, type YearStepRegistry, runYearStep } from "@civ/rules";
 
 /**
  * Resolves one year of one world.
@@ -42,8 +43,13 @@ export interface ResolveYearDeps {
    */
   revealSituation?: (
     tx: Transaction,
-    next: { worldId: number; year: number; seed: number },
+    next: { worldId: number; year: number; seed: number; era: number; ruleset: Ruleset },
   ) => Promise<unknown>;
+  /**
+   * True to draw each next year's situation from the era's deck. The deployed
+   * worker does. Left out (and with no `revealSituation`), years have none.
+   */
+  situations?: boolean;
   /**
    * True to run computer-run lineages: keep their number to what the ruleset
    * asks, and have each play a human's turn. The deployed worker does. Left
@@ -75,6 +81,30 @@ export type ResolveYearResult =
   | { status: "failed"; worldId: number; year: number; error: string; steps: StepTiming[] }
   /** The world is missing or ended, or has not reached this year yet. */
   | { status: "not_resolvable"; worldId: number; year: number; reason: string };
+
+/**
+ * The deployed draw: a card from the era's deck, stored for the year about to
+ * open. An era with no deck at all gives a quiet year and an alert in the log,
+ * never a failed year.
+ */
+const drawNextSituation =
+  (
+    log: (entry: Record<string, unknown>) => void,
+  ): NonNullable<ResolveYearDeps["revealSituation"]> =>
+  async (tx, next) => {
+    const drawn = await revealSituation(tx, next);
+    if (drawn.missingDeck) {
+      log({
+        event: "situation.deck_missing",
+        level: "error",
+        worldId: next.worldId,
+        year: next.year,
+        era: next.era,
+      });
+    }
+    // Public from this moment: what kind of year is coming, and the card's id.
+    return { id: drawn.situationId, kind: drawn.kind };
+  };
 
 const errorText = (error: unknown) =>
   error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -155,9 +185,17 @@ export async function resolveYear(
 
       // A world that ended has no next year: the new world's first situation is
       // drawn when its own first year resolves.
+      const reveal = deps.revealSituation ?? (deps.situations ? drawNextSituation(log) : null);
       const nextSituation =
-        deps.revealSituation && !saved.newWorld
-          ? await deps.revealSituation(tx, { worldId, year: nextYear, seed: standing.world.seed })
+        reveal && !saved.newWorld
+          ? await reveal(tx, {
+              worldId,
+              year: nextYear,
+              seed: standing.world.seed,
+              // The era the world is in once this year is over: its deck is the one drawn from.
+              era: state.world.era,
+              ruleset: active.ruleset,
+            })
           : null;
       if (nextSituation !== null && nextSituation !== undefined) {
         await setYearSummaryEntry(tx, worldId, year, "nextSituation", nextSituation);

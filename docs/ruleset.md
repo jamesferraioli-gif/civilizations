@@ -76,6 +76,25 @@ which is 0.05 with the defaults. The two shares together cannot exceed 1.
 | ------------- | ------- | ------ | ------ | ----------------------------- |
 | `dailyChance` | 0.015   | chance | Design | Chance per day of a windfall. |
 
+The rest of `windfall` (the weights of the six kinds, and each kind's size and length) is
+described in `docs/windfalls.md`. The golden age's weight is the lowest by design; the
+other weights and sizes are placeholders.
+
+The event catalogue under `cataclysm.events`, with `cataclysm.mitigation`,
+`cataclysm.warnedTollReduction` and `cataclysm.strangeLightsChance`, is described in
+`docs/cataclysm-events.md`. All of those are placeholders.
+
+### situation and dilemma
+
+| Parameter                  | Value   | Unit   | Source      | Meaning                                                                 |
+| -------------------------- | ------- | ------ | ----------- | ----------------------------------------------------------------------- |
+| `situation.weights.*`      | 1, 1, 1 | weight | Design      | Weights of a quiet year, a condition and a dilemma: about a third each. |
+| `situation.noRepeatWindow` | 1       | cards  | Design      | The last this many cards of a kind are not dealt again.                 |
+| `dilemma.effectYears`      | 5       | years  | Placeholder | How long a dilemma's change to the land and to plague risk lasts.       |
+
+`attrition.severeFrom` (2) is where a risk level reads "Severe": the trigger's measure at
+twice the point where it reads "High". See `docs/situations.md`.
+
 ### attrition
 
 | Parameter                       | Default   | Unit       | Source      | Meaning                                                                                   |

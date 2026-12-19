@@ -13,6 +13,8 @@ import {
   projectBirthYears,
   rngFor,
 } from "@civ/rules";
+import { type DilemmaSplit, applyConditionEffects, conditionSummary } from "@civ/rules";
+import { loadModifiers, loadYearSituation, saveDilemmaSplit, saveModifiers } from "./situations";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { countLineages } from "./bots";
 import type { Database, Executor, Transaction } from "./client";
@@ -30,6 +32,7 @@ import {
   actions,
   attritionEvents,
   cataclysms,
+  windfalls,
   characters,
   lineages,
   queueEntries,
@@ -129,6 +132,8 @@ export interface OpenWorld {
   regressionCount: number;
   highestEraReached: number;
   accumulatedIndustry: number;
+  /** Cataclysms due in the next few years, as last forecast. Private. */
+  warnedEvents: { year: number; type: string; tier: string }[];
 }
 
 export type YearStanding =
@@ -174,6 +179,7 @@ export async function lockWorldForYear(
       regressionCount: worlds.regressionCount,
       highestEraReached: worlds.highestEraReached,
       accumulatedIndustry: worlds.accumulatedIndustry,
+      warnedEvents: worlds.warnedEvents,
     })
     .from(worlds)
     .where(eq(worlds.id, worldId))
@@ -313,6 +319,13 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .where(eq(queueEntries.worldId, world.id))
     .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
 
+  // This year's card, drawn when the year before resolved, and what past years left behind.
+  const situation = await loadYearSituation(tx, world.id, world.year);
+  const modifiers = await loadModifiers(tx, world.id, world.year);
+  const conditions = applyConditionEffects(
+    situation?.kind === "condition" ? situation.effect : null,
+  );
+
   const peak = await peakLiving(tx, world.id);
   const recentLiving = await loadRecentLiving(tx, world.id);
   const [eraTable, skillCatalogue, goalCatalogue, learnedBefore, goalsByCharacter] = [
@@ -355,10 +368,38 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       highestEra: Math.max(world.highestEraReached, world.era),
       accumulatedIndustry: world.accumulatedIndustry,
       recentLiving,
+      warnedEvents: world.warnedEvents,
     },
     eras: eraTable,
     skills: skillCatalogue,
     goalCatalogue,
+    conditions: {
+      foodMultiplier: conditions.foodOutput,
+      workMultiplier: conditions.workOutput,
+      discoveryMultiplier: conditions.exploreChance,
+      restRiskMultiplier: conditions.restRisk,
+    },
+    situation: situation
+      ? {
+          id: situation.id,
+          key: situation.key,
+          kind: situation.kind,
+          title: situation.title,
+          ...(situation.answerA !== null && situation.answerB !== null
+            ? { answers: { a: situation.answerA, b: situation.answerB } }
+            : {}),
+          ...(situation.effect.dilemmaEffect
+            ? { dilemmaEffect: situation.effect.dilemmaEffect }
+            : {}),
+        }
+      : null,
+    // So the political scales can read which answer was for the common good,
+    // before the dilemma itself has been resolved.
+    dilemma:
+      situation?.kind === "dilemma" && situation.effect.dilemmaEffect
+        ? { commonGood: situation.effect.dilemmaEffect.commonGood, carried: null }
+        : null,
+    modifiers,
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
       const submitted = row.actionType !== null;
@@ -575,6 +616,26 @@ export async function saveYear(
     ...after.summary,
     ...input.extraSummary,
     era: after.world.era,
+    // The card the year was lived under: public since the year opened.
+    ...(after.situation
+      ? {
+          situation: {
+            id: after.situation.id,
+            kind: after.situation.kind,
+            title: after.situation.title ?? null,
+            ...(after.situation.kind === "condition"
+              ? {
+                  effects: conditionSummary({
+                    foodMult: after.conditions?.foodMultiplier,
+                    workMult: after.conditions?.workMultiplier,
+                    exploreChanceMult: after.conditions?.discoveryMultiplier,
+                    restRiskMult: after.conditions?.restRiskMultiplier,
+                  }),
+                }
+              : {}),
+          },
+        }
+      : {}),
     population: { start: livingAtStart, deaths, births: births.length, end: livingAtEnd },
     // Who discovered what: public, for the chronicle to name.
     discoveries: (after.discoveries ?? []).map(({ lineageId, kind }) => ({ lineageId, kind })),
@@ -603,6 +664,7 @@ export async function saveYear(
     floorStatus: (after.world.yearsBelowFloor ?? 0) > 0 ? ("below" as const) : ("above" as const),
     highestEraReached: Math.max(after.world.highestEra ?? 1, after.world.era),
     accumulatedIndustry: after.world.accumulatedIndustry ?? 0,
+    warnedEvents: [...(after.world.warnedEvents ?? [])],
   };
 
   // Attrition comes before a cataclysm in the year, and is saved first.
@@ -614,6 +676,31 @@ export async function saveYear(
   }
   if (after.cataclysm) {
     await tx.insert(cataclysms).values({ worldId, year, ...after.cataclysm });
+  }
+  if (after.windfall) {
+    await tx
+      .insert(windfalls)
+      .values({ worldId, year, type: after.windfall.type, endsYear: after.windfall.endsYear })
+      .onConflictDoNothing();
+  }
+  // Whatever this year left behind for the years to come.
+  await saveModifiers(tx, { worldId, year, modifiers: after.modifiers ?? [] });
+  // How the year's dilemma came out, now that it is over.
+  const split = after.summary.dilemma as (DilemmaSplit & Record<string, unknown>) | undefined;
+  if (split) {
+    const { counts, shares, carried, commonGood, commonGoodCarried, goldPaid } = split;
+    await saveDilemmaSplit(tx, {
+      worldId,
+      year,
+      split: {
+        counts,
+        shares,
+        carried,
+        commonGood,
+        commonGoodCarried,
+        goldPaid: goldPaid ?? false,
+      },
+    });
   }
 
   let newWorld: SavedYear["newWorld"] = null;

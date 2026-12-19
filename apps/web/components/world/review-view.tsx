@@ -1,3 +1,4 @@
+import { DilemmaResult } from "../turn/panels";
 import Link from "next/link";
 import { goldLine } from "../../lib/skills";
 import {
@@ -127,6 +128,37 @@ export function ReviewView({
           </p>
         )}
 
+        {review.die_off?.you && (
+          <div
+            role="group"
+            aria-label="Your survival in the die-off"
+            className="mt-4 rounded-md border border-stone-700 p-3 text-sm"
+          >
+            <p className="font-medium text-stone-100">
+              {review.die_off.you.survived
+                ? "You came through the die-off."
+                : "The die-off took you."}
+            </p>
+            <dl className="mt-2 grid grid-cols-2 gap-3">
+              <div>
+                <dt className="text-xs text-stone-400">Your survival score</dt>
+                <dd className="text-xl font-semibold tabular-nums">
+                  {review.die_off.you.survival_score}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-400">The cut-off for you</dt>
+                <dd className="text-xl font-semibold tabular-nums">{review.die_off.you.cut_off}</dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-stone-500">
+              Out of 100. Your score is your own roll; the cut-off is how much risk you carried that
+              year, from what you did, the turns you missed and the skill you held. A score at or
+              above the cut-off survives.
+            </p>
+          </div>
+        )}
+
         {(you.outcome === "lived" || you.outcome === "died") &&
           you.goals &&
           you.goals.length > 0 && (
@@ -159,10 +191,60 @@ export function ReviewView({
         )}
       </section>
 
+      {review.situation && (review.situation.kind !== "quiet" || review.situation.title) && (
+        <section
+          aria-labelledby="situation-review-heading"
+          className="rounded-lg border border-stone-800 p-5"
+        >
+          <h2 id="situation-review-heading" className="text-sm text-stone-400">
+            {review.situation.kind === "dilemma"
+              ? "That year's dilemma"
+              : review.situation.kind === "condition"
+                ? "That year's condition"
+                : "That year"}
+          </h2>
+          {review.situation.kind !== "dilemma" && (
+            <p className="mt-1 text-lg font-semibold">{review.situation.title}</p>
+          )}
+          {review.situation.kind === "condition" && (
+            <ul className="mt-2 space-y-1 text-sm text-amber-200">
+              {review.situation.effects.map((effect) => (
+                <li key={effect}>{effect}</li>
+              ))}
+            </ul>
+          )}
+          {review.situation.dilemma && (
+            <div className="mt-2">
+              {review.situation.dilemma.split ? (
+                <DilemmaResult
+                  title={review.situation.title}
+                  options={review.situation.dilemma.options}
+                  split={review.situation.dilemma.split}
+                  yourAnswer={review.situation.dilemma.your_answer}
+                />
+              ) : (
+                <p className="text-sm text-stone-400">{review.situation.title}</p>
+              )}
+              {review.situation.dilemma.your_answer === null &&
+                (you.outcome === "lived" || you.outcome === "died") && (
+                  <p className="mt-2 text-xs text-stone-500">You did not answer.</p>
+                )}
+            </div>
+          )}
+        </section>
+      )}
+
       <section aria-labelledby="world-heading" className="rounded-lg border border-stone-800 p-5">
         <h2 id="world-heading" className="text-sm text-stone-400">
           The world that year
         </h2>
+        {review.die_off && (
+          <p className="mt-2 text-sm">
+            <Link href={`/attrition/${review.die_off.id}`} className="underline underline-offset-4">
+              See how that year&rsquo;s die-off was worked out
+            </Link>
+          </p>
+        )}
         <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
           {(
             [

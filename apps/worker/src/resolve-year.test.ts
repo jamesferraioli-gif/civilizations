@@ -339,7 +339,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("resolving a year", () => {
         YEAR,
       );
       expect(result).toMatchObject({ status: "resolved", year: YEAR, nextYear: YEAR + 1 });
-      expect(asked).toEqual({ worldId, year: YEAR + 1, seed: 42 });
+      // Asked for the year about to open, with the era and ruleset the draw needs.
+      expect(asked).toMatchObject({ worldId, year: YEAR + 1, seed: 42, era: 1 });
 
       expect(await world()).toMatchObject({ current_year: YEAR + 1 });
       const [row] = await database.sql`select * from year_results where year = ${YEAR}`;
