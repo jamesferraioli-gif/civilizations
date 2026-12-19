@@ -180,6 +180,8 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
         knowledge: { discoveries: 0, gained: 0, total: 3 },
         // No project exists to take the labour.
         labour: { total: 3, unspent: 3 },
+        // One region, so there is nothing to share food between.
+        shared: false,
         stability: {
           before: 60,
           after: 67.5,

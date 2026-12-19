@@ -12,6 +12,7 @@
 import {
   PROJECT_STATES,
   PROJECT_TYPES,
+  TERRAIN_TYPES,
   type PoliticsState,
   type ProjectState,
   type ProjectType,
@@ -310,13 +311,40 @@ export const regions = pgTable(
     capacity: integer("capacity").notNull(),
     discovered: boolean("discovered").notNull().default(false),
     foodReserve: doublePrecision("food_reserve").notNull().default(0),
+    // The year explorers found it. Null for a homeland, which was there from the start.
+    discoveredYear: integer("discovered_year"),
+    // Its place on the map: the homeland at 0, 0 and the others around it.
+    mapX: integer("map_x").notNull().default(0),
+    mapY: integer("map_y").notNull().default(0),
   },
   (t) => [
     unique("regions_world_id_name_key").on(t.worldId, t.name),
     // Target of the composite foreign key that keeps a character's region in its world.
     unique("regions_id_world_id_key").on(t.id, t.worldId),
     check("regions_capacity_not_negative", sql`${t.capacity} >= 0`),
+    check("regions_terrain_valid", sql`${t.terrain} in (${inList(TERRAIN_TYPES)})`),
     check("regions_food_reserve_not_negative", sql`${t.foodReserve} >= 0`),
+  ],
+);
+
+/**
+ * Which regions border which. Owned by the part "Terrain, yields and discovery".
+ * One row a pair, the lower id first. A character can migrate only along a link.
+ */
+export const regionLinks = pgTable(
+  "region_links",
+  {
+    regionAId: bigint("region_a_id", { mode: "number" })
+      .notNull()
+      .references(() => regions.id, { onDelete: "restrict" }),
+    regionBId: bigint("region_b_id", { mode: "number" })
+      .notNull()
+      .references(() => regions.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    unique("region_links_pair_key").on(t.regionAId, t.regionBId),
+    index("region_links_region_b_id_idx").on(t.regionBId),
+    check("region_links_ordered", sql`${t.regionAId} < ${t.regionBId}`),
   ],
 );
 

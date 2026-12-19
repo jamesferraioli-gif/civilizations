@@ -272,7 +272,13 @@ describe("what each event damages", () => {
       ...crowd(140, () => ({ regionId: 1 })),
       ...crowd(20, () => ({ regionId: 2 }), 1000),
     ];
-    const state = world(people, {}, [0, 0]);
+    // Two neighbouring mountain regions: a major earthquake strikes both.
+    const base = world(people, {}, [0, 0]);
+    const state = {
+      ...base,
+      regions: base.regions.map((region) => ({ ...region, terrain: "mountain" })),
+      regionLinks: [[1, 2]] as const,
+    };
     let deathsCrowded = 0;
     let deathsOpen = 0;
     for (let seed = 1; seed <= 40; seed++) {

@@ -476,6 +476,18 @@ token in that email's links. See `docs/daily-email.md`.
 Private: nothing in this table is ever returned by the API. `users.reminder_opt_in`, which
 has been there since the first migration, is the switch that turns the email off.
 
+### regions (map columns), region_links
+
+Owned by the part "Terrain, yields and discovery". Public.
+
+**regions** gains `discovered_year` (null for a homeland), and `map_x` and `map_y`: its
+place on the map, the homeland at 0, 0. `terrain` now accepts exactly `river_valley`,
+`coast`, `mountain` and `steppe`. There is no separate "fog" column: `discovered` is it,
+and a region that has not been found has no row at all.
+
+**region_links**: which regions border which. One row a pair, the lower id first. A
+character can migrate only along a link.
+
 ### projects, project_contributions
 
 Owned by the part "Project definitions and tables". Public, with one exception below.

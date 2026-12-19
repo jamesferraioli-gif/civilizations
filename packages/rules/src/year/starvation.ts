@@ -2,7 +2,7 @@ import type { Ruleset } from "../ruleset/schema";
 import { politicalEffects } from "../politics/structures";
 import { yearShortfall } from "./births";
 import type { YearStepHandler } from "./pipeline";
-import { killCharacters, livingCharacters, withSummary } from "./state";
+import { type YearState, killCharacters, livingCharacters, withSummary } from "./state";
 import { computeSurvivalScores, survivalInputs } from "./survival";
 
 /**
@@ -22,6 +22,19 @@ export function starvationToll(missingShare: number, ruleset: Ruleset): number {
   if (missingShare <= 0) return 0;
   const { starvationShare, starvationCap } = ruleset.attrition;
   return Math.min(missingShare * starvationShare, starvationCap);
+}
+
+/**
+ * How much of the hunger each region carries, by how much of its own food it
+ * went without. Undefined when the tally recorded no difference between
+ * regions: everyone shares it.
+ */
+export function hungerFactors(state: YearState): Map<number, number> | undefined {
+  const hunger = state.regionHunger;
+  if (!hunger || hunger.size <= 1) return undefined;
+  const worst = Math.max(...hunger.values());
+  if (worst <= 0) return undefined;
+  return new Map([...hunger.entries()].map(([regionId, share]) => [regionId, share / worst]));
 }
 
 export const starvation: YearStepHandler = {
@@ -56,7 +69,12 @@ export const starvation: YearStepHandler = {
       "attrition",
       ruleset,
       stream("starvation-luck-share"),
-      { causeTags: ["famine"], evenness: politics.evenHunger },
+      {
+        causeTags: ["famine"],
+        evenness: politics.evenHunger,
+        // Hunger falls where the food ran out: a region that ate has nobody starve.
+        ...(hungerFactors(state) ? { regionFactors: hungerFactors(state)! } : {}),
+      },
     ).scores;
     const keyed = scores.map((score) => {
       const draw = stream(`starvation-select.${score.id}`).next();

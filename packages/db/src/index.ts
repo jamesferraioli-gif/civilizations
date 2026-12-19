@@ -25,3 +25,4 @@ export * from "./year";
 export * from "./world-view";
 export * from "./explain";
 export * from "./projects";
+export * from "./regions";

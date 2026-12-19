@@ -1,3 +1,5 @@
+import { givesBenefit } from "../projects/engine";
+import { neighboursOf, terrainOf } from "../regions/engine";
 import { projectModifiers } from "../projects/engine";
 import { type Rng, rngFor } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
@@ -11,7 +13,13 @@ import {
 } from "./cataclysm-events";
 import { withModifier } from "./modifiers";
 import type { YearStepHandler } from "./pipeline";
-import { type YearState, livingCharacters, withSummary } from "./state";
+import {
+  type YearCharacter,
+  type YearRegion,
+  type YearState,
+  livingCharacters,
+  withSummary,
+} from "./state";
 import { applyToll } from "./survival";
 import { roundFood } from "./tally";
 
@@ -178,9 +186,12 @@ export function sawItComing(
 }
 
 /** People against what the land they know can hold: 1 is full. 0 when there is no land. */
-function crowding(state: YearState, ruleset: Ruleset) {
-  const living = livingCharacters(state);
-  const regions = state.regions.filter((region) => region.discovered);
+function crowding(state: YearState, ruleset: Ruleset, only?: readonly number[]) {
+  const regions = state.regions.filter(
+    (region) => region.discovered && (!only || only.includes(region.id)),
+  );
+  const ids = new Set(regions.map((region) => region.id));
+  const living = livingCharacters(state).filter((character) => ids.has(character.regionId));
   const room = regions.reduce((sum, region) => sum + crowdingCapacity(state, region, ruleset), 0);
   const overall = room > 0 ? living.length / room : 0;
   const byRegion = new Map<number, number>();
@@ -205,6 +216,110 @@ function regionFactors(state: YearState, result: CataclysmResult, ruleset: Rules
     factors.set(regionId, Math.min(factors.get(regionId) ?? 1, 1));
   }
   return factors;
+}
+
+/** How readily an event strikes a region's terrain. 0: never. Not named: 1. */
+export function hazardWeight(terrain: string, eventId: string, ruleset: Ruleset): number {
+  const hazards = terrainOf(terrain, ruleset).hazards as Partial<Record<string, number>>;
+  return hazards[eventId] ?? 1;
+}
+
+/**
+ * The regions a cataclysm strikes. An extinction-level event strikes every
+ * discovered region. A minor one strikes one region; a major one strikes one
+ * and up to the ruleset's number of its neighbours. The first is picked by how
+ * readily the event strikes each terrain, and more readily where more people
+ * live; a region whose terrain the event never strikes is never picked, as the
+ * first or as a neighbour. Empty when there is nowhere it can strike at all.
+ * One number is always drawn.
+ */
+export function pickAffectedRegions(
+  state: YearState,
+  result: Pick<CataclysmResult, "tier" | "type">,
+  ruleset: Ruleset,
+  rng: Rng,
+): number[] {
+  const pick = rng.next();
+  const discovered = state.regions.filter((region) => region.discovered);
+  if (result.tier === "extinction" || result.type.everywhere) {
+    return discovered.map((region) => region.id);
+  }
+  const people = new Map<number, number>();
+  for (const character of livingCharacters(state)) {
+    people.set(character.regionId, (people.get(character.regionId) ?? 0) + 1);
+  }
+  const hazard = (region: YearRegion) => hazardWeight(region.terrain, result.type.id, ruleset);
+  const weight = (region: YearRegion) => hazard(region) * ((people.get(region.id) ?? 0) + 1);
+  const total = discovered.reduce((sum, region) => sum + weight(region), 0);
+  if (total <= 0) return [];
+  let left = pick * total;
+  let first = discovered.find((region) => hazard(region) > 0)!;
+  for (const region of discovered) {
+    left -= weight(region);
+    if (left < 0) {
+      first = region;
+      break;
+    }
+  }
+  if (result.tier === "minor") return [first.id];
+  const byId = new Map(discovered.map((region) => [region.id, region]));
+  const spread = neighboursOf(state.regionLinks, first.id)
+    .map((id) => byId.get(id))
+    .filter((region): region is YearRegion => !!region && hazard(region) > 0)
+    // The likeliest ground first, then the lower id, so a replay picks the same.
+    .sort((a, b) => hazard(b) - hazard(a) || a.id - b.id)
+    .slice(0, ruleset.regions.majorSpread);
+  return [first.id, ...spread.map((region) => region.id)].sort((a, b) => a - b);
+}
+
+/**
+ * A toll that falls first on the regions struck. The dead are drawn from the
+ * people there; someone elsewhere dies only when the toll is more than the
+ * struck regions can give. Who dies within each group is decided by the shared
+ * survival selection, exactly as in any die-off.
+ */
+export function regionalToll(
+  state: YearState,
+  struck: readonly number[],
+  input: Parameters<typeof applyToll>[1],
+): ReturnType<typeof applyToll> {
+  const living = livingCharacters(state);
+  const here = living.filter((character) => struck.includes(character.regionId));
+  // Everywhere, or nowhere in particular: the ordinary toll.
+  if (here.length === living.length) return applyToll(state, input);
+  const need = input.toll * living.length;
+  if (need <= 0) return applyToll(state, input);
+  const cap = input.ruleset.risk.probabilityCap;
+  const only = (characters: readonly YearCharacter[]) => ({ ...state, characters });
+  const first =
+    here.length > 0
+      ? applyToll(only(here), { ...input, toll: Math.min(need / here.length, cap) })
+      : null;
+  const taken = first ? Math.min(need / here.length, cap) * here.length : 0;
+  const elsewhere = living.filter((character) => !struck.includes(character.regionId));
+  const spill = need - taken;
+  const second =
+    spill > Number.EPSILON && elsewhere.length > 0
+      ? applyToll(only(elsewhere), {
+          ...input,
+          toll: Math.min(spill / elsewhere.length, cap),
+          stream: (key) => input.stream(`spill.${key}`),
+        })
+      : null;
+  const fate = new Map<number, YearCharacter>();
+  for (const result of [first, second]) {
+    for (const character of result?.state.characters ?? []) fate.set(character.id, character);
+  }
+  const record = (first ?? second)!.record;
+  const deaths = (first?.record.deaths ?? 0) + (second?.record.deaths ?? 0);
+  return {
+    state: {
+      ...state,
+      characters: state.characters.map((character) => fate.get(character.id) ?? character),
+    },
+    scores: (first ?? second)!.scores,
+    record: { ...record, toll: input.toll, living: living.length, expectedDeaths: need, deaths },
+  };
 }
 
 /** What an event did, beyond who it took. All of it is public. */
@@ -234,6 +349,8 @@ export function eventDamage(
   state: YearState,
   result: CataclysmResult,
   ruleset: Ruleset,
+  /** The regions it strikes. Missing: every discovered region. */
+  struck?: readonly number[],
 ): CataclysmDamage {
   const tuning = ruleset.cataclysm.events[result.type.id];
   const softened = mitigation(state, result.type, ruleset);
@@ -244,7 +361,11 @@ export function eventDamage(
     living.length > 0
       ? living.filter((character) => character.skillId === "trade").length / living.length
       : 0;
-  const density = Math.max(1 + tuning.densityWeight * (crowding(state, ruleset).overall - 1), 0);
+  // Crowding where it strikes: twice as crowded, and an earthquake takes twice the share.
+  const density = Math.max(
+    1 + tuning.densityWeight * (crowding(state, ruleset, struck).overall - 1),
+    0,
+  );
   const trade = 1 + tuning.tradeWeight * traders;
   const built = projectModifiers(state, ruleset);
   // What the standing projects take off this kind of disaster.
@@ -291,10 +412,19 @@ export function strike(
   result: CataclysmResult,
   ruleset: Ruleset,
   stream: (key: string | number) => Rng,
+  /** The regions it strikes. Missing: picked here, by terrain and where people are. */
+  struckRegions?: readonly number[],
 ): YearState {
-  const damage = eventDamage(state, result, ruleset);
+  // Where it strikes. An extinction-level event strikes everywhere.
+  const picked = struckRegions ?? pickAffectedRegions(state, result, ruleset, stream("region"));
+  // Called with nowhere to strike: it strikes everywhere, as it did before the map.
+  const struck =
+    picked.length > 0
+      ? picked
+      : state.regions.filter((region) => region.discovered).map((region) => region.id);
+  const damage = eventDamage(state, result, ruleset, struck);
   const tuning = ruleset.cataclysm.events[result.type.id];
-  const { state: after, record } = applyToll(state, {
+  const { state: after, record } = regionalToll(state, struck, {
     toll: damage.toll,
     cause: "cataclysm",
     causeOfDeath: result.type.id,
@@ -305,12 +435,23 @@ export function strike(
     stream,
   });
   const year = state.world.year;
+  // A Granary keeps part of its region's store out of a flood. Read before
+  // anything is destroyed: a Granary lost to this flood still did its work.
+  const granaries = new Set(
+    (state.projectList ?? [])
+      .filter((project) => project.type === "granary" && givesBenefit(project, year))
+      .map((project) => project.regionId),
+  );
+  const lossIn = (regionId: number) =>
+    damage.reserveLost *
+    (granaries.has(regionId) ? ruleset.projectDefinitions.benefits.granaryFloodLoss : 1);
 
   let next: YearState = {
     ...after,
+    // Food in store is lost where it struck, and nowhere else.
     regions: after.regions.map((region) =>
-      region.discovered && damage.reserveLost > 0
-        ? { ...region, foodReserve: roundFood(region.foodReserve * (1 - damage.reserveLost)) }
+      struck.includes(region.id) && damage.reserveLost > 0
+        ? { ...region, foodReserve: roundFood(region.foodReserve * (1 - lossIn(region.id))) }
         : region,
     ),
     world: {
@@ -323,8 +464,7 @@ export function strike(
       tier: result.tier,
       type: result.type.id,
       tollPct: damage.toll,
-      // Every discovered region: with one homeland there is nowhere else to strike.
-      regionIds: state.regions.filter((region) => region.discovered).map((region) => region.id),
+      regionIds: [...struck],
       effectYears: damage.effectYears,
     },
   };
@@ -429,7 +569,9 @@ export const cataclysm: YearStepHandler = {
 
     // Nothing is recorded in a year without one: there is no risk indicator to publish.
     if (result && livingCharacters(state).length > 0) {
-      state = strike(state, result, ruleset, stream);
+      const struck = pickAffectedRegions(state, result, ruleset, stream("region"));
+      // A flood in a world of mountains: there is nowhere for it to strike.
+      if (struck.length > 0) state = strike(state, result, ruleset, stream, struck);
     }
     // What is coming, as things now stand. Kept with the world, never published.
     return {

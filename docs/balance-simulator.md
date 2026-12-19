@@ -153,6 +153,17 @@ the other way, the rest toss a coin, and a bot that missed its turn does not ans
 - One target fails: the prepared-to-unprepared ratio is 0.72. No era is now easier to
   reach than the one before it.
 
+`packages/simulator/baselines/2026-12-19/` is the same run with the map in place: land is
+found and opens around the homeland, newborns go where there is most room, each region
+feeds itself until trade, and cataclysms strike where the terrain invites them. The bots
+do not migrate and do not build, so shared projects are not measured at all.
+
+- About 54% of worlds reach the Present, in the middle case in year 297.
+- 26 of 1,000 reach Interstellar: above the 2% top of the band, though within what
+  chance alone moves it from the 19 of the run before.
+- Two targets fail besides: the prepared-to-unprepared ratio is 0.72, and the
+  Interplanetary era is again a little easier to reach than the Near Future.
+
 Run it again after any change to the rules or the ruleset, and commit the new report
 beside the old one.
 

@@ -134,6 +134,13 @@
       "when": 1797660972342,
       "tag": "0018_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797663119102,
+      "tag": "0019_regions-map",
+      "breakpoints": true
     }
   ]
 }

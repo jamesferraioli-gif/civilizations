@@ -142,6 +142,7 @@ export function playWorld(options: WorldOptions): WorldRecord {
     regressionCount: 0,
     accumulatedIndustry: 0,
   };
+  const regionLinks: [number, number][] = [];
   let regions: YearRegion[] = [
     {
       id: 1,
@@ -253,6 +254,7 @@ export function playWorld(options: WorldOptions): WorldRecord {
         skills,
         eras,
         regions,
+        regionLinks,
         characters,
         conditions: {
           foodMultiplier: condition.foodOutput,
@@ -310,6 +312,21 @@ export function playWorld(options: WorldOptions): WorldRecord {
       ...after.births.map((birth) => newborn(birth.lineageId, birth.regionId, year)),
     ];
     regions = after.regions.map((region) => ({ ...region }));
+    // Regions found this year join the map, as the worker would save them.
+    for (const found of after.newRegions ?? []) {
+      const id = regions.length + 1;
+      regions.push({
+        id,
+        name: found.name,
+        terrain: found.terrain,
+        capacity: found.capacity,
+        discovered: true,
+        foodReserve: 0,
+        mapX: found.mapX,
+        mapY: found.mapY,
+      });
+      for (const other of found.linkedRegionIds) regionLinks.push([other, id]);
+    }
     world = { ...after.world, knowledge: Math.round(after.world.knowledge) };
     // Effects that have run their course are dropped; next year's card is drawn.
     modifiers = (after.modifiers ?? []).filter((modifier) => modifier.endsYear > year);

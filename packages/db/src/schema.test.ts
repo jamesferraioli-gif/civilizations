@@ -102,7 +102,19 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "used_at",
   ],
   queue_entries: ["foresight", "id", "joined_at", "lineage_id", "projected_birth_year", "world_id"],
-  regions: ["capacity", "discovered", "food_reserve", "id", "name", "terrain", "world_id"],
+  region_links: ["region_a_id", "region_b_id"],
+  regions: [
+    "capacity",
+    "discovered",
+    "discovered_year",
+    "food_reserve",
+    "id",
+    "map_x",
+    "map_y",
+    "name",
+    "terrain",
+    "world_id",
+  ],
   ruleset_versions: ["activated_at", "active", "config", "created_at", "id", "notes", "version"],
   sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
   situations: [
@@ -477,6 +489,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0019_regions-map");
+    expect(Object.keys(await publicColumns())).not.toContain("region_links");
     expect(await rollbackLatest(sql)).toBe("0018_projects");
     expect(await rollbackLatest(sql)).toBe("0017_situations");
     expect(Object.keys(await publicColumns())).not.toContain("situations");

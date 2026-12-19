@@ -84,6 +84,24 @@ The event catalogue under `cataclysm.events`, with `cataclysm.mitigation`,
 `cataclysm.warnedTollReduction` and `cataclysm.strangeLightsChance`, is described in
 `docs/cataclysm-events.md`. All of those are placeholders.
 
+### terrain and regions
+
+The land. Described in full in `docs/regions.md`. Every value is a placeholder.
+
+| Parameter                        | Value      | Meaning                                                           |
+| -------------------------------- | ---------- | ----------------------------------------------------------------- |
+| `terrain.<type>.weight`          | 3, 2, 2, 2 | How likely a region is to be this terrain.                        |
+| `terrain.<type>.foodYield`       | 0.75 to 1  | What food from Work is multiplied by there.                       |
+| `terrain.<type>.tradeBonus`      | 1 or 1.25  | A trader's extra there.                                           |
+| `terrain.<type>.herdingBonus`    | 1 or 1.5   | A herder's extra there.                                           |
+| `terrain.<type>.room`            | 0.5 to 1   | How many it holds, as a share of what the homeland holds.         |
+| `terrain.<type>.hazards.<event>` | 0 to 3     | How readily a cataclysm strikes it. 0: never. Not named: 1.       |
+| `regions.max`                    | 8          | The most regions a world can have, the homeland included.         |
+| `regions.maxOpenedPerYear`       | 1          | The most that open in one year.                                   |
+| `regions.tradeUnlockShare`       | 0.05       | Share of the living holding Trade before regions share one store. |
+| `regions.majorSpread`            | 2          | Neighbours a major cataclysm also strikes, at most.               |
+| `regions.disasterMemoryYears`    | 10         | How far back a region's recent disasters are shown.               |
+
 ### projectDefinitions
 
 Shared projects: what each takes to build, how they are kept up, and what each gives.

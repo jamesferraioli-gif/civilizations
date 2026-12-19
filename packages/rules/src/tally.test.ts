@@ -200,8 +200,10 @@ describe("the year's tally", () => {
       const state = at(doing(300, "explore"), [1000]);
       const first = run(state);
       expect(run(state)).toEqual(first);
-      expect(first.knowledge.gained).toBe(first.knowledge.discoveries);
-      expect(first.knowledge.total).toBe(4 + first.knowledge.discoveries);
+      // Every discovery adds knowledge, but for the one that opened new land.
+      expect(first.newRegions).toHaveLength(1);
+      expect(first.knowledge.gained).toBe(first.knowledge.discoveries - 1);
+      expect(first.knowledge.total).toBe(4 + first.knowledge.discoveries - 1);
 
       const other = run({ ...state, world: { ...state.world, seed: 778 } });
       const third = run({ ...state, world: { ...state.world, seed: 779 } });
@@ -247,6 +249,8 @@ describe("the year's tally", () => {
       const sure = {
         ...ruleset,
         stoneAge: { ...ruleset.stoneAge, exploreDiscoveryChance: 1, knowledgePerDiscovery: 3 },
+        // No land to find, so every discovery is knowledge.
+        explore: { ...ruleset.explore, regionShare: 0 },
       };
       expect(run(at(doing(5, "explore"), [100]), sure).knowledge).toEqual({
         discoveries: 5,
@@ -353,6 +357,7 @@ describe("the year's tally", () => {
         "indicators",
         "knowledge",
         "labour",
+        "shared",
         "stability",
       ]);
       expect(JSON.stringify(after.summary)).not.toMatch(

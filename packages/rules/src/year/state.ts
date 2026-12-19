@@ -16,6 +16,7 @@ import type { DilemmaEffect, SituationKind } from "../situations/schema";
 import type { YearAttrition } from "./attrition";
 import type { ActiveModifier } from "./modifiers";
 import type { YearProject, YearProjectLabour } from "../projects/schema";
+import type { NewRegion } from "../regions/engine";
 
 export const YEAR_ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 export type YearActionType = (typeof YEAR_ACTION_TYPES)[number];
@@ -65,6 +66,9 @@ export interface YearRegion {
   capacity: number;
   discovered: boolean;
   foodReserve: number;
+  /** Its place on the map. Missing: the middle, where the homeland is. */
+  mapX?: number;
+  mapY?: number;
 }
 
 /** A lineage waiting to be born, in first-in first-out order. */
@@ -260,6 +264,15 @@ export interface YearState {
   /** Every movement of gold this year. The balance on each character already includes them. */
   goldEntries?: readonly GoldEntry[];
   regions: readonly YearRegion[];
+  /** Which regions border which, as pairs of region ids. Missing: none do. */
+  regionLinks?: readonly (readonly [number, number])[];
+  /** Regions found this year, to be created when the year is saved. */
+  newRegions?: readonly NewRegion[];
+  /**
+   * The share of its food each region went without this year, by region id.
+   * Private to the year's own steps: hunger falls where the food ran out.
+   */
+  regionHunger?: ReadonlyMap<number, number>;
   /** Everyone who was alive when the year began. Steps mark deaths; nobody is removed. */
   characters: readonly YearCharacter[];
   /** Lineages waiting to be born, first in line first. */

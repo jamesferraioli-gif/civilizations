@@ -1,3 +1,5 @@
+import { peopleByRegion, pickBirthRegion } from "../regions/engine";
+import { crowdingCapacity } from "./attrition";
 import type { Ruleset } from "../ruleset/schema";
 import { combinedModifiers } from "./modifiers";
 import type { YearStepHandler } from "./pipeline";
@@ -243,21 +245,32 @@ export function projectBirthYears(
 }
 
 /**
- * The births step. Newborns go to the homeland: the first discovered region.
- * Choosing between regions belongs to a later part.
+ * The births step. Each newborn goes to the discovered region with the most
+ * free room when they are placed.
  */
 export const births: YearStepHandler = {
   name: "births",
   run(state, { ruleset }) {
     const homeland = state.regions.find((region) => region.discovered);
     const admitted = homeland ? admitFromQueue(state, ruleset) : [];
+    // Each newborn goes to the region with the most free room at that moment:
+    // the count is kept up as they are placed, so they spread out.
+    const rooms = state.regions
+      .filter((region) => region.discovered)
+      .map((region) => ({
+        regionId: region.id,
+        room: crowdingCapacity(state, region, ruleset),
+      }));
+    const people = peopleByRegion(state);
+    const placed = admitted.map((entry) => {
+      const regionId = pickBirthRegion(rooms, people) ?? homeland!.id;
+      people.set(regionId, (people.get(regionId) ?? 0) + 1);
+      return { lineageId: entry.lineageId, regionId };
+    });
     return withSummary(
       {
         ...state,
-        births: [
-          ...state.births,
-          ...admitted.map((entry) => ({ lineageId: entry.lineageId, regionId: homeland!.id })),
-        ],
+        births: [...state.births, ...placed],
       },
       "births",
       {

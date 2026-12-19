@@ -88,7 +88,12 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
   async function addRegion(name: string, discovered = true) {
     const [row] = await database.sql`
       insert into regions (world_id, name, terrain, capacity, discovered)
-      values (${worldId}, ${name}, 'hills', 100, ${discovered}) returning id
+      values (${worldId}, ${name}, 'mountain', 100, ${discovered}) returning id
+    `;
+    // Every region here borders the homeland: a character can only move along a border.
+    await database.sql`
+      insert into region_links (region_a_id, region_b_id)
+      values (${homelandId}, ${Number(row!.id)})
     `;
     return Number(row!.id);
   }
