@@ -28,6 +28,8 @@ const numbersAllowed = [
   "packages/rules/src/situations/catalogue.ts",
   "packages/rules/src/situations/limits.ts",
   "packages/rules/src/year/cataclysm-events.ts",
+  // Sentences for the chronicle: wording, not formulas.
+  "packages/rules/src/chronicle/build.ts",
 ];
 
 const pureMessage =

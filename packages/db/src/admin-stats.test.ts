@@ -174,4 +174,27 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the admin's numbers", () => {
     expect(stats.flaggedNames).toEqual(["Big Ass"]);
     expect(JSON.stringify(stats)).not.toMatch(/@/);
   });
+
+  it("lists open reports by lineage, most reported first, with the latest reasons and no reporter", async () => {
+    const rude = await account("a@example.com", { name: "Rudename" });
+    const mild = await account("b@example.com", { name: "Mild" });
+    await account("c@example.com", { name: "Reporter" });
+    const report = (lineageId: number, email: string, reason: string, status = "open") =>
+      database.sql`
+        insert into lineage_reports (reporter_user_id, lineage_id, reason, status)
+        select id, ${lineageId}, ${reason}, ${status} from users where email = ${email}
+      `;
+    await report(rude!, "b@example.com", "Rude");
+    await report(rude!, "c@example.com", "Very rude");
+    await report(mild!, "c@example.com", "Not sure");
+    await report(mild!, "a@example.com", "Dealt with already", "dismissed");
+
+    const { reports } = await loadAdminStats(database.db, NOW);
+    expect(reports.open).toBe(3);
+    expect(reports.lineages).toEqual([
+      { name: "Rudename", reports: 2, reasons: expect.arrayContaining(["Rude", "Very rude"]) },
+      { name: "Mild", reports: 1, reasons: ["Not sure"] },
+    ]);
+    expect(JSON.stringify(reports)).not.toMatch(/@|Reporter/);
+  });
 });

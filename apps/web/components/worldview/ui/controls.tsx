@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import {
   RANKINGS,
   type RankingKind,
+  SEARCH_MIN_LENGTH,
   type SearchResults,
   type WorldScene,
   getPublic,
@@ -44,50 +45,69 @@ export function SearchBox({ scene }: { scene: WorldScene }) {
     // The signal cancels the request when a newer one replaces it.
     queryFn: ({ signal }) =>
       getPublic<SearchResults>(`/api/search?q=${encodeURIComponent(asked)}`, signal),
-    enabled: asked.length > 0,
+    enabled: asked.length >= SEARCH_MIN_LENGTH,
     staleTime: 30_000,
+    retry: false,
   });
-  const results = asked.length > 0 ? (query.data?.results ?? []) : [];
+  const ready = asked.length >= SEARCH_MIN_LENGTH;
+  const results = ready ? (query.data?.results ?? []) : [];
 
   return (
     <div className="relative">
       <label className="sr-only" htmlFor="world-search">
-        Find a lineage
+        Find a lineage, a project or a monument
       </label>
       <input
         id="world-search"
         type="search"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Find a lineage"
+        placeholder="Find a lineage, project or monument"
         maxLength={40}
         autoComplete="off"
         className="w-full rounded-md border border-stone-700 bg-stone-950/90 px-3 py-2 text-sm"
       />
-      {asked.length > 0 && (
+      {ready && (
         <ul
           aria-label="Search results"
           className="absolute z-20 mt-1 w-full rounded-md border border-stone-700 bg-stone-950 text-sm shadow-lg"
         >
           {query.isPending && <li className="px-3 py-2 text-stone-400">Searching…</li>}
+          {query.isError && (
+            <li role="alert" className="px-3 py-2 text-stone-400">
+              {query.error.message}
+            </li>
+          )}
           {query.isSuccess && results.length === 0 && (
-            <li className="px-3 py-2 text-stone-400">No lineage by that name.</li>
+            <li className="px-3 py-2 text-stone-400">Nothing by that name.</li>
           )}
           {results.map((hit) => (
-            <li key={hit.id}>
-              <button
-                type="button"
-                className="block w-full px-3 py-2 text-left hover:bg-stone-800"
-                onClick={() => {
-                  flyToRegion(scene, hit.region_id);
-                  useView.getState().select({ kind: "lineage", id: hit.id });
-                  setText("");
-                  setAsked("");
-                }}
-              >
-                {hit.name}
-                {hit.region_id === null && <span className="text-stone-500"> · not living</span>}
-              </button>
+            <li key={`${hit.kind}-${hit.id}`}>
+              {hit.kind === "lineage" ? (
+                <button
+                  type="button"
+                  className="block w-full px-3 py-2 text-left hover:bg-stone-800"
+                  onClick={() => {
+                    flyToRegion(scene, hit.region_id);
+                    useView.getState().select({ kind: "lineage", id: hit.id });
+                    setText("");
+                    setAsked("");
+                  }}
+                >
+                  {hit.name}
+                  {hit.region_id === null && <span className="text-stone-500"> · not living</span>}
+                </button>
+              ) : (
+                // A project opens the Projects window; a monument opens in the chronicle.
+                <a className="block px-3 py-2 hover:bg-stone-800" href={hit.link}>
+                  {hit.name}
+                  <span className="text-stone-500">
+                    {" "}
+                    · {hit.kind}
+                    {hit.region_name ? ` in ${hit.region_name}` : ""}
+                  </span>
+                </a>
+              )}
             </li>
           ))}
         </ul>

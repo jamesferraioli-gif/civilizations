@@ -156,6 +156,15 @@ export interface QueueStanding {
     is_estimate: true;
   };
   population: { living: number; cap: number };
+  /** Guesses made while waiting, and the foresight they have earned. Private to the reader. */
+  predictions?: {
+    foresight: number;
+    foresight_cap: number;
+    worth: Record<PredictionKind, number>;
+    window_years: number;
+    this_year: Prediction | null;
+    past: Prediction[];
+  };
   /** While the world is small nobody waits: POST /api/me/born starts a life now. */
   can_be_born_now?: boolean;
   last_life: {
@@ -164,6 +173,19 @@ export interface QueueStanding {
     cause_of_death: string;
     years_lived: number;
   } | null;
+}
+
+export type PredictionKind = "die_off_this_year" | "era_advance_within_10";
+
+/** One guess made from the line. */
+export interface Prediction {
+  id: number;
+  year: number;
+  kind: PredictionKind;
+  answer: boolean;
+  resolved: boolean;
+  correct: boolean | null;
+  resolves_by_year: number;
 }
 
 /** GET /api/me/review. */

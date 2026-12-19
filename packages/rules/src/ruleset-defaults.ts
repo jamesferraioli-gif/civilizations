@@ -184,6 +184,18 @@ export const RULESET_DEFAULTS = {
     goldenAge: { knowledgeMultiplier: 2, workGold: 1, years: 5 },
   },
 
+  chronicle: { monumentThreshold: 0.25 },
+  // What a right guess is worth to someone waiting to be born: places up the line.
+  // Placeholders, to be tuned.
+  foresight: {
+    perYearPrediction: 1,
+    perTenYearPrediction: 3,
+    capPerLife: 20,
+    eraWindowYears: 10,
+  },
+
+  hall: { thousandYear: { year: 1000, planetsAlive: 3 } },
+
   // Every number here is a placeholder. A hazard of 0 means that kind of
   // disaster never strikes that terrain; an event not named strikes as anywhere.
   terrain: {

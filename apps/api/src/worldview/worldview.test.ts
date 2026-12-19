@@ -414,6 +414,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world view's public data", (
       lineage_name: "elder",
       value: 9,
       region_id: homelandId,
+      world_number: expect.any(Number),
     });
     expect(text).not.toMatch(PRIVATE);
     expect((await get("/api/rankings?kind=richest")).status).toBe(400);
@@ -426,10 +427,22 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world view's public data", (
 
     const { body } = await get("/api/search?q=oak");
     expect(body.results).toEqual([
-      { kind: "lineage", id: oak, name: "Oakwood", region_id: homelandId },
-      { kind: "lineage", id: expect.any(Number), name: "Broken_oak", region_id: null },
+      {
+        kind: "lineage",
+        id: oak,
+        name: "Oakwood",
+        region_id: homelandId,
+        link: `/lineages/${oak}`,
+      },
+      {
+        kind: "lineage",
+        id: expect.any(Number),
+        name: "Broken_oak",
+        region_id: null,
+        link: expect.stringMatching(/^\/lineages\/\d+$/),
+      },
     ]);
-    expect((await get("/api/search?q=%25")).body.results).toEqual([]);
+    expect((await get("/api/search?q=%25%25")).body.results).toEqual([]);
     expect((await get("/api/search?q=_oak")).body.results).toHaveLength(1);
     expect((await get("/api/search?q=")).status).toBe(400);
   });

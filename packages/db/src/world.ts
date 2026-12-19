@@ -1,4 +1,5 @@
 import { explainYear, strainReason } from "./explain";
+import { queuePosition } from "./queue-order";
 import { type GoalView, loadGoalViews, loadGoldEntries } from "./progress";
 import {
   type PoliticsState,
@@ -20,7 +21,7 @@ import {
   strainLevel,
   structureOf,
 } from "@civ/rules";
-import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { findAttritionEvent, ownSurvival } from "./attrition-view";
 import type { Database, Executor } from "./client";
 import { type SituationView, loadModifiers, loadSituationView } from "./situations";
@@ -548,23 +549,8 @@ export async function loadQueueStanding(
     .limit(1);
   if (!entry) return { status: "not_queued" };
 
-  // First in, first out: by joining time, then by id for the same instant.
-  const [ahead] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(queueEntries)
-    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
-    .where(
-      and(
-        eq(queueEntries.worldId, world.id),
-        // Humans go before computer-run lineages, so only humans are ahead of one.
-        eq(lineages.isBot, false),
-        or(
-          lt(queueEntries.joinedAt, entry.joinedAt),
-          and(eq(queueEntries.joinedAt, entry.joinedAt), lt(queueEntries.id, entry.id)),
-        ),
-      ),
-    );
-  const position = (ahead?.count ?? 0) + 1;
+  // First in, first out, moved up by any foresight earned from right guesses.
+  const position = (await queuePosition(db, world.id, lineage.id)) ?? 1;
   const length = await queueLength(db, world.id);
   const living = await livingCount(db, world.id);
   const cap = populationCap(ruleset, world.era, world.sizedFor);

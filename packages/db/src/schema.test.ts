@@ -33,6 +33,17 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "world_id",
     "year",
   ],
+  chronicle_entries: [
+    "created_at",
+    "data",
+    "event_ref",
+    "id",
+    "kind",
+    "lineage_ids",
+    "text",
+    "world_id",
+    "year",
+  ],
   cataclysms: ["effect_years", "id", "region_ids", "tier", "toll_pct", "type", "world_id", "year"],
   character_goals: ["character_id", "completed_year", "goal_id", "id", "progress"],
   characters: [
@@ -72,7 +83,9 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "transition_size_min",
   ],
   goals: ["condition", "description", "era", "id", "retired", "reward"],
+  follows: ["created_at", "id", "lineage_id", "user_id"],
   gold_entries: ["amount", "character_id", "created_at", "id", "reason", "year"],
+  lineage_reports: ["created_at", "id", "lineage_id", "reason", "reporter_user_id", "status"],
   lineage_titles: ["created_at", "earned_year", "id", "lineage_id", "title"],
   lineages: [
     "created_at",
@@ -100,6 +113,17 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "requested_ip",
     "token_hash",
     "used_at",
+  ],
+  predictions: [
+    "answer",
+    "correct",
+    "created_at",
+    "id",
+    "kind",
+    "queue_entry_id",
+    "resolved",
+    "world_id",
+    "year",
   ],
   queue_entries: ["foresight", "id", "joined_at", "lineage_id", "projected_birth_year", "world_id"],
   region_links: ["region_a_id", "region_b_id"],
@@ -165,6 +189,16 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "reminder_opt_in",
   ],
   windfalls: ["ends_year", "id", "type", "world_id", "year"],
+  monuments: [
+    "created_at",
+    "event_ref",
+    "id",
+    "lineage_ids",
+    "region_id",
+    "toll_pct",
+    "world_id",
+    "year",
+  ],
   project_contributions: ["gold", "id", "labour", "lineage_id", "project_id", "year"],
   projects: [
     "completed_year",
@@ -179,6 +213,17 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "strength",
     "type",
     "world_id",
+  ],
+  world_archives: [
+    "cause",
+    "created_at",
+    "furthest_era",
+    "id",
+    "planets_alive",
+    "planets_settled",
+    "thousand_year",
+    "world_id",
+    "years_lasted",
   ],
   world_modifiers: ["ends_year", "id", "source", "type", "values", "world_id", "year"],
   world_situations: ["created_at", "dilemma_split", "id", "situation_id", "world_id", "year"],
@@ -489,6 +534,8 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0021_social");
+    expect(await rollbackLatest(sql)).toBe("0020_chronicle");
     expect(await rollbackLatest(sql)).toBe("0019_regions-map");
     expect(Object.keys(await publicColumns())).not.toContain("region_links");
     expect(await rollbackLatest(sql)).toBe("0018_projects");

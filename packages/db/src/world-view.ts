@@ -1,4 +1,5 @@
 import { loadYearProjects } from "./projects";
+import { queuePosition as placeInLine } from "./queue-order";
 import { sql } from "drizzle-orm";
 import type { Database } from "./client";
 
@@ -381,7 +382,7 @@ export interface LineageCard {
     years: number;
     regionId: number;
     regionName: string;
-    /** Null until skills exist. */
+    /** The name of the one skill held. Null with none. */
     skill: string | null;
     skillLevel: number | null;
   } | null;
@@ -394,7 +395,6 @@ export interface LineageCard {
     dieOffsSurvived: number;
     goalsCompleted: number;
     discoveries: number;
-    /** 0 until shared projects exist. */
     projectsContributed: number;
   };
   /** Lives already ended, newest first. */
@@ -426,11 +426,12 @@ export async function loadLineageCard(
     die_offs_survived: number;
     goals_completed: number;
     discoveries: number;
+    projects_contributed: number;
   }>(
     db,
     sql`
       select id, name, lives, longest_life, eras_witnessed, die_offs_survived,
-        goals_completed, discoveries
+        goals_completed, discoveries, projects_contributed
       from lineages where id = ${lineageId} and retired_at is null
     `,
   );
@@ -446,14 +447,17 @@ export async function loadLineageCard(
     cause_of_death: string | null;
     region_id: string;
     region_name: string;
+    skill_name: string | null;
+    skill_level: number;
   }>(
     db,
     sql`
       select c.world_id, w.number as world_number, w.current_year, c.born_year, c.died_year,
-        c.cause_of_death, c.region_id, r.name as region_name
+        c.cause_of_death, c.region_id, r.name as region_name, s.name as skill_name, c.skill_level
       from characters as c
       join worlds as w on w.id = c.world_id
       join regions as r on r.id = c.region_id
+      left join skills as s on s.id = c.skill_id
       where c.lineage_id = ${lineageId}
       order by w.number desc, c.born_year desc
     `,
@@ -482,23 +486,17 @@ export async function loadLineageCard(
 
   let queuePosition: number | null = null;
   if (!current && !at) {
-    const place = await rows<{ position: number }>(
+    const waiting = await rows<{ world_id: string }>(
       db,
       sql`
-        select (
-          select count(*)::int from queue_entries as ahead
-          join lineages as other on other.id = ahead.lineage_id
-          where ahead.world_id = mine.world_id
-            and (other.is_bot, ahead.joined_at, ahead.id)
-              <= (own.is_bot, mine.joined_at, mine.id)
-        ) as position
-        from queue_entries as mine
-        join lineages as own on own.id = mine.lineage_id
+        select mine.world_id from queue_entries as mine
         join worlds as w on w.id = mine.world_id and w.status = 'active'
         where mine.lineage_id = ${lineageId}
       `,
     );
-    queuePosition = place[0]?.position ?? null;
+    queuePosition = waiting[0]
+      ? await placeInLine(db, Number(waiting[0].world_id), lineageId)
+      : null;
   }
 
   const past = known.filter((row) => row !== current && row.died_year !== null);
@@ -519,8 +517,8 @@ export async function loadLineageCard(
           years: Math.max(0, asOfYear(current) - current.born_year),
           regionId: Number(current.region_id),
           regionName: current.region_name,
-          skill: null,
-          skillLevel: null,
+          skill: current.skill_name,
+          skillLevel: current.skill_name ? current.skill_level : null,
         }
       : null,
     queuePosition,
@@ -531,7 +529,7 @@ export async function loadLineageCard(
       dieOffsSurvived: lineage.die_offs_survived,
       goalsCompleted: lineage.goals_completed,
       discoveries: lineage.discoveries,
-      projectsContributed: 0,
+      projectsContributed: lineage.projects_contributed,
     },
     pastLives: past.map((row) => ({
       worldNumber: row.world_number,
@@ -606,13 +604,23 @@ export async function loadBurialGround(
   };
 }
 
-export const RANKING_KINDS = [
+export const RANKING_FILTERS = [
   "oldest_living",
   "longest_life",
-  "most_lives",
   "most_discoveries",
+  "most_lives",
+  "most_eras_witnessed",
+  "most_die_offs_survived",
+  "most_goals",
 ] as const;
-export type RankingKind = (typeof RANKING_KINDS)[number];
+export type RankingFilter = (typeof RANKING_FILTERS)[number];
+/** The name this list went by before there were filters. */
+export const RANKING_KINDS = RANKING_FILTERS;
+export type RankingKind = RankingFilter;
+export const RANKING_SCOPES = ["world", "all_worlds"] as const;
+export type RankingScope = (typeof RANKING_SCOPES)[number];
+/** The most rows a ranking ever returns. */
+export const RANKING_MAX = 100;
 
 export interface RankingEntry {
   lineageId: number;
@@ -620,52 +628,129 @@ export interface RankingEntry {
   value: number;
   /** Where the lineage stands now. Null when it has no living character. */
   regionId: number | null;
+  /** The world the lineage lives in, or last lived in. Null if it has never lived. */
+  worldNumber: number | null;
 }
 
-/** The top lineages of one kind, among those living in the active world. */
+/**
+ * The top lineages by one public measure.
+ *
+ * In scope `world` only lineages that have lived in that world are ranked (the
+ * world being lived, unless another is named); `all_worlds` ranks everyone. The
+ * figures are each lineage's own running record. A computer-run lineage never
+ * holds a place, and neither does one that has been removed.
+ */
 export async function loadRanking(
   db: Database,
-  kind: RankingKind,
+  filter: RankingFilter,
   limit: number,
+  options: { scope?: RankingScope; worldId?: number | null } = {},
 ): Promise<RankingEntry[]> {
+  const scope = options.scope ?? "world";
+  let worldId = options.worldId ?? null;
+  if (scope === "world" && worldId === null) {
+    const active = await rows<{ id: string }>(
+      db,
+      sql`select id from worlds where status = 'active' limit 1`,
+    );
+    if (!active[0]) return [];
+    worldId = Number(active[0].id);
+  }
   const value = {
-    oldest_living: sql`(w.current_year - c.born_year)`,
-    longest_life: sql`greatest(l.longest_life, w.current_year - c.born_year)`,
-    most_lives: sql`l.lives`,
+    oldest_living: sql`a.age`,
+    longest_life: sql`greatest(l.longest_life, coalesce(a.age, 0))`,
     most_discoveries: sql`l.discoveries`,
-  }[kind];
-  const found = await rows<{ lineage_id: string; name: string; value: number; region_id: string }>(
+    most_lives: sql`l.lives`,
+    most_eras_witnessed: sql`l.eras_witnessed`,
+    most_die_offs_survived: sql`l.die_offs_survived`,
+    most_goals: sql`l.goals_completed`,
+  }[filter];
+  const inScope =
+    scope === "all_worlds"
+      ? sql`true`
+      : filter === "oldest_living"
+        ? sql`a.world_id = ${worldId}`
+        : sql`exists (
+            select 1 from characters as c where c.lineage_id = l.id and c.world_id = ${worldId}
+          )`;
+  // The living always stand in the list; the rest only with something to show.
+  const counted =
+    filter === "oldest_living"
+      ? sql`a.lineage_id is not null`
+      : sql`(a.lineage_id is not null or (${value}) > 0)`;
+  const found = await rows<{
+    lineage_id: string;
+    name: string;
+    value: number;
+    region_id: string | null;
+    world_number: number | null;
+  }>(
     db,
     sql`
-      select l.id as lineage_id, l.name, (${value})::int as value, c.region_id
-      from characters as c
-      join worlds as w on w.id = c.world_id and w.status = 'active'
-      join lineages as l on l.id = c.lineage_id
+      with alive as (
+        select c.lineage_id, c.region_id, c.world_id, (w.current_year - c.born_year) as age
+        from characters as c
+        join worlds as w on w.id = c.world_id and w.status = 'active'
+        where c.died_year is null
+      )
+      select l.id as lineage_id, l.name, (${value})::int as value, a.region_id, (
+        select max(w.number) from characters as c
+        join worlds as w on w.id = c.world_id
+        where c.lineage_id = l.id
+      ) as world_number
+      from lineages as l
+      left join alive as a on a.lineage_id = l.id
       -- Records are for people: a computer-run lineage never holds one.
-      where c.died_year is null and not l.is_bot
+      where not l.is_bot and l.retired_at is null and ${inScope} and ${counted}
       order by value desc, l.id
-      limit ${limit}
+      limit ${Math.min(Math.max(limit, 1), RANKING_MAX)}
     `,
   );
   return found.map((row) => ({
     lineageId: Number(row.lineage_id),
     name: row.name,
     value: row.value,
-    regionId: Number(row.region_id),
+    regionId: row.region_id === null ? null : Number(row.region_id),
+    worldNumber: row.world_number,
   }));
 }
 
-export interface SearchHit {
-  kind: "lineage";
-  id: number;
-  name: string;
-  /** Where to fly to. Null when the lineage has no living character. */
-  regionId: number | null;
-}
+export const SEARCH_TYPES = ["lineages", "projects", "monuments"] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+/** The most hits of one type a search returns. */
+export const SEARCH_MAX = 20;
 
-/** Lineages whose name starts with, or failing that contains, the text. */
-export async function searchWorld(db: Database, text: string, limit: number): Promise<SearchHit[]> {
-  const escaped = text.replace(/[\\%_]/g, (char) => `\\${char}`);
+export type SearchHit =
+  | {
+      kind: "lineage";
+      id: number;
+      name: string;
+      /** Where its character stands now. Null when it has none living. */
+      regionId: number | null;
+    }
+  | {
+      kind: "project";
+      id: number;
+      name: string;
+      type: string;
+      regionId: number;
+      regionName: string;
+      state: string;
+    }
+  | {
+      kind: "monument";
+      id: number;
+      name: string;
+      year: number;
+      regionId: number | null;
+      regionName: string | null;
+    };
+
+const likeText = (text: string) => text.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+
+/** Lineages by name, whatever the case. Names that start with the text come first. */
+async function searchLineages(db: Database, text: string, limit: number): Promise<SearchHit[]> {
+  const escaped = likeText(text);
   const found = await rows<{ id: string; name: string; region_id: string | null }>(
     db,
     sql`
@@ -676,8 +761,9 @@ export async function searchWorld(db: Database, text: string, limit: number): Pr
         limit 1
       ) as region_id
       from lineages as l
-      where l.name ilike ${`%${escaped}%`} and l.retired_at is null
-      order by (l.name ilike ${`${escaped}%`}) desc, length(l.name), l.name
+      -- A removed or anonymised lineage is never found.
+      where lower(l.name) like ${`%${escaped}%`} and l.retired_at is null
+      order by (lower(l.name) like ${`${escaped}%`}) desc, length(l.name), l.name
       limit ${limit}
     `,
   );
@@ -687,6 +773,115 @@ export async function searchWorld(db: Database, text: string, limit: number): Pr
     name: row.name,
     regionId: row.region_id === null ? null : Number(row.region_id),
   }));
+}
+
+/**
+ * Projects of the world being lived, by what they are or where they stand.
+ * `names` gives each type its name in words, since the table holds only the type.
+ */
+async function searchProjects(
+  db: Database,
+  text: string,
+  limit: number,
+  names: Readonly<Record<string, string>>,
+): Promise<SearchHit[]> {
+  const lowered = text.toLowerCase();
+  const types = Object.entries(names)
+    .filter(([type, name]) => name.toLowerCase().includes(lowered) || type.includes(lowered))
+    .map(([type]) => type);
+  const ofType =
+    types.length > 0
+      ? sql`p.type in (${sql.join(
+          types.map((type) => sql`${type}`),
+          sql`, `,
+        )})`
+      : sql`false`;
+  const found = await rows<{
+    id: string;
+    type: string;
+    state: string;
+    region_id: string;
+    region_name: string;
+  }>(
+    db,
+    sql`
+      select p.id, p.type, p.state, p.region_id, r.name as region_name
+      from projects as p
+      join worlds as w on w.id = p.world_id and w.status = 'active'
+      join regions as r on r.id = p.region_id and r.discovered
+      where ${ofType} or lower(r.name) like ${`%${likeText(text)}%`}
+      order by (case when ${ofType} then 0 else 1 end), p.id desc
+      limit ${limit}
+    `,
+  );
+  return found.map((row) => ({
+    kind: "project",
+    id: Number(row.id),
+    name: names[row.type] ?? row.type,
+    type: row.type,
+    regionId: Number(row.region_id),
+    regionName: row.region_name,
+    state: row.state,
+  }));
+}
+
+/** Monuments of any world, by what they remember, where they stand, or their year. */
+async function searchMonuments(db: Database, text: string, limit: number): Promise<SearchHit[]> {
+  const escaped = `%${likeText(text)}%`;
+  const year = /^\d{1,6}$/.test(text) ? Number(text) : null;
+  const found = await rows<{
+    id: string;
+    year: number;
+    region_id: string | null;
+    region_name: string | null;
+    text: string | null;
+    world_number: number;
+  }>(
+    db,
+    sql`
+      select m.id, m.year, m.region_id, r.name as region_name, e.text, w.number as world_number
+      from monuments as m
+      join worlds as w on w.id = m.world_id
+      left join regions as r on r.id = m.region_id
+      left join chronicle_entries as e on e.world_id = m.world_id and e.year = m.year
+        and e.event_ref = m.event_ref and e.kind in ('die_off', 'cataclysm')
+      where lower(coalesce(r.name, '')) like ${escaped}
+        or lower(coalesce(e.data->>'name', e.kind, '')) like ${escaped}
+        or lower('monument') like ${escaped}
+        or m.year = ${year}::int
+      order by w.number desc, m.year desc, m.id
+      limit ${limit}
+    `,
+  );
+  return found.map((row) => ({
+    kind: "monument",
+    id: Number(row.id),
+    name: `Monument of year ${row.year}, world ${row.world_number}`,
+    year: row.year,
+    regionId: row.region_id === null ? null : Number(row.region_id),
+    regionName: row.region_name,
+  }));
+}
+
+/**
+ * Finds lineages, projects and monuments. Every hit is public already; nothing
+ * here reads an action, a dilemma answer, gold or an email address.
+ */
+export async function searchWorld(
+  db: Database,
+  text: string,
+  limit: number,
+  options: { type?: SearchType | null; projectNames?: Readonly<Record<string, string>> } = {},
+): Promise<SearchHit[]> {
+  const size = Math.min(Math.max(limit, 1), SEARCH_MAX);
+  const wanted = (type: SearchType) => !options.type || options.type === type;
+  return [
+    ...(wanted("lineages") ? await searchLineages(db, text, size) : []),
+    ...(wanted("projects") && options.projectNames
+      ? await searchProjects(db, text, size, options.projectNames)
+      : []),
+    ...(wanted("monuments") ? await searchMonuments(db, text, size) : []),
+  ];
 }
 
 export interface WorldListing {

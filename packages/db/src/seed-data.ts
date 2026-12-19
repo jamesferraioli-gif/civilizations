@@ -3,6 +3,7 @@ import { RULESET_DEFAULTS } from "@civ/rules";
 import { eq } from "drizzle-orm";
 import { renameOffensiveBots } from "./bots";
 import type { Database } from "./client";
+import { backfillWorldArchives } from "./chronicle";
 import { seedSituations } from "./situations";
 import { seedCatalogues } from "./catalogue";
 import { backfillGoals } from "./progress";
@@ -57,6 +58,8 @@ export async function seedFirstWorld(db: Database): Promise<SeedResult> {
 
   // 3. The first world and its homeland, sized from the active ruleset.
   const { ruleset } = await loadActiveRuleset(db);
+  // Worlds that ended before the hall of worlds existed get their archive now.
+  await backfillWorldArchives(db, ruleset);
   const { worldCreated, homelandCreated } = await db.transaction(async (tx) => {
     const [anyWorld] = await tx.select({ id: worlds.id }).from(worlds).limit(1);
     let createdWorld = false;

@@ -6,6 +6,7 @@ import { eraName } from "../../lib/turn";
 import { type QueueStanding, causeLabel, plural } from "../../lib/world";
 import { QueryProvider } from "../query-provider";
 import { DeadlineCountdown, useServerNow } from "../turn/deadline-countdown";
+import { Predictions } from "./predictions";
 import { type Loaded, useWorldQuery } from "./use-world";
 
 const go = (path: string) => window.location.assign(path);
@@ -182,7 +183,7 @@ export function QueueView({
         </h1>
         <p className="text-stone-400">
           Everyone waits in one line, new players and the dead alike. Births happen when a year
-          resolves, first in line first.
+          resolves, first in line first. Right guesses about what is coming move you up.
         </p>
       </header>
 
@@ -218,6 +219,8 @@ export function QueueView({
           alive means more births each year.
         </p>
       </div>
+
+      {data.predictions && <Predictions predictions={data.predictions} year={data.world.year} />}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <DeadlineCountdown

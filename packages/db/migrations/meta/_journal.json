@@ -141,6 +141,20 @@
       "when": 1797663119102,
       "tag": "0019_regions-map",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797682610977,
+      "tag": "0020_chronicle",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797684117091,
+      "tag": "0021_social",
+      "breakpoints": true
     }
   ]
 }

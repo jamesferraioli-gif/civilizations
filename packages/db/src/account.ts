@@ -55,6 +55,10 @@ export async function deleteAccount(
         .where(eq(lineages.id, lineage.id));
     }
 
+    // Who they followed and what they reported was theirs alone.
+    await tx.execute(sql`delete from follows where user_id = ${user.id}`);
+    await tx.execute(sql`delete from lineage_reports where reporter_user_id = ${user.id}`);
+    if (lineage) await tx.execute(sql`delete from follows where lineage_id = ${lineage.id}`);
     await tx.delete(sessions).where(eq(sessions.userId, user.id));
     await tx.delete(turnEmails).where(eq(turnEmails.userId, user.id));
     if (user.email) {

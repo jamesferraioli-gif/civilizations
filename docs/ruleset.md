@@ -84,6 +84,25 @@ The event catalogue under `cataclysm.events`, with `cataclysm.mitigation`,
 `cataclysm.warnedTollReduction` and `cataclysm.strangeLightsChance`, is described in
 `docs/cataclysm-events.md`. All of those are placeholders.
 
+### chronicle and hall
+
+| Parameter                        | Value | Meaning                                                               |
+| -------------------------------- | ----- | --------------------------------------------------------------------- |
+| `chronicle.monumentThreshold`    | 0.25  | An event taking more than this share of the living leaves a monument. |
+| `hall.thousandYear.year`         | 1000  | The year a world must reach for the thousand-year record.             |
+| `hall.thousandYear.planetsAlive` | 3     | And the planets it must have alive then.                              |
+
+### foresight
+
+What a right guess is worth to someone waiting to be born. Placeholders.
+
+| Parameter                        | Value | Meaning                                                          |
+| -------------------------------- | ----- | ---------------------------------------------------------------- |
+| `foresight.perYearPrediction`    | 1     | Places up the line for a right guess about the year being lived. |
+| `foresight.perTenYearPrediction` | 3     | Places for a right guess about the years ahead.                  |
+| `foresight.capPerLife`           | 20    | The most places one wait in the line can gain.                   |
+| `foresight.eraWindowYears`       | 10    | Years a guess about the years ahead covers, counting its own.    |
+
 ### terrain and regions
 
 The land. Described in full in `docs/regions.md`. Every value is a placeholder.
