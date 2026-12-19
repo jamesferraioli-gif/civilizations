@@ -71,6 +71,7 @@ const app = buildApp({
     yearDeadline: (yearStartedAt) => yearDeadline(yearStartedAt, env),
   },
   events: {
+    db,
     source: {
       // The worker announces a resolved year through Postgres, which delivers it
       // only once the year's transaction has committed. The client keeps one

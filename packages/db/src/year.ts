@@ -1,3 +1,4 @@
+import { archiveWorld, writeChronicleForYear } from "./chronicle";
 import { loadYearProjects, saveYearProjects } from "./projects";
 import {
   type PoliticsState,
@@ -17,8 +18,10 @@ import {
 } from "@civ/rules";
 import { type DilemmaSplit, applyConditionEffects, conditionSummary } from "@civ/rules";
 import { loadModifiers, loadYearSituation, saveDilemmaSplit, saveModifiers } from "./situations";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { countLineages } from "./bots";
+import { loadQueueLine } from "./queue-order";
+import { resolvePredictions } from "./predictions";
 import type { Database, Executor, Transaction } from "./client";
 import { loadEraTable, loadGoalCatalogue, loadSkillCatalogue } from "./catalogue";
 import {
@@ -37,6 +40,7 @@ import {
   windfalls,
   characters,
   lineages,
+  predictions,
   queueEntries,
   regionLinks,
   regions,
@@ -317,12 +321,10 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
     .orderBy(regions.id);
 
   // The line: humans before computer-run lineages, then first in, first out.
-  const queue = await tx
-    .select({ lineageId: queueEntries.lineageId })
-    .from(queueEntries)
-    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
-    .where(eq(queueEntries.worldId, world.id))
-    .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
+  // Foresight earned by right guesses moves its holder up; with none it is first in, first out.
+  const queue = (await loadQueueLine(tx, world.id)).map((place) => ({
+    lineageId: place.lineageId,
+  }));
 
   // This year's card, drawn when the year before resolved, and what past years left behind.
   const situation = await loadYearSituation(tx, world.id, world.year);
@@ -723,6 +725,12 @@ export async function saveYear(
     projects: after.projectList ?? [],
     labour: after.projectLabour ?? [],
   });
+  // The year becomes history: its chronicle entries and any monument, written
+  // here so a year is never published without them.
+  await writeChronicleForYear(tx, { before, after, ruleset: input.ruleset.ruleset });
+  // Guesses made from the line that this year settles, and the foresight they earn.
+  // It takes effect from next year's births: this year's line was read before the year ran.
+  await resolvePredictions(tx, { worldId, year, ruleset: input.ruleset.ruleset });
   // Whatever this year left behind for the years to come.
   await saveModifiers(tx, { worldId, year, modifiers: after.modifiers ?? [] });
   // How the year's dilemma came out, now that it is over.
@@ -751,6 +759,8 @@ export async function saveYear(
       .update(worlds)
       .set({ ...worldState, status: "ended", endedAt: input.now, finalRecord })
       .where(eq(worlds.id, worldId));
+    // Archived in the same transaction that closes it: never one without the other.
+    await archiveWorld(tx, { worldId, record: finalRecord, ruleset: input.ruleset.ruleset });
     newWorld = await openNextWorld(tx, {
       endedWorldId: worldId,
       endedYear: year,
@@ -863,6 +873,8 @@ async function openNextWorld(
     sizedFor: humans,
   });
 
+  // Guesses were about the world that ended. They go with it, and foresight starts again.
+  await tx.delete(predictions).where(eq(predictions.worldId, input.endedWorldId));
   await tx
     .update(queueEntries)
     .set({ worldId: world.id, foresight: 0, projectedBirthYear: null })
@@ -894,12 +906,7 @@ export async function refreshProjectedBirthYears(
     sizedFor?: number | null;
   },
 ): Promise<void> {
-  const waiting = await tx
-    .select({ id: queueEntries.id })
-    .from(queueEntries)
-    .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
-    .where(eq(queueEntries.worldId, input.worldId))
-    .orderBy(asc(lineages.isBot), asc(queueEntries.joinedAt), asc(queueEntries.id));
+  const waiting = await loadQueueLine(tx, input.worldId);
   if (waiting.length === 0) return;
 
   const years = projectBirthYears(

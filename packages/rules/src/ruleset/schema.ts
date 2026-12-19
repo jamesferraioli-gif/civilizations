@@ -261,6 +261,28 @@ export const rulesetSchema = z.strictObject({
     }),
   }),
 
+  chronicle: z.strictObject({
+    /** An event that takes more than this share of the living leaves a monument. */
+    monumentThreshold: fraction,
+  }),
+
+  /** What a right guess is worth to someone waiting to be born, in places up the line. */
+  foresight: z.strictObject({
+    /** For a right guess about the year being lived. */
+    perYearPrediction: z.number().int().min(0),
+    /** For a right guess about the years ahead. */
+    perTenYearPrediction: z.number().int().min(0),
+    /** The most places one wait in the line can gain. */
+    capPerLife: z.number().int().min(0),
+    /** How many years a guess about the years ahead covers, counting the year it is made. */
+    eraWindowYears: wholePositive,
+  }),
+
+  hall: z.strictObject({
+    /** The thousand-year record: reach this year with at least this many planets alive. */
+    thousandYear: z.strictObject({ year: wholePositive, planetsAlive: wholePositive }),
+  }),
+
   /** The land: what each kind of region yields and what strikes it. See docs/regions.md. */
   terrain: z.strictObject(
     Object.fromEntries(TERRAIN_TYPES.map((type) => [type, terrainType])) as Record<

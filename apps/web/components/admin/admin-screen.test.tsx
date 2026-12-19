@@ -115,6 +115,24 @@ describe("the admin window", () => {
     expect((await group("Names to look at")).getByText(/No player/)).toBeTruthy();
   });
 
+  it("lists open reports with their reasons, or says there are none", async () => {
+    show(
+      200,
+      stats({
+        reports: {
+          open: 3,
+          lineages: [{ name: "Rudename", reports: 2, reasons: ["Rude", "Very rude"] }],
+        },
+      }),
+    );
+    const reports = await group("Reports from players");
+    expect(reports.getByText("3 open reports.")).toBeTruthy();
+    expect(reports.getByRole("listitem").textContent).toBe("Rudename · 2 reports“Rude”“Very rude”");
+    cleanup();
+    show(200, stats());
+    expect((await group("Reports from players")).getByText("No open reports.")).toBeTruthy();
+  });
+
   it("shows nothing at all to anyone the server refuses", async () => {
     show(404, { code: "NOT_FOUND" });
     expect(await screen.findByText("Nothing here.")).toBeTruthy();

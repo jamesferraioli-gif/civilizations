@@ -646,8 +646,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the daily email, sent", () => {
       await database.sql`update characters set gold = 777 where id = ${ash.characterId}`;
       await sendTurnEmails(deps());
       const email = to("birch")[0]!;
-      for (const hidden of ["ash", "777", "Explore."])
-        expect(email.text, hidden).not.toContain(hidden);
+      // The link's token is random letters and digits, so it is left out of the scan:
+      // by chance it can hold any short run of digits.
+      const words = email.text.replace(/https?:\/\/\S+/g, "");
+      for (const hidden of ["ash", "777", "Explore."]) expect(words, hidden).not.toContain(hidden);
       expect(to("ash")[0]!.text).toContain("You have chosen Explore.");
     });
   });
@@ -959,15 +961,20 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the daily email, sent", () => {
         let runs = 0;
         let announce: () => void = () => {};
         let stopped = false;
+        let hold = false;
+        let release: (() => void) | null = null;
         const counting: TurnEmailDeps = {
           ...deps(),
-          // Counted where every run begins.
+          // Counted where every run begins. A run can be held there by the test.
           ruleset: async () => {
             runs++;
+            if (hold) await new Promise<void>((resolve) => (release = resolve));
             return ruleset;
           },
         };
-        const ran = (times: number) => vi.waitFor(() => expect(runs).toBe(times));
+        // A generous wait: on a busy machine a run can take longer than the default second.
+        const ran = (times: number) =>
+          vi.waitFor(() => expect(runs).toBe(times), { timeout: 15_000 });
         const stop = scheduleTurnEmails(counting, {
           everyMs: 60_000,
           onYearResolved: async (listener) => {
@@ -982,9 +989,16 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the daily email, sent", () => {
         await ran(2);
         vi.advanceTimersByTime(60_000);
         await ran(3);
-        // Two years resolving in quick succession are both answered, one after the other.
+        // Asked while a run is under way, it runs once more afterwards, so nothing is
+        // missed. The fourth run is held open here so that both asks land during it.
+        hold = true;
+        announce();
+        await ran(4);
+        await vi.waitFor(() => expect(release).not.toBeNull(), { timeout: 15_000 });
+        hold = false;
         announce();
         announce();
+        release!();
         await ran(5);
         await stop();
         expect(stopped).toBe(true);
@@ -1019,9 +1033,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the daily email, sent", () => {
         },
       );
       await player("ash");
-      await vi.waitFor(() => expect(reported).toHaveLength(1));
+      await vi.waitFor(() => expect(reported).toHaveLength(1), { timeout: 15_000 });
       announce();
-      await vi.waitFor(() => expect(to("ash")).toHaveLength(1));
+      await vi.waitFor(() => expect(to("ash")).toHaveLength(1), { timeout: 15_000 });
       await stop();
     });
   });

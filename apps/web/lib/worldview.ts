@@ -108,6 +108,8 @@ export interface LineageCardData {
     skill_level: number | null;
   } | null;
   queue_position: number | null;
+  /** For a signed-in reader. Null when signed out, and left out by an older API. */
+  viewer?: { own: boolean; following: boolean } | null;
   lives: number;
   longest_life: number;
   eras_witnessed: number;
@@ -141,6 +143,9 @@ export const RANKINGS = [
   ["longest_life", "Longest life"],
   ["most_lives", "Most lives"],
   ["most_discoveries", "Most discoveries"],
+  ["most_eras_witnessed", "Most eras witnessed"],
+  ["most_die_offs_survived", "Most die-offs survived"],
+  ["most_goals", "Most goals"],
 ] as const;
 export type RankingKind = (typeof RANKINGS)[number][0];
 
@@ -152,7 +157,32 @@ export interface Ranking {
 
 /** GET /api/search. */
 export interface SearchResults {
-  results: { kind: "lineage"; id: number; name: string; region_id: number | null }[];
+  results: {
+    kind: "lineage" | "project" | "monument";
+    id: number;
+    name: string;
+    region_id: number | null;
+    region_name?: string | null;
+    state?: string;
+    link: string;
+  }[];
+}
+
+/** The fewest letters a search needs. The server refuses fewer. */
+export const SEARCH_MIN_LENGTH = 2;
+
+/** GET /api/monuments/:id. */
+export interface MonumentData {
+  id: number;
+  world_number: number;
+  year: number;
+  region_id: number | null;
+  region_name: string | null;
+  toll_pct: number;
+  kind: string | null;
+  text: string | null;
+  lost: { lineage_id: number; name: string }[];
+  lost_count: number;
 }
 
 export class WorldViewError extends Error {

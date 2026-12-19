@@ -504,7 +504,9 @@ describe("the world view", () => {
     view();
     expect(await screen.findByText(/This browser cannot draw the 3D world/)).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Dashboard" })).toBeTruthy();
-    expect(screen.getByRole("searchbox", { name: "Find a lineage" })).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Find a lineage, a project or a monument" }),
+    ).toBeTruthy();
     expect(screen.getByRole("region", { name: "Timeline" })).toBeTruthy();
     // Finding yourself needs the 3D world to fly through.
     expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
@@ -552,7 +554,7 @@ describe("the world view", () => {
 
     it("offers a spectator the dashboard and a way to play", async () => {
       as({ signedIn: false, living: false });
-      expect(await buttons()).toEqual(["Dashboard", "Projects", "Regions"]);
+      expect(await buttons()).toEqual(["Dashboard", "Projects", "Regions", "Chronicle"]);
       expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/sign-in");
     });
 
@@ -565,6 +567,7 @@ describe("the world view", () => {
         "Dashboard",
         "Projects",
         "Regions",
+        "Chronicle",
         "You",
       ]);
     });
@@ -578,6 +581,7 @@ describe("the world view", () => {
         "Dashboard",
         "Projects",
         "Regions",
+        "Chronicle",
         "You",
       ]);
     });

@@ -10,6 +10,8 @@
  * docs/schema.md describes every table and which columns are private.
  */
 import {
+  CHRONICLE_KINDS,
+  type ChronicleKind,
   PROJECT_STATES,
   PROJECT_TYPES,
   TERRAIN_TYPES,
@@ -1015,5 +1017,196 @@ export const projectContributions = pgTable(
     check("project_contributions_labour_not_negative", sql`${t.labour} >= 0`),
     check("project_contributions_gold_not_negative", sql`${t.gold} >= 0`),
     check("project_contributions_year_positive", sql`${t.year} >= 1`),
+  ],
+);
+
+/**
+ * The chronicle: the permanent public history of a world, a row an event.
+ * Owned by the part "Chronicle writer and monuments". Public, and never
+ * changed or deleted once written. `text` holds each lineage's name as it was
+ * that year, so a later rename or a deleted account does not rewrite history;
+ * `lineage_ids` is for linking. No row holds an action, a dilemma answer or gold.
+ * docs/chronicle.md gives the shape of `data` for each kind.
+ */
+export const chronicleEntries = pgTable(
+  "chronicle_entries",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    kind: text("kind").$type<ChronicleKind>().notNull(),
+    // What the entry is about, unique within its year and kind.
+    eventRef: text("event_ref").notNull(),
+    text: text("text").notNull(),
+    lineageIds: bigint("lineage_ids", { mode: "number" })
+      .array()
+      .notNull()
+      .default(sql`'{}'::bigint[]`),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // A year run again writes each entry once.
+    unique("chronicle_entries_world_year_kind_ref_key").on(t.worldId, t.year, t.kind, t.eventRef),
+    index("chronicle_entries_world_id_year_idx").on(t.worldId, t.year, t.id),
+    index("chronicle_entries_world_id_kind_idx").on(t.worldId, t.kind),
+    check("chronicle_entries_kind_valid", sql`${t.kind} in (${inList(CHRONICLE_KINDS)})`),
+    check("chronicle_entries_year_positive", sql`${t.year} >= 1`),
+  ],
+);
+
+/**
+ * A permanent memorial to an event that took more than the ruleset's share of
+ * everyone alive, listing every lineage lost. Owned by the part "Chronicle
+ * writer and monuments". Public.
+ */
+export const monuments = pgTable(
+  "monuments",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    // The die-off or cataclysm it remembers: its chronicle entry's reference.
+    eventRef: text("event_ref").notNull(),
+    regionId: bigint("region_id", { mode: "number" })
+      .notNull()
+      .references(() => regions.id, { onDelete: "restrict" }),
+    tollPct: doublePrecision("toll_pct").notNull(),
+    lineageIds: bigint("lineage_ids", { mode: "number" })
+      .array()
+      .notNull()
+      .default(sql`'{}'::bigint[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("monuments_world_year_ref_key").on(t.worldId, t.year, t.eventRef),
+    index("monuments_world_id_year_idx").on(t.worldId, t.year),
+    check("monuments_toll_pct_valid", sql`${t.tollPct} > 0 and ${t.tollPct} <= 1`),
+  ],
+);
+
+/**
+ * The final record of a world that has ended. One row a world, written in the
+ * transaction that closes it. Owned by the part "Hall of worlds". Public.
+ */
+export const worldArchives = pgTable(
+  "world_archives",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    furthestEra: integer("furthest_era").notNull(),
+    yearsLasted: integer("years_lasted").notNull(),
+    // What finished it: the cause that took the most in its last year.
+    cause: text("cause").notNull(),
+    planetsSettled: integer("planets_settled").notNull().default(0),
+    planetsAlive: integer("planets_alive").notNull().default(0),
+    // Reached year 1000 with at least three planets alive, by the ruleset's figures.
+    thousandYear: boolean("thousand_year").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("world_archives_world_id_key").on(t.worldId),
+    index("world_archives_years_lasted_idx").on(t.yearsLasted),
+    check("world_archives_years_lasted_positive", sql`${t.yearsLasted} >= 1`),
+    check(
+      "world_archives_planets_valid",
+      sql`${t.planetsSettled} >= 0 and ${t.planetsAlive} >= 0 and ${t.planetsAlive} <= ${t.planetsSettled}`,
+    ),
+  ],
+);
+
+/**
+ * Who follows which lineage. Following only changes what the follower is told
+ * in the live feed: it gives no access to anything that is not already public.
+ * Owned by the part "Public lineage card and follow". Private to the follower.
+ */
+export const follows = pgTable(
+  "follows",
+  {
+    id: id(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("follows_user_id_lineage_id_key").on(t.userId, t.lineageId),
+    index("follows_lineage_id_idx").on(t.lineageId),
+  ],
+);
+
+/**
+ * A player's report of a lineage, usually for its name. Read by the admin and
+ * by nobody else. Owned by the part "Public lineage card and follow".
+ */
+export const lineageReports = pgTable(
+  "lineage_reports",
+  {
+    id: id(),
+    reporterUserId: bigint("reporter_user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("open"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("lineage_reports_reporter_created_idx").on(t.reporterUserId, t.createdAt),
+    index("lineage_reports_status_idx").on(t.status),
+    // One open report from one player about one lineage.
+    uniqueIndex("lineage_reports_one_open_key")
+      .on(t.reporterUserId, t.lineageId)
+      .where(sql`${t.status} = 'open'`),
+    check("lineage_reports_status_valid", sql`${t.status} in ('open', 'upheld', 'dismissed')`),
+    check("lineage_reports_reason_length", sql`char_length(${t.reason}) between 1 and 500`),
+  ],
+);
+
+/**
+ * A guess made by someone waiting to be born, one a game year. A right guess
+ * moves them up the line and changes nothing else. Owned by the part "Ancestor
+ * predictions and foresight". Private to the one who made it.
+ */
+export const predictions = pgTable(
+  "predictions",
+  {
+    id: id(),
+    queueEntryId: bigint("queue_entry_id", { mode: "number" })
+      .notNull()
+      .references(() => queueEntries.id, { onDelete: "cascade" }),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "cascade" }),
+    // The game year it was made in, and the first year it is about.
+    year: integer("year").notNull(),
+    kind: text("kind").notNull(),
+    answer: boolean("answer").notNull(),
+    resolved: boolean("resolved").notNull().default(false),
+    // Null until resolved.
+    correct: boolean("correct"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("predictions_queue_entry_id_year_key").on(t.queueEntryId, t.year),
+    index("predictions_open_idx")
+      .on(t.worldId, t.year)
+      .where(sql`not ${t.resolved}`),
+    check(
+      "predictions_kind_valid",
+      sql`${t.kind} in ('die_off_this_year', 'era_advance_within_10')`,
+    ),
+    check("predictions_resolved_has_result", sql`${t.resolved} = (${t.correct} is not null)`),
   ],
 );

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { type Burial, type WorldScene, label } from "../../../lib/worldview";
 import { causeLabel, plural } from "../../../lib/world";
+import { FollowAndReport } from "../../lineage/follow-and-report";
 import { EFFECTS } from "../effects/registry";
 import { projectStateText, settlementAsset, settlementText } from "../mapping";
 import { type Selection, useView } from "../store";
@@ -85,7 +86,7 @@ export function LineageCard({
       ? `Living in ${card.life.region_name}, ${plural(card.life.years, "year")} into this life`
       : "Living",
     queued: `Waiting to be born, number ${card.queue_position} in the queue`,
-    dead: "Not living, and not in the queue",
+    dead: "Dead, and not waiting to be born",
     unborn: "Has not lived yet",
   }[card.status];
   return (
@@ -129,6 +130,7 @@ export function LineageCard({
           </ul>
         </>
       )}
+      {!at && <FollowAndReport card={card} />}
     </Panel>
   );
 }

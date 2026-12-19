@@ -11,13 +11,38 @@ import {
   loadTickHealth,
   loadYearReview,
   loadMeteorNotice,
+  type PredictionView,
+  loadPredictionStanding,
+  submitPrediction,
 } from "@civ/db";
-import { type AttritionTrigger, type RiskLevel, isOpenForBirth } from "@civ/rules";
+import {
+  type AttritionTrigger,
+  PREDICTION_KINDS,
+  type RiskLevel,
+  isOpenForBirth,
+} from "@civ/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { optionalUser } from "../auth/plugin";
 import { ACTION_LABELS } from "../turn/availability";
 import { publicSplit } from "../turn/routes";
+
+const predictionRequest = z.strictObject({
+  kind: z.enum(PREDICTION_KINDS),
+  /** True for "it will happen". */
+  answer: z.boolean(),
+});
+
+/** A guess as its maker sees it. */
+const predictionBody = (prediction: PredictionView) => ({
+  id: prediction.id,
+  year: prediction.year,
+  kind: prediction.kind,
+  answer: prediction.answer,
+  resolved: prediction.resolved,
+  correct: prediction.correct,
+  resolves_by_year: prediction.resolvesByYear,
+});
 
 type RulesetOf = Parameters<typeof loadDashboard>[1];
 
@@ -338,6 +363,42 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
       };
     });
 
+    app.post("/api/me/prediction", async (request, reply) => {
+      const body = predictionRequest.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({
+          code: "INVALID_PREDICTION",
+          message: "Choose what to guess at, and yes or no.",
+        });
+      }
+      const result = await submitPrediction(db, {
+        userId: request.user!.id,
+        kind: body.data.kind,
+        answer: body.data.answer,
+        ruleset: await deps.ruleset(),
+      });
+      if (result.status === "living") {
+        return reply.code(403).send({
+          code: "LIVING",
+          message: "Only those waiting to be born can guess at what is coming.",
+        });
+      }
+      if (result.status === "not_queued") {
+        return reply.code(403).send({
+          code: "NOT_IN_QUEUE",
+          message: "You are not in the line right now.",
+        });
+      }
+      if (result.status === "already_made") {
+        return reply.code(409).send({
+          code: "ALREADY_PREDICTED",
+          message: "You have already made this year's guess.",
+          prediction: predictionBody(result.prediction),
+        });
+      }
+      return reply.code(201).send({ prediction: predictionBody(result.prediction) });
+    });
+
     app.get("/api/me/queue", async (request, reply) => {
       const ruleset = await deps.ruleset();
       const standing = await loadQueueStanding(db, request.user!.id, ruleset);
@@ -354,6 +415,7 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         });
       }
 
+      const guesses = await loadPredictionStanding(db, request.user!.id, ruleset);
       const at = now();
       const deadline = deps.yearDeadline(standing.yearStartedAt);
       const projected = standing.projectedBirthYear;
@@ -372,6 +434,21 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
           /** Years from now until the projected birth. 0 means when this year resolves. */
           years_to_wait: projected === null ? null : projected - standing.world.year,
           is_estimate: true,
+        },
+        /**
+         * Guesses made while waiting. A right one earns foresight: places up the line.
+         * Only ever sent to the one who made them.
+         */
+        predictions: {
+          foresight: guesses?.foresight ?? 0,
+          foresight_cap: ruleset.foresight.capPerLife,
+          worth: {
+            die_off_this_year: ruleset.foresight.perYearPrediction,
+            era_advance_within_10: ruleset.foresight.perTenYearPrediction,
+          },
+          window_years: ruleset.foresight.eraWindowYears,
+          this_year: guesses?.thisYear ? predictionBody(guesses.thisYear) : null,
+          past: (guesses?.past ?? []).map(predictionBody),
         },
         population: standing.population,
         /** While the world is small, nobody waits: POST /api/me/born starts a life now. */

@@ -46,7 +46,8 @@ export interface AdminStats {
   /** The daily email for the year being lived now. */
   emails: { year: number; sent: number; failed: number; pending: number } | null;
   /** People's lineage names the family-safe filter would refuse today. */
-  flaggedNames: string[];
+  flaggedNames: string[]; /** Reports players have sent that nobody has dealt with, most-reported lineage first. */
+  reports: { open: number; lineages: { name: string; reports: number; reasons: string[] }[] };
 }
 
 const RECENT_YEARS = 7;
@@ -183,6 +184,24 @@ export async function loadAdminStats(db: Database, now: Date): Promise<AdminStat
     .filter((name) => isOffensiveLineageName(name))
     .slice(0, FLAGGED_LIMIT);
 
+  const reported = await rows<{ name: string; reports: number; reasons: string[] }>(
+    db,
+    sql`
+      select l.name, count(*)::int as reports,
+        (array_agg(r.reason order by r.created_at desc))[1:3] as reasons
+      from lineage_reports as r
+      join lineages as l on l.id = r.lineage_id
+      where r.status = 'open'
+      group by l.id, l.name
+      order by reports desc, l.id
+      limit ${FLAGGED_LIMIT}
+    `,
+  );
+  const [openReports] = await rows<{ open: number }>(
+    db,
+    sql`select count(*)::int as open from lineage_reports where status = 'open'`,
+  );
+
   return {
     generatedAt: now.toISOString(),
     world: world
@@ -234,5 +253,13 @@ export async function loadAdminStats(db: Database, now: Date): Promise<AdminStat
         ? null
         : { year, sent: n(emails?.sent), failed: n(emails?.failed), pending: n(emails?.pending) },
     flaggedNames,
+    reports: {
+      open: n(openReports?.open),
+      lineages: reported.map((row) => ({
+        name: row.name,
+        reports: n(row.reports),
+        reasons: row.reasons ?? [],
+      })),
+    },
   };
 }

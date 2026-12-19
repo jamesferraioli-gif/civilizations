@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { YearReview } from "../../../lib/world";
 import { AdminScreen } from "../../admin/admin-screen";
+import { ChronicleScreen, HallScreen } from "../../chronicle/chronicle-screen";
 import { ProfileScreen } from "../../lineage/profile-screen";
 import { ProjectsScreen } from "../../projects/projects-screen";
 import { RegionsScreen } from "../../regions/regions-screen";
@@ -29,6 +30,8 @@ export const PANELS = [
   "dashboard",
   "projects",
   "regions",
+  "chronicle",
+  "hall",
   "profile",
   "admin",
 ] as const;
@@ -42,6 +45,8 @@ export const PANEL_TITLES: Record<PanelId, string> = {
   dashboard: "Dashboard",
   projects: "Shared projects",
   regions: "Regions",
+  chronicle: "Chronicle",
+  hall: "Hall of worlds",
   profile: "Your lineage",
   admin: "Admin",
 };
@@ -55,6 +60,8 @@ const BUTTON_LABELS: Record<PanelId, string> = {
   dashboard: "Dashboard",
   projects: "Projects",
   regions: "Regions",
+  chronicle: "Chronicle",
+  hall: "Hall",
   profile: "You",
   admin: "Admin",
 };
@@ -110,6 +117,10 @@ export function panelNavigator(open: (next: PanelState) => void) {
         return open({ panel: "projects", year: null });
       case "/regions":
         return open({ panel: "regions", year: null });
+      case "/chronicle":
+        return open({ panel: "chronicle", year: null });
+      case "/hall":
+        return open({ panel: "hall", year: null });
       case "/skills":
         return open({ panel: "skills", year: null });
       case "/me":
@@ -148,7 +159,7 @@ export function PanelButtons({
   if (live && viewer.signedIn) buttons.push(viewer.living ? "turn" : "queue");
   if (live && viewer.signedIn && viewer.living) buttons.push("skills");
   if (viewer.signedIn) buttons.push("review");
-  if (live) buttons.push("dashboard", "projects", "regions");
+  if (live) buttons.push("dashboard", "projects", "regions", "chronicle");
   if (viewer.signedIn) buttons.push("profile");
   if (viewer.signedIn && viewer.admin) buttons.push("admin");
   return (
@@ -273,6 +284,10 @@ export function PanelContent({
       return <ProjectsScreen />;
     case "regions":
       return <RegionsScreen />;
+    case "chronicle":
+      return <ChronicleScreen />;
+    case "hall":
+      return <HallScreen />;
     case "skills":
       return <SkillsScreen navigate={navigate} />;
     case "profile":

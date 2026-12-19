@@ -9,10 +9,10 @@ import { buildApp } from "../app";
 const databaseUrl = process.env.DATABASE_URL;
 
 /** Reads an event stream until `count` events have arrived, or time runs out. */
-async function readEvents(response: Response, count: number, timeoutMs = 4000) {
+async function readEvents(response: Response, count: number, timeoutMs = 4000, keepHello = false) {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
-  const events: { event: string; data: unknown }[] = [];
+  const events: { event: string; data: unknown; id?: number }[] = [];
   let buffer = "";
   const deadline = Date.now() + timeoutMs;
 
@@ -28,8 +28,12 @@ async function readEvents(response: Response, count: number, timeoutMs = 4000) {
       const block = buffer.slice(0, end);
       buffer = buffer.slice(end + 2);
       const event = /^event: (.*)$/m.exec(block)?.[1];
+      const id = /^id: (.*)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1];
-      if (event && data) events.push({ event, data: JSON.parse(data) });
+      // Every stream opens with hello. It has a test of its own; the rest look past it.
+      if (event && data && (event !== "hello" || keepHello)) {
+        events.push({ event, data: JSON.parse(data), ...(id ? { id: Number(id) } : {}) });
+      }
     }
   }
   await reader.cancel();

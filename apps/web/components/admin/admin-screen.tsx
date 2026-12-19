@@ -35,6 +35,8 @@ export interface AdminStats {
   };
   emails: { year: number; sent: number; failed: number; pending: number } | null;
   flaggedNames: string[];
+  /** Left out by an API from before reports existed. */
+  reports?: { open: number; lineages: { name: string; reports: number; reasons: string[] }[] };
 }
 
 type Loaded = { status: "ok"; stats: AdminStats } | { status: "denied" };
@@ -327,6 +329,33 @@ export function AdminScreen({ now = () => Date.now() }: { now?: () => number }) 
               {stats.flaggedNames.map((name) => (
                 <li key={name} className="rounded border border-amber-800 px-2 py-1">
                   {name}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Group>
+
+      <Group title="Reports from players">
+        {!stats.reports || stats.reports.open === 0 ? (
+          <p className="text-sm text-stone-400">No open reports.</p>
+        ) : (
+          <>
+            <p className="text-sm text-amber-200">
+              {count(stats.reports.open)} open {stats.reports.open === 1 ? "report" : "reports"}.
+            </p>
+            <ul aria-label="Reported lineages" className="space-y-2 text-sm">
+              {stats.reports.lineages.map((row) => (
+                <li key={row.name} className="rounded border border-amber-800 px-2 py-1">
+                  <span className="font-medium">{row.name}</span>{" "}
+                  <span className="text-stone-400">
+                    · {row.reports} {row.reports === 1 ? "report" : "reports"}
+                  </span>
+                  {row.reasons.map((reason, index) => (
+                    <p key={index} className="text-stone-300">
+                      &ldquo;{reason}&rdquo;
+                    </p>
+                  ))}
                 </li>
               ))}
             </ul>

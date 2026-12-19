@@ -5,3 +5,4 @@ export * from "./age";
 export * from "./lineage-name";
 export * from "./schedule";
 export * from "./world-view";
+export * from "./social";

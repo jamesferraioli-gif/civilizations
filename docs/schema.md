@@ -476,6 +476,45 @@ token in that email's links. See `docs/daily-email.md`.
 Private: nothing in this table is ever returned by the API. `users.reminder_opt_in`, which
 has been there since the first migration, is the switch that turns the email off.
 
+### follows, lineage_reports, predictions
+
+`docs/social.md` has the detail.
+
+**follows** (owned by "Public lineage card and follow"): who follows which lineage, one
+row a pair. Private to the follower. Removed with either account.
+
+**lineage_reports** (same owner): a player's report of a lineage. `reason`, and `status`
+(`open`, `upheld` or `dismissed`). One open report from one player about one lineage.
+Read by the admin only.
+
+**predictions** (owned by "Ancestor predictions and foresight"): a guess made from the
+line, one a queue entry a game year. `year` is the year it was made in, `kind` what it is
+about, `answer` true for "it will happen". `resolved` and `correct` are set when the
+year's resolution settles it. Private to its maker. Removed with the queue entry.
+
+`queue_entries.foresight` is the places up the line earned by right guesses.
+
+Migration `0021_social` also adds a trigram index on lineage names for search. It is
+written by hand in the migration and is not described in the schema file.
+
+### chronicle_entries, monuments, world_archives
+
+Public, and never changed once written. `docs/chronicle.md` has the detail.
+
+**chronicle_entries** (owned by "Chronicle writer and monuments"): one event of one year.
+`kind`, `event_ref` (what it is about, unique within its year and kind), `text` (a plain
+sentence with every lineage named as it was that year), `lineage_ids` (for linking) and
+`data` (the figures, by kind). No row holds an action, a dilemma answer or gold.
+
+**monuments** (same owner): a memorial to an event that took more than the ruleset's
+share of everyone alive. `event_ref` matches its chronicle entry; `region_id` is where it
+stands; `toll_pct` is deaths against the living before the event; `lineage_ids` is every
+lineage lost.
+
+**world_archives** (owned by "Hall of worlds"): the final record of an ended world, one
+row a world: `furthest_era`, `years_lasted`, `cause`, `planets_settled`, `planets_alive`
+and `thousand_year`.
+
 ### regions (map columns), region_links
 
 Owned by the part "Terrain, yields and discovery". Public.
