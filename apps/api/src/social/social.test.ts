@@ -743,11 +743,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))(
           found: "knowledge",
         });
 
-        const started = Date.now();
+        // The stream is read for five seconds at most, so getting all four is the time limit.
         const { events } = await listen(4, {
           trigger: () => announce({ worldId, year: YEAR, nextYear: YEAR + 1 }),
         });
-        expect(Date.now() - started).toBeLessThan(5000);
         expect(events.map((event) => [event.event, event.id])).toEqual([
           ["hello", undefined],
           ["chronicle", first],
