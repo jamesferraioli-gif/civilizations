@@ -15,6 +15,7 @@ export default async function WorldPage() {
   const viewer = {
     signedIn: !!me,
     living: !!me?.hasLineage && (await hasLivingCharacter({ whenUnsure: true })),
+    admin: me?.admin === true,
   };
   return (
     <main className="mx-auto min-h-screen max-w-[1500px] px-4 pb-20 pt-6 sm:px-6 sm:pb-6">

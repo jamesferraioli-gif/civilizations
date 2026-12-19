@@ -19,6 +19,7 @@ const env = (overrides: Partial<ServerEnv> = {}): ServerEnv => ({
   sentryTest: false,
   opsToken: null,
   tickHeartbeatUrl: null,
+  adminEmails: [],
   ...overrides,
 });
 

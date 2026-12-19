@@ -54,6 +54,7 @@ const app = buildApp({
     appUrl: env.appUrl,
     mailer,
     google: env.google ? googleClient(env.google) : null,
+    adminEmails: env.adminEmails,
   },
   blockedLineageNames: () =>
     getActiveRuleset(db).then((active) => active.ruleset.lineage.blockedNames),

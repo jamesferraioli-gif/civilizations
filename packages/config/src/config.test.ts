@@ -251,4 +251,12 @@ describe("monitoring settings", () => {
     );
     expect(() => loadEnv({ OPS_TOKEN: "short" })).toThrowError(/OPS_TOKEN/);
   });
+
+  it("reads the admin addresses as a tidy, lowercased list, and nobody when blank", () => {
+    expect(loadEnv({}).adminEmails).toEqual([]);
+    expect(loadEnv({ ADMIN_EMAILS: "  " }).adminEmails).toEqual([]);
+    expect(
+      loadEnv({ ADMIN_EMAILS: " Boss@Example.com , second@example.com,, " }).adminEmails,
+    ).toEqual(["boss@example.com", "second@example.com"]);
+  });
 });

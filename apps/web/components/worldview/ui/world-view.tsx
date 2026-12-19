@@ -164,7 +164,7 @@ export function WorldView({ worldId, allowDebug, viewer = SPECTATOR }: WorldView
               {/* On a phone these sit at the bottom, so the search box has the top to itself. */}
               {/* On a phone a bar along the bottom of the screen, like an app's, always in
                   reach above any window. On larger screens, top right of the view. */}
-              <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-1 overflow-x-auto border-t border-stone-800 bg-stone-950/95 px-2 py-2 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-3 sm:justify-end sm:gap-2 sm:border-0 sm:bg-transparent sm:p-0">
+              <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-center-safe gap-1 overflow-x-auto border-t border-stone-800 bg-stone-950/95 px-2 py-2 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-3 sm:justify-end sm:gap-2 sm:border-0 sm:bg-transparent sm:p-0">
                 <p
                   data-testid="zoom-level"
                   className="hidden rounded-md bg-stone-950/90 px-2 py-1 text-xs text-stone-200 sm:block"

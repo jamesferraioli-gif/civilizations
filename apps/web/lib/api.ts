@@ -7,6 +7,8 @@ export interface Me {
   email: string;
   hasLineage: boolean;
   lineage: { name: string } | null;
+  /** Present, and true, only for the owner. */
+  admin?: boolean;
 }
 
 /** A signed-in player who has named their lineage. */

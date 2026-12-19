@@ -67,6 +67,9 @@ projects:
                 sync: false
               - key: EMAIL_FROM
                 sync: false
+              # Who may open the admin window: email addresses separated by commas.
+              - key: ADMIN_EMAILS
+                sync: false
               - key: GOOGLE_CLIENT_ID
                 sync: false
               - key: GOOGLE_CLIENT_SECRET

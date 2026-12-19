@@ -68,6 +68,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
         appUrl: "https://play.example.com",
         mailer: null,
         google: null,
+        adminEmails: ["boss@example.com"],
         now: () => clock,
       },
       blockedLineageNames: async () => ["admin"],
@@ -464,6 +465,51 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
       const ash = await signedIn("ash@example.com");
       expect((await remove(ash.cookie)).statusCode).toBe(200);
       expect((await user(ash.userId)).email).toBeNull();
+    });
+  });
+
+  describe("the admin's numbers", () => {
+    const get = (url: string, cookie?: string) =>
+      app.inject({ url, headers: cookie ? { cookie } : {} });
+
+    it("tells only the admin that they are one", async () => {
+      const boss = await signedIn("Boss@Example.com");
+      const ash = await signedIn("ash@example.com");
+      expect((await get("/api/me", boss.cookie)).json().admin).toBe(true);
+      expect("admin" in (await get("/api/me", ash.cookie)).json()).toBe(false);
+    });
+
+    it("does not exist for anyone else, and needs a sign-in", async () => {
+      const ash = await signedIn("ash@example.com");
+      expect((await get("/api/me/admin/stats")).statusCode).toBe(401);
+      const refused = await get("/api/me/admin/stats", ash.cookie);
+      expect(refused.statusCode).toBe(404);
+      expect(refused.body).not.toMatch(/bots|humans/);
+    });
+
+    it("gives the admin the counts, and never stores them in a cache", async () => {
+      const boss = await signedIn("boss@example.com");
+      const ash = await signedIn("ash@example.com");
+      await submit(ash.cookie, { name: "Oakwood" });
+      const response = await get("/api/me/admin/stats", boss.cookie);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      const stats = response.json();
+      expect(stats.humans).toMatchObject({ accounts: 2, named: 1, waiting: 1, unnamed: 1 });
+      expect(stats.bots).toEqual({ active: 0, living: 0, waiting: 0, retired: 0 });
+      expect(stats.world).toMatchObject({ number: 1, year: 1 });
+      expect(response.body).not.toMatch(/@/);
+    });
+
+    it("stops working for an admin whose account is deleted and taken by nobody", async () => {
+      const boss = await signedIn("boss@example.com");
+      await app.inject({
+        method: "DELETE",
+        url: "/api/me",
+        headers: { cookie: boss.cookie },
+        payload: { confirm: "delete my account" },
+      });
+      expect((await get("/api/me/admin/stats", boss.cookie)).statusCode).toBe(401);
     });
   });
 });

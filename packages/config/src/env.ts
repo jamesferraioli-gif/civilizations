@@ -34,6 +34,7 @@ export const ENV_EXAMPLE_NAMES = [
   "OPS_TOKEN",
   "TICK_HEARTBEAT_URL",
   "CONTACT_EMAIL",
+  "ADMIN_EMAILS",
 ] as const;
 
 /** Variables injected by the hosting platform. Read here, never set by hand. */
@@ -87,6 +88,9 @@ const rawSchema = z.object({
   SENTRY_TEST: optional(z.enum(["0", "1"])),
   OPS_TOKEN: optional(z.string().min(24, "must be at least 24 characters")),
   TICK_HEARTBEAT_URL: optional(z.string().regex(/^https:\/\//, "must start with https://")),
+  // API only: the email addresses that may open the admin window, separated by
+  // commas. Blank means nobody can.
+  ADMIN_EMAILS: optional(z.string()),
   // Shown on the privacy and terms pages as where to write. Not a secret.
   CONTACT_EMAIL: optional(z.email("must be an email address")),
 });
@@ -142,6 +146,8 @@ export interface ServerEnv {
    * fails. A monitor (Better Stack) alerts when the ping does not come.
    */
   tickHeartbeatUrl: string | null;
+  /** Who may open the admin window, lowercased. Empty means nobody. */
+  adminEmails: readonly string[];
 }
 
 /** Environment for the API and the worker. Throws EnvError naming every problem at once. */
@@ -182,6 +188,10 @@ export function loadEnv(source: EnvSource = process.env): ServerEnv {
     sentryTest: raw.SENTRY_TEST === "1",
     opsToken: raw.OPS_TOKEN ?? null,
     tickHeartbeatUrl: raw.TICK_HEARTBEAT_URL?.replace(/\/+$/, "") ?? null,
+    adminEmails: (raw.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean),
   });
 }
 
