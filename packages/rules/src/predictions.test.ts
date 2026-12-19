@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { addForesight, foresightFor, gradePrediction, queueOrder, windowEnd } from "./predictions";
+import {
+  addForesight,
+  foresightFor,
+  gradePrediction,
+  placesFor,
+  queueOrder,
+  windowEnd,
+} from "./predictions";
 import { RULESET_DEFAULTS } from "./ruleset-defaults";
 
 const ruleset = RULESET_DEFAULTS;
@@ -60,18 +67,38 @@ describe("grading a guess about the years ahead", () => {
 });
 
 describe("foresight", () => {
-  it("is worth more for the longer guess, by the ruleset's figures", () => {
-    expect(foresightFor("die_off_this_year", ruleset)).toBe(ruleset.foresight.perYearPrediction);
-    expect(foresightFor("era_advance_within_10", ruleset)).toBe(
-      ruleset.foresight.perTenYearPrediction,
-    );
+  const { perYearPrediction, perTenYearPrediction, capPerLife } = ruleset.foresight;
+
+  it("is a share of the line, worth more for the longer guess", () => {
+    expect(foresightFor("die_off_this_year", ruleset)).toBe(perYearPrediction);
+    expect(foresightFor("era_advance_within_10", ruleset)).toBe(perTenYearPrediction);
+    for (const share of [perYearPrediction, perTenYearPrediction, capPerLife]) {
+      expect(share).toBeGreaterThan(0);
+      expect(share).toBeLessThanOrEqual(1);
+    }
   });
 
-  it("never passes the most one wait can earn", () => {
-    const cap = ruleset.foresight.capPerLife;
-    expect(addForesight(0, 3, ruleset)).toBe(3);
-    expect(addForesight(cap - 1, 3, ruleset)).toBe(cap);
-    expect(addForesight(cap, 1, ruleset)).toBe(cap);
+  it("never passes the most of the line one wait can earn", () => {
+    expect(addForesight(0, perTenYearPrediction, ruleset)).toBeCloseTo(perTenYearPrediction);
+    expect(addForesight(capPerLife - perYearPrediction, perTenYearPrediction, ruleset)).toBe(
+      capPerLife,
+    );
+    expect(addForesight(capPerLife, perYearPrediction, ruleset)).toBe(capPerLife);
+  });
+
+  it("is worth the same share of a long line as of a short one", () => {
+    // A twentieth of the line, wherever the line stands.
+    expect(placesFor(0.05, 20)).toBe(1);
+    expect(placesFor(0.05, 600)).toBe(30);
+    expect(placesFor(0.05, 60_000)).toBe(3000);
+  });
+
+  it("is worth at least one place while any is held, and nothing while none is", () => {
+    // A hundredth of ten people rounds to nothing, but a right guess still shows.
+    expect(placesFor(0.01, 10)).toBe(1);
+    expect(placesFor(0.4, 1)).toBe(1);
+    expect(placesFor(0, 500)).toBe(0);
+    expect(placesFor(0.05, 0)).toBe(0);
   });
 });
 
@@ -79,21 +106,36 @@ describe("the order of the line", () => {
   const line = (...foresight: number[]) =>
     foresight.map((value, index) => ({ name: String.fromCharCode(97 + index), foresight: value }));
   const names = (entries: { name: string }[]) => entries.map((entry) => entry.name).join("");
+  /** A line of `length`, with one holder of `share` standing last. */
+  const lastHolds = (length: number, share: number) =>
+    queueOrder([
+      ...Array.from({ length: length - 1 }, () => ({ foresight: 0, last: false })),
+      { foresight: share, last: true },
+    ]).findIndex((entry) => entry.last);
 
   it("is exactly first in, first out when nobody holds foresight", () => {
     expect(names(queueOrder(line(0, 0, 0, 0, 0)))).toBe("abcde");
   });
 
-  it("moves a holder past one person for each place of foresight", () => {
-    expect(names(queueOrder(line(0, 0, 0, 0, 3)))).toBe("aebcd");
-    expect(names(queueOrder(line(0, 0, 0, 1, 0)))).toBe("abdce");
+  it("moves a holder up by that share of the line", () => {
+    // A fifth of a line of five is one place; three fifths is three.
+    expect(names(queueOrder(line(0, 0, 0, 0, 0.2)))).toBe("abced");
+    expect(names(queueOrder(line(0, 0, 0, 0, 0.6)))).toBe("aebcd");
+  });
+
+  it("is worth the same proportion of a short line and a long one", () => {
+    // A tenth of the line, from the back, in lines of 10, 100 and 1000.
+    expect(lastHolds(10, 0.1)).toBe(8);
+    expect(lastHolds(100, 0.1)).toBe(89);
+    expect(lastHolds(1000, 0.1)).toBe(899);
   });
 
   it("stops at the front of the line", () => {
-    expect(names(queueOrder(line(0, 0, 9)))).toBe("cab");
+    expect(names(queueOrder(line(0, 0, 1)))).toBe("cab");
+    expect(lastHolds(50, 1)).toBe(0);
   });
 
   it("keeps joining order between two holders who land on the same place", () => {
-    expect(names(queueOrder(line(0, 0, 1, 2)))).toBe("acdb");
+    expect(names(queueOrder(line(0, 0, 0.25, 0.5)))).toBe("acdb");
   });
 });

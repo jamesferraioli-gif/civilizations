@@ -41,10 +41,14 @@ async function postPrediction(input: { kind: PredictionKind; answer: boolean }) 
   return response.json();
 }
 
+/** A share of the line as a percentage, with no more detail than it carries. */
+const percent = (share: number) => `${Number((share * 100).toFixed(2))}%`;
+
 /**
  * The one thing the waiting can do: guess at what is coming. One guess a game
- * year. A right guess earns foresight, which moves its holder up the line. A
- * guess changes nothing in the world.
+ * year. A right guess earns foresight: a share of the line, which moves its
+ * holder up by that share of however many are waiting. A guess changes nothing
+ * in the world.
  */
 export function Predictions({
   predictions,
@@ -69,15 +73,21 @@ export function Predictions({
         <p className="text-sm text-stone-300">
           Foresight:{" "}
           <span className="font-semibold tabular-nums">
-            {predictions.foresight} of {predictions.foresight_cap}
+            {percent(predictions.foresight)} of the line
           </span>
+          {predictions.places_now ? (
+            <span className="text-stone-400">
+              {" "}
+              · {plural(predictions.places_now, "place")} today
+            </span>
+          ) : null}
         </p>
       </div>
       <p className="text-sm text-stone-400">
-        One guess a year. A right guess moves you up the line:{" "}
-        {plural(predictions.worth.die_off_this_year, "place")} for this year&rsquo;s,{" "}
-        {plural(predictions.worth.era_advance_within_10, "place")} for the longer one. A guess
-        changes nothing in the world.
+        One guess a year. A right guess moves you up the line by a share of however many are
+        waiting: {percent(predictions.worth.die_off_this_year)} for this year&rsquo;s,{" "}
+        {percent(predictions.worth.era_advance_within_10)} for the longer one, up to{" "}
+        {percent(predictions.foresight_cap)} in one wait. A guess changes nothing in the world.
         {atCap && " You hold all the foresight one wait can earn."}
       </p>
 

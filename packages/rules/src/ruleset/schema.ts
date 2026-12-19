@@ -266,14 +266,18 @@ export const rulesetSchema = z.strictObject({
     monumentThreshold: fraction,
   }),
 
-  /** What a right guess is worth to someone waiting to be born, in places up the line. */
+  /**
+   * What a right guess is worth to someone waiting to be born, as a share of the
+   * line. A share is turned into places against the line as it stands, so it is
+   * worth as much in a line of thirty thousand as in a line of thirty.
+   */
   foresight: z.strictObject({
     /** For a right guess about the year being lived. */
-    perYearPrediction: z.number().int().min(0),
+    perYearPrediction: fraction,
     /** For a right guess about the years ahead. */
-    perTenYearPrediction: z.number().int().min(0),
-    /** The most places one wait in the line can gain. */
-    capPerLife: z.number().int().min(0),
+    perTenYearPrediction: fraction,
+    /** The most of the line one wait can gain. */
+    capPerLife: fraction,
     /** How many years a guess about the years ahead covers, counting the year it is made. */
     eraWindowYears: wholePositive,
   }),

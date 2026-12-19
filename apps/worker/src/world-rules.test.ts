@@ -761,7 +761,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the year's rules, through the wo
       await setup(QUIET);
       await people(4, "work");
       const waiting = await queued(40, "2026-12-01T00:00:00Z");
-      await database.sql`update queue_entries set foresight = 7, projected_birth_year = 99`;
+      await database.sql`update queue_entries set foresight = 0.7, projected_birth_year = 99`;
       const before = await database.sql`
         select id, lineage_id, joined_at from queue_entries order by joined_at, id
       `;
