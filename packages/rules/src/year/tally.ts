@@ -10,6 +10,7 @@ import { inTransition } from "../eras/transition";
 import { politicalEffects } from "../politics/structures";
 import { crowdingCapacity } from "./attrition";
 import { combinedModifiers } from "./modifiers";
+import { projectModifiers } from "../projects/engine";
 import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
 import {
@@ -222,6 +223,8 @@ export function tallyYear(
   // lasting effects are running (a bumper harvest, a long winter after a disaster).
   const condition = state.conditions ?? {};
   const lasting = combinedModifiers(state);
+  // What the standing shared projects change: a Granary, Walls, a University.
+  const built = projectModifiers(state, ruleset);
   // While a transition lasts, the new era's tools raise output.
   const multiplier =
     penalty *
@@ -250,7 +253,9 @@ export function tallyYear(
     const effortCost = roundFood(effort);
     const consumed = roundFood(here.length * foodPerPerson);
     const balance = roundFood(region.foodReserve + produced - effortCost - consumed);
-    const cap = roundFood(consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap);
+    const cap = roundFood(
+      consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap * built.foodCapMult,
+    );
     // Food kept beyond a few years' eating rots: a share of the excess is lost each
     // year, so a store settles at a level instead of filling without end.
     const fresh = consumed * ruleset.stoneAge.spoilFromYears;
@@ -281,7 +286,7 @@ export function tallyYear(
   );
   const discoveries = explored.discoveries.length;
   // A golden age makes every discovery worth more.
-  const gained = explored.knowledgeGained * lasting.knowledge;
+  const gained = explored.knowledgeGained * lasting.knowledge * built.knowledgeGrowthMult;
   const labour = roundFood(
     living
       .filter((character) => character.action === "build")
@@ -330,12 +335,11 @@ export function tallyYear(
     labour: { total: labour, unspent: labour },
     stability: {
       before: state.world.stability,
-      after: nextStability(
-        state.world.stability,
-        stabilityFood,
-        ruleset,
-        pressures,
-        stabilityFactors,
+      // Walls add their own steadiness on top of whatever the year did.
+      after: Math.min(
+        nextStability(state.world.stability, stabilityFood, ruleset, pressures, stabilityFactors) +
+          built.stabilityBonus,
+        ruleset.stability.max,
       ),
       changes: stabilityChanges(stabilityFood, ruleset, pressures, stabilityFactors),
     },

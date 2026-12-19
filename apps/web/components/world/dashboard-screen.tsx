@@ -1,5 +1,6 @@
 "use client";
 
+import { ProjectProgress } from "../projects/projects-screen";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { type Adoption, percent } from "../../lib/skills";
@@ -136,6 +137,16 @@ export function DashboardView({ loaded }: { loaded: Loaded<Dashboard> }) {
       <EraPanel />
 
       <Windfalls windfalls={data.windfalls ?? []} />
+      {data.meteor_warning && (
+        <p
+          role="status"
+          className="rounded-md border border-red-700 bg-red-950/40 p-3 text-sm text-red-100"
+        >
+          <span className="font-semibold">Planetary defence: a meteor is coming.</span> It lands in{" "}
+          {data.meteor_warning.in_years} {data.meteor_warning.in_years === 1 ? "year" : "years"}.
+        </p>
+      )}
+      <ProjectProgress />
 
       <RiskIndicators
         levels={data.risk_levels ?? legacyLevels(data.warnings ?? [])}

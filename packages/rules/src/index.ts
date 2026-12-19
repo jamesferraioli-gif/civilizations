@@ -23,3 +23,4 @@ export * from "./deployed-registry";
 export * from "./gold";
 export * from "./lineage-record";
 export * from "./situations";
+export * from "./projects";

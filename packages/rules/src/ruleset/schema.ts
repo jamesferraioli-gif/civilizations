@@ -1,3 +1,4 @@
+import { PROJECT_TYPES } from "../projects/schema";
 import { z } from "zod";
 
 /**
@@ -68,6 +69,15 @@ export const CATACLYSM_EVENT_IDS = [
 ] as const;
 
 /** What can be tuned about one kind of cataclysm. */
+const projectType = z.strictObject({
+  /** The first era, by number, in which it can be built. */
+  eraAvailable: wholePositive,
+  /** Years of one person's labour it takes, for each person alive when it opens. */
+  labourPerPerson: positive,
+  /** Its own smallest share of builders, when it differs from the general one. */
+  minBuilderShare: fraction.optional(),
+});
+
 const cataclysmEvent = z.strictObject({
   /** How likely it is to be the one that strikes, against the others possible in the era. */
   weight: notNegative,
@@ -233,6 +243,57 @@ export const rulesetSchema = z.strictObject({
       knowledgeMultiplier: z.number().min(1),
       workGold: z.number().int().min(0),
       years: wholePositive,
+    }),
+  }),
+
+  /**
+   * Shared projects: what each takes to build and what it gives. See
+   * docs/projects.md.
+   */
+  projectDefinitions: z.strictObject({
+    /** Labour one gold buys when it is donated. */
+    goldToLabour: positive,
+    /** The smallest share of the living who must be builders to keep finished projects up. */
+    minBuilderShare: fraction,
+    /** Strength a finished project loses in a year without enough builders, and regains in a year with. */
+    decayStep: fraction,
+    recoveryStep: fraction,
+    /** The chance a project in a struck region is destroyed, by the size of the cataclysm. */
+    destroyChance: z.strictObject({ minor: fraction, major: fraction }),
+    /** Each Colony ship needs this many times the labour of the last. */
+    colonyShipMultiplier: z.number().min(1),
+    /** Projects are sized for at least this many people. */
+    labourFloor: wholePositive,
+    types: z.strictObject(
+      Object.fromEntries(PROJECT_TYPES.map((type) => [type, projectType])) as Record<
+        (typeof PROJECT_TYPES)[number],
+        typeof projectType
+      >,
+    ),
+    benefits: z.strictObject({
+      /** Granary: the food store's cap, and the toll of famine and of drought, are multiplied by these. */
+      granaryReserveCap: z.number().min(1),
+      granaryFamineToll: fraction,
+      granaryDroughtToll: fraction,
+      /** Walls: points of stability added each year, and what the toll of unrest is multiplied by. */
+      wallsStability: notNegative,
+      wallsConflictToll: fraction,
+      /** Aqueduct: what its region can hold is multiplied by this. */
+      aqueductDensity: z.number().min(1),
+      /** Library: the share of knowledge kept through a fall. */
+      libraryKeep: fraction,
+      /** Hospital: what a plague's toll is multiplied by. */
+      hospitalPlagueToll: fraction,
+      /** University: what knowledge gained is multiplied by. */
+      universityKnowledge: z.number().min(1),
+      /** Seed vault: what the years of lost food after an extinction-level event are multiplied by. */
+      seedVaultRecovery: fraction,
+      /** Planetary defence: what a meteor's toll is multiplied by, and how many years ahead it is seen. */
+      defenceMeteorToll: fraction,
+      defenceWarningMin: wholePositive,
+      defenceWarningMax: wholePositive,
+      /** Ark: off until there are colonies to carry on from. */
+      arkEnabled: z.boolean(),
     }),
   }),
 

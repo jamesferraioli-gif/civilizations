@@ -1,3 +1,4 @@
+import { projectModifiers } from "../projects/engine";
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
 import { currentPopulationCap } from "./births";
@@ -395,13 +396,17 @@ export function sizeAttrition(
   rng: Rng,
   /** What a lasting effect multiplies the toll by: below 1 in a mild decade. */
   relief = 1,
+  /** What standing projects multiply one trigger's toll by: a Granary for famine, Walls for unrest. */
+  tollScale: Partial<Record<string, number>> = {},
 ): AttritionSize {
   const { luckMin, luckMax, stackingCap } = ruleset.attrition;
   const factors = fired.map((entry) => ({
     trigger: entry.trigger,
     imbalance: entry.imbalance,
     // A transition brings its own toll, from its era's row and rule.
-    expectedToll: entry.expectedToll ?? expectedToll(entry.trigger, entry.imbalance, era, ruleset),
+    expectedToll:
+      (entry.expectedToll ?? expectedToll(entry.trigger, entry.imbalance, era, ruleset)) *
+      (tollScale[entry.trigger] ?? 1),
     ...(entry.label ? { label: entry.label } : {}),
     ...(entry.rule ? { rule: entry.rule } : {}),
   }));
@@ -480,13 +485,18 @@ export interface YearAttrition {
  */
 export function crowdingCapacity(
   state: YearState,
-  region: { capacity: number },
+  region: { capacity: number; id?: number },
   ruleset: Ruleset,
 ): number {
   const known = state.regions.filter((candidate) => candidate.discovered).length;
-  return known > 1
-    ? region.capacity
-    : Math.max(region.capacity, currentPopulationCap(state, ruleset));
+  const room =
+    known > 1 ? region.capacity : Math.max(region.capacity, currentPopulationCap(state, ruleset));
+  // An Aqueduct lets its own region hold more before it is crowded.
+  const aqueduct =
+    region.id === undefined
+      ? 1
+      : (projectModifiers(state, ruleset).densityLimitMult.get(region.id) ?? 1);
+  return room * aqueduct;
 }
 
 /** What the triggers look at, read from the year's state after the tally. */
@@ -547,7 +557,13 @@ export function triggerState(state: YearState, ruleset: Ruleset): TriggerState {
       })),
     stability: state.world.stability,
     stabilityMax: ruleset.stability.max,
-    plagueRisk: combinedModifiers(state).plagueRisk,
+    // Sickness among newcomers spreads by crowding. Where every region has
+    // Sewers, it does not.
+    plagueRisk: state.regions
+      .filter((region) => region.discovered)
+      .every((region) => projectModifiers(state, ruleset).sewersRegions.has(region.id))
+      ? 0
+      : combinedModifiers(state).plagueRisk,
   };
 }
 
@@ -564,12 +580,17 @@ export const attrition: YearStepHandler = {
     const triggers = evaluateTriggers(triggerState(state, ruleset), ruleset, stream);
     const fired = triggers.filter((result) => result.fired);
     const lasting = combinedModifiers(state);
+    const built = projectModifiers(state, ruleset);
     const size = sizeAttrition(
       fired,
       state.world.era,
       ruleset,
       stream("attrition-luck"),
       lasting.attritionToll,
+      {
+        food_shortage_or_surplus: built.famineTollMult,
+        low_stability: built.conflictTollMult,
+      },
     );
     // The transition as the dashboard may show it: a level and what is at risk.
     const outlook = transitionOutlook(state, ruleset);

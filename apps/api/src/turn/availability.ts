@@ -70,6 +70,8 @@ export interface AvailabilityInput {
   otherRegionCount: number;
   /** The world's era. 1 is the Stone Age. */
   era: number;
+  /** How many shared projects are being built in the character's region. Missing: not known, so not checked. */
+  openProjectCount?: number;
   /** Food a year of each action gathers and uses up, beyond what everyone eats. */
   food: Record<ActionType, { gathered: number; extraUsed: number; eaten: number }>;
 }
@@ -90,10 +92,10 @@ function disabledReason(action: ActionType, input: AvailabilityInput): string | 
         ? "There is nowhere to migrate to yet. Only one region has been discovered"
         : null;
     // Nothing is built in the Stone Age. From the next era on, Build needs a
-    // project to work on; until shared projects exist it is allowed with no
-    // target, and stored as chosen.
+    // project being built in the character's own region.
     case "build":
-      return input.era < FIRST_BUILDING_ERA ? "Nothing can be built in the Stone Age" : null;
+      if (input.era < FIRST_BUILDING_ERA) return "Nothing can be built in the Stone Age";
+      return input.openProjectCount === 0 ? "Nothing is being built in your region just now" : null;
     case "work":
     case "explore":
     case "rest":
@@ -147,7 +149,8 @@ function actionFood(era: number, ruleset: Ruleset): AvailabilityInput["food"] {
 
 /** The six actions for one player's turn, each enabled or disabled with a reason. */
 export function turnAvailability(
-  turn: Pick<TurnContext, "world" | "character" | "otherRegions">,
+  turn: Pick<TurnContext, "world" | "character" | "otherRegions"> &
+    Partial<Pick<TurnContext, "openProjects">>,
   childhoodYears: number,
   ruleset: Ruleset,
 ): ActionAvailability[] {
@@ -158,5 +161,6 @@ export function turnAvailability(
     childhoodYears,
     otherRegionCount: turn.otherRegions.length,
     era: turn.world.era,
+    ...(turn.openProjects ? { openProjectCount: turn.openProjects.length } : {}),
   });
 }

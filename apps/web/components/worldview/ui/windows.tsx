@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { YearReview } from "../../../lib/world";
 import { AdminScreen } from "../../admin/admin-screen";
 import { ProfileScreen } from "../../lineage/profile-screen";
+import { ProjectsScreen } from "../../projects/projects-screen";
 import { SkillsScreen } from "../../skills/skills-screen";
 import { TurnScreen } from "../../turn/turn-screen";
 import { DashboardLoader } from "../../world/dashboard-screen";
@@ -25,6 +26,7 @@ export const PANELS = [
   "skills",
   "review",
   "dashboard",
+  "projects",
   "profile",
   "admin",
 ] as const;
@@ -36,6 +38,7 @@ export const PANEL_TITLES: Record<PanelId, string> = {
   skills: "Skills",
   review: "Last year",
   dashboard: "Dashboard",
+  projects: "Shared projects",
   profile: "Your lineage",
   admin: "Admin",
 };
@@ -47,6 +50,7 @@ const BUTTON_LABELS: Record<PanelId, string> = {
   skills: "Skills",
   review: "Last year",
   dashboard: "Dashboard",
+  projects: "Projects",
   profile: "You",
   admin: "Admin",
 };
@@ -98,6 +102,8 @@ export function panelNavigator(open: (next: PanelState) => void) {
         return open({ panel: "review", year });
       case "/dashboard":
         return open({ panel: "dashboard", year: null });
+      case "/projects":
+        return open({ panel: "projects", year: null });
       case "/skills":
         return open({ panel: "skills", year: null });
       case "/me":
@@ -136,7 +142,7 @@ export function PanelButtons({
   if (live && viewer.signedIn) buttons.push(viewer.living ? "turn" : "queue");
   if (live && viewer.signedIn && viewer.living) buttons.push("skills");
   if (viewer.signedIn) buttons.push("review");
-  if (live) buttons.push("dashboard");
+  if (live) buttons.push("dashboard", "projects");
   if (viewer.signedIn) buttons.push("profile");
   if (viewer.signedIn && viewer.admin) buttons.push("admin");
   return (
@@ -257,6 +263,8 @@ export function PanelContent({
       return <ReviewLoader year={state.year} navigate={navigate} />;
     case "dashboard":
       return <DashboardLoader />;
+    case "projects":
+      return <ProjectsScreen />;
     case "skills":
       return <SkillsScreen navigate={navigate} />;
     case "profile":

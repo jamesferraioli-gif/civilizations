@@ -121,7 +121,7 @@ describe("dashboard", () => {
     expect(screen.getByText("1,240 people living here")).toBeTruthy();
     // It asks for nothing but public totals: the world's, and each skill's share.
     expect(new Set(requested)).toEqual(
-      new Set(["/api/world/dashboard", "/api/world/adoption", "/api/world/era"]),
+      new Set(["/api/world/dashboard", "/api/world/adoption", "/api/world/era", "/api/projects"]),
     );
   });
 

@@ -153,6 +153,21 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "reminder_opt_in",
   ],
   windfalls: ["ends_year", "id", "type", "world_id", "year"],
+  project_contributions: ["gold", "id", "labour", "lineage_id", "project_id", "year"],
+  projects: [
+    "completed_year",
+    "created_at",
+    "era_available",
+    "id",
+    "labour_required",
+    "planet_id",
+    "progress",
+    "region_id",
+    "state",
+    "strength",
+    "type",
+    "world_id",
+  ],
   world_modifiers: ["ends_year", "id", "source", "type", "values", "world_id", "year"],
   world_situations: ["created_at", "dilemma_split", "id", "situation_id", "world_id", "year"],
   worlds: [
@@ -316,7 +331,12 @@ describe.skipIf(!isLocal)("core schema", () => {
       select table_name from information_schema.columns
       where table_schema = 'public' and column_name ilike '%gold%'
     `;
-    expect(goldColumns).toEqual([{ table_name: "characters" }]);
+    // A balance is kept on characters only. project_contributions.gold is what
+    // was given away: gold already spent, never anyone's to hold.
+    expect(goldColumns.map((row) => row.table_name).sort()).toEqual([
+      "characters",
+      "project_contributions",
+    ]);
     expect(await errorCode(sql`update characters set gold = -1 where id = ${characterId}`)).toBe(
       CHECK_VIOLATION,
     );
@@ -457,6 +477,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0018_projects");
     expect(await rollbackLatest(sql)).toBe("0017_situations");
     expect(Object.keys(await publicColumns())).not.toContain("situations");
     expect(await rollbackLatest(sql)).toBe("0016_age-confirmed");

@@ -2,6 +2,7 @@ import { eraCheck } from "./eras/advance";
 import { collapse } from "./eras/collapse";
 import { upkeepFloor } from "./eras/regression";
 import { politicalChange, politicalScales } from "./politics/steps";
+import { projectDestruction, projectLabour, projectSpawn, projectUpkeep } from "./projects/steps";
 import { dilemma } from "./situations/dilemma";
 import { adoption } from "./skills/adoption";
 import { attrition } from "./year/attrition";
@@ -23,6 +24,8 @@ import { windfall } from "./year/windfall";
 export function deployedRegistry(): YearStepRegistry {
   const registry = createStepRegistry();
   registerStep(registry, "tally", tally);
+  // Build labour goes into the shared projects, and finished ones complete.
+  registerStep(registry, "tally", projectLabour);
   // This year's dilemma: count the answers and apply the outcome, before
   // anything else reads the year's food and stability.
   registerStep(registry, "tally", dilemma);
@@ -33,6 +36,9 @@ export function deployedRegistry(): YearStepRegistry {
   registerStep(registry, "births", births);
   // Step 3: after births, before die-offs. Enter the next era if all three conditions hold.
   registerStep(registry, "eraCheck", eraCheck);
+  // The era's shared projects open, then the standing ones are kept up or decay.
+  registerStep(registry, "eraCheck", projectSpawn);
+  registerStep(registry, "eraCheck", projectUpkeep);
   // Hunger first, then the die-off, then sickness among whoever they left.
   registerStep(registry, "attrition", starvation);
   registerStep(registry, "attrition", attrition);
@@ -40,6 +46,8 @@ export function deployedRegistry(): YearStepRegistry {
   // Last of the year's own die-offs: a political structure drifts or breaks.
   registerStep(registry, "attrition", politicalChange);
   registerStep(registry, "cataclysmAndWindfall", cataclysm);
+  // What a cataclysm does to the buildings where it struck.
+  registerStep(registry, "cataclysmAndWindfall", projectDestruction);
   // Rolled apart from the cataclysm: a year can bring both, either or neither.
   registerStep(registry, "cataclysmAndWindfall", windfall);
   // After everything that kills: are enough left to keep the civilization going at all?

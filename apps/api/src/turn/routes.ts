@@ -16,6 +16,7 @@ import {
   type StoredAction,
   submitAction,
   type TurnContext,
+  loadOwnContributions,
 } from "@civ/db";
 import {
   type DilemmaSplit,
@@ -270,6 +271,16 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           in_years: warning.inYears,
         })),
         actions: availabilityFor(turn, childhoodYears, ruleset),
+        /** The shared projects a Build can go to: those being built in the character's region. */
+        build_targets: turn.openProjects,
+        /** What this lineage has put into each project. Their own, and nobody else's. */
+        contributions: (
+          await loadOwnContributions(db, { lineageId: turn.lineageId, worldId: turn.world.id })
+        ).map((given) => ({
+          project_id: given.projectId,
+          labour: given.labour,
+          gold: given.gold,
+        })),
         /** Where Migrate can go. */
         migrate_targets: turn.otherRegions,
       };
@@ -359,6 +370,20 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
             status: 422,
             code: "UNEXPECTED_TARGET_REGION",
             message: "Only Migrate takes a target region",
+          };
+        }
+
+        // A Build may name the project it goes to: one being built in the
+        // builder's own region. With none named, it goes to the one nearest done.
+        if (
+          action.actionType === "build" &&
+          action.targetProjectId !== null &&
+          !turn.openProjects.some((project) => project.id === action.targetProjectId)
+        ) {
+          return {
+            status: 400,
+            code: "INVALID_TARGET_PROJECT",
+            message: "That project is not being built in your region",
           };
         }
 

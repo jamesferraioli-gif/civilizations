@@ -552,23 +552,47 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
       );
     });
 
-    it("stores Build with or without a target project, once the Stone Age is over", async () => {
+    it("stores Build with or without a target, when something is being built in the region", async () => {
       const ash = await player("Ash");
       expect((await put(ash, { action_type: "build" })).statusCode).toBe(422);
       expect(await actionRows()).toHaveLength(0);
+      // Past the Stone Age, but with nothing to build yet.
       await database.sql`update worlds set era = 2`;
+      const idle = await put(ash, { action_type: "build" });
+      expect(idle.statusCode).toBe(422);
+      expect(idle.json().message).toBe("Nothing is being built in your region just now");
+
+      const [granary] = await database.sql`
+        insert into projects (world_id, region_id, type, era_available, labour_required)
+        select world_id, region_id, 'granary', 2, 10 from characters where id = ${ash.characterId}
+        returning id
+      `;
+      const granaryId = Number(granary!.id);
       expect((await put(ash, { action_type: "build" })).statusCode).toBe(200);
       expect((await actionRows())[0]).toMatchObject({
         action_type: "build",
         target_project_id: null,
       });
+      expect(
+        (await put(ash, { action_type: "build", target_project_id: granaryId })).statusCode,
+      ).toBe(200);
+      expect(Number((await actionRows())[0]!.target_project_id)).toBe(granaryId);
+      expect((await getTurn(ash)).json().build_targets).toEqual([
+        { id: granaryId, type: "granary", name: "Granary" },
+      ]);
 
-      expect((await put(ash, { action_type: "build", target_project_id: 12 })).statusCode).toBe(
-        200,
-      );
-      expect(Number((await actionRows())[0]!.target_project_id)).toBe(12);
+      // A project that does not exist, or is finished, cannot be aimed at.
+      const missing = await put(ash, { action_type: "build", target_project_id: granaryId + 50 });
+      expect(missing.statusCode).toBe(400);
+      expect(missing.json().code).toBe("INVALID_TARGET_PROJECT");
+      await database.sql`update projects set state = 'complete', completed_year = 1`;
+      expect(
+        (await put(ash, { action_type: "build", target_project_id: granaryId })).statusCode,
+      ).toBe(422);
 
-      expect((await put(ash, { action_type: "rest", target_project_id: 12 })).statusCode).toBe(422);
+      expect(
+        (await put(ash, { action_type: "rest", target_project_id: granaryId })).statusCode,
+      ).toBe(422);
     });
 
     it("returns 400 for a malformed body and changes nothing", async () => {
@@ -687,7 +711,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("a player's turn", () => {
         "action",
         "actions",
         "briefing_seen",
+        "build_targets",
         "character",
+        "contributions",
         "deadline_at",
         "default_action",
         "default_action_label",

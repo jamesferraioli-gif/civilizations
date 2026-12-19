@@ -126,7 +126,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("eras, played through the worker"
   it("checks the era after births and before any die-off, and the floor after everything that kills", () => {
     const registry = buildRegistry();
     const names = (step: keyof typeof registry) => registry[step].map((handler) => handler.name);
-    expect(names("eraCheck")).toEqual(["eraCheck"]);
+    expect(names("eraCheck")).toEqual(["eraCheck", "projectSpawn", "projectUpkeep"]);
     expect(Object.keys(registry).indexOf("births")).toBeLessThan(
       Object.keys(registry).indexOf("eraCheck"),
     );
@@ -135,6 +135,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("eras, played through the worker"
     );
     expect(names("cataclysmAndWindfall")).toEqual([
       "cataclysm",
+      "projectDestruction",
       "windfall",
       "collapse",
       "upkeepFloor",

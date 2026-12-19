@@ -476,6 +476,21 @@ token in that email's links. See `docs/daily-email.md`.
 Private: nothing in this table is ever returned by the API. `users.reminder_opt_in`, which
 has been there since the first migration, is the switch that turns the email off.
 
+### projects, project_contributions
+
+Owned by the part "Project definitions and tables". Public, with one exception below.
+Rows are never deleted. `docs/projects.md` lists every value of `type` and `state`.
+
+**projects**: one shared project in one region. `planet_id` is for a later part and has no
+foreign key yet. `progress` is labour put in so far, from Build and from gold. `strength`
+(0 to 1) is how much of its benefit a finished project gives, and belongs to "Project
+upkeep and destruction". One standing project of a type in a region: a unique index over
+(`world_id`, `type`, `region_id`) that leaves out destroyed projects and colony ships.
+
+**project_contributions**: what one lineage put into one project in one year, `labour` and
+`gold`. One row a lineage, project and year. The roll of builders is these rows added up.
+A row's `labour` for the year still being lived is private until that year resolves.
+
 ### situations, world_situations, windfalls, world_modifiers
 
 Added with the danger and situations parts (migration `0017_situations`). See

@@ -552,19 +552,26 @@ describe("the world view", () => {
 
     it("offers a spectator the dashboard and a way to play", async () => {
       as({ signedIn: false, living: false });
-      expect(await buttons()).toEqual(["Dashboard"]);
+      expect(await buttons()).toEqual(["Dashboard", "Projects"]);
       expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/sign-in");
     });
 
     it("offers the living their turn, skills, last year, the dashboard and their lineage", async () => {
       as({ signedIn: true, living: true });
-      expect(await buttons()).toEqual(["Your turn", "Skills", "Last year", "Dashboard", "You"]);
+      expect(await buttons()).toEqual([
+        "Your turn",
+        "Skills",
+        "Last year",
+        "Dashboard",
+        "Projects",
+        "You",
+      ]);
     });
 
     it("offers someone waiting to be born their place in line", async () => {
       as({ signedIn: true, living: false });
       // No skills window while waiting: there is nobody to learn anything.
-      expect(await buttons()).toEqual(["Waiting", "Last year", "Dashboard", "You"]);
+      expect(await buttons()).toEqual(["Waiting", "Last year", "Dashboard", "Projects", "You"]);
     });
 
     it("opens last year in place, and moves between years without leaving the world", async () => {

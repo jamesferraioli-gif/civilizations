@@ -1,3 +1,4 @@
+import { projectModifiers } from "../projects/engine";
 import { FIRST_STRUCTURE } from "../politics/catalogue";
 import { snapLanding, structureAllowed, structureOf } from "../politics/structures";
 import type { Ruleset } from "../ruleset/schema";
@@ -75,7 +76,10 @@ export function applyRegression(state: YearState, ruleset: Ruleset): YearState {
   const { world } = state;
   if (world.era <= 1) return state;
   const era = world.era - 1;
-  const kept = world.hasLibrary ? 1 : 1 - ruleset.eras.regression.knowledgeLoss;
+  // A Library keeps knowledge through the fall, by as much as it is kept up.
+  const library = projectModifiers(state, ruleset).knowledgeKeepFraction;
+  const ordinary = 1 - ruleset.eras.regression.knowledgeLoss;
+  const kept = world.hasLibrary ? 1 : library === null ? ordinary : Math.max(library, ordinary);
   let politics = world.politics;
   if (politics && !structureAllowed(structureOf(politics), era)) {
     const landing = snapLanding(structureOf(politics), politics.scales, era, true);

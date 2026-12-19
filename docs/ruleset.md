@@ -84,6 +84,24 @@ The event catalogue under `cataclysm.events`, with `cataclysm.mitigation`,
 `cataclysm.warnedTollReduction` and `cataclysm.strangeLightsChance`, is described in
 `docs/cataclysm-events.md`. All of those are placeholders.
 
+### projectDefinitions
+
+Shared projects: what each takes to build, how they are kept up, and what each gives.
+Described in full in `docs/projects.md`. Every value is a placeholder.
+
+| Parameter                       | Value     | Meaning                                                                |
+| ------------------------------- | --------- | ---------------------------------------------------------------------- |
+| `goldToLabour`                  | 1         | Labour one gold buys when donated.                                     |
+| `minBuilderShare`               | 0.03      | Share of the living who must be builders to keep finished projects up. |
+| `decayStep`, `recoveryStep`     | 0.1, 0.2  | Strength lost in a year without enough builders, and regained with.    |
+| `destroyChance.minor`, `.major` | 0.15, 0.4 | Chance a project in a struck region is destroyed.                      |
+| `colonyShipMultiplier`          | 1.5       | Each Colony ship needs this many times the labour of the last.         |
+| `labourFloor`                   | 20        | Projects are sized for at least this many people.                      |
+| `types.<type>.eraAvailable`     | by type   | The era, by number, in which it opens.                                 |
+| `types.<type>.labourPerPerson`  | 0.5 to 3  | Years of labour for each person alive when it opens.                   |
+| `types.<type>.minBuilderShare`  | unset     | The type's own builder share, when it differs.                         |
+| `benefits.*`                    | by name   | What each finished project changes.                                    |
+
 ### situation and dilemma
 
 | Parameter                  | Value   | Unit   | Source      | Meaning                                                                 |
