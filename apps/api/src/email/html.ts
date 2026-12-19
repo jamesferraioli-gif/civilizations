@@ -42,6 +42,19 @@ export interface TurnEmailView {
   title: string;
   /** "Ferraioli, a new year is open." */
   greeting: string;
+  /** The year's card. Null when none was dealt. */
+  situation?: {
+    /** "This year's dilemma". */
+    heading: string;
+    title: string;
+    body: string;
+    /** What a condition changes. */
+    effects: string[];
+    /** A dilemma's two answers. They are shown, not linked: the answer is picked on the move's page. */
+    answers: { a: string; b: string } | null;
+    /** A closing line: how to answer, or that nothing changes. */
+    note: string | null;
+  } | null;
   recap: {
     heading: string;
     /** Why the year went as it did, a sentence each. */
@@ -177,6 +190,35 @@ function moveButton(move: EmailMove): string {
   )}</td></tr>`;
 }
 
+/** The year's card: a bordered panel with its title, what it changes, and a dilemma's two answers. */
+function situationCard(card: NonNullable<TurnEmailView["situation"]>): string {
+  const answer = (words: string) =>
+    `<tr><td style="padding: 4px 0;">${table(
+      `<tr><td bgcolor="${C.card}" style="padding: 10px 14px; background: ${C.card}; border: 1px solid ${C.line}; border-radius: 8px; font-family: ${SANS}; font-size: 15px; line-height: 21px; font-weight: 600; color: ${C.ink};">${escape(words)}</td></tr>`,
+    )}</td></tr>`;
+  const inner = [
+    `<tr><td style="font-family: ${SERIF}; font-size: 22px; line-height: 28px; font-weight: 700; color: ${C.ink};">${escape(card.title)}</td></tr>`,
+    `<tr><td style="padding-top: 6px; font-family: ${SANS}; font-size: 16px; line-height: 24px; color: ${C.ink};">${escape(card.body)}</td></tr>`,
+    ...card.effects.map(
+      (effect) =>
+        `<tr><td style="padding-top: 8px; font-family: ${SANS}; font-size: 15px; line-height: 21px; font-weight: 600; color: ${C.warnInk};">${escape(effect)}</td></tr>`,
+    ),
+    ...(card.answers
+      ? [
+          `<tr><td style="padding-top: 10px;">${table(answer(card.answers.a) + answer(card.answers.b))}</td></tr>`,
+        ]
+      : []),
+    ...(card.note
+      ? [
+          `<tr><td style="padding-top: 8px; font-family: ${SANS}; font-size: 13px; line-height: 19px; color: ${C.soft};">${escape(card.note)}</td></tr>`,
+        ]
+      : []),
+  ];
+  return `<tr><td style="padding: 0 24px;">${table(
+    `<tr><td bgcolor="${C.tile}" style="padding: 16px 18px; background: ${C.tile}; border: 1px solid ${C.line}; border-left: 4px solid ${C.accent}; border-radius: 10px;">${table(inner.join(""))}</td></tr>`,
+  )}</td></tr>`;
+}
+
 const rule = `<tr><td style="padding: 20px 24px 0;"><div style="border-top: 1px solid ${C.line}; font-size: 0; line-height: 0;">&nbsp;</div></td></tr>`;
 
 export function renderTurnEmailHtml(view: TurnEmailView): string {
@@ -191,6 +233,9 @@ export function renderTurnEmailHtml(view: TurnEmailView): string {
     </td></tr>`,
     `<tr><td style="padding: 22px 24px 0; font-family: ${SANS}; font-size: 17px; line-height: 25px; font-weight: 600; color: ${C.ink};">${escape(view.greeting)}</td></tr>`,
   );
+
+  // The year's card comes before the moves: it is what the move is chosen under.
+  if (view.situation) rows.push(heading(view.situation.heading), situationCard(view.situation));
 
   // The moves come first for a living player: it is what the email is for.
   const moves = view.move

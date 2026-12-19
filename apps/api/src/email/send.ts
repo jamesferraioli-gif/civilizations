@@ -2,6 +2,7 @@ import {
   type Database,
   claimTurnEmails,
   loadDashboard,
+  loadSituationView,
   loadEraProgress,
   loadQueueStanding,
   loadSkillCatalogue,
@@ -69,6 +70,25 @@ export async function sendTurnEmails(deps: TurnEmailDeps): Promise<TurnEmailRun>
   }
   // The same for everyone, so read once.
   const [era, skills] = [await loadEraProgress(db, ruleset), await loadSkillCatalogue(db)];
+  // The year's card, the same for everyone. Only what the turn screen shows before the year resolves.
+  const card = await loadSituationView(db, {
+    worldId: open.worldId,
+    year: open.year,
+    resolved: false,
+  });
+  const situation: TurnEmailInput["situation"] =
+    card.id !== null && card.title !== null && card.body !== null
+      ? {
+          kind: card.kind,
+          title: card.title,
+          body: card.body,
+          effects: card.effects,
+          answers:
+            card.kind === "dilemma" && card.answerA !== null && card.answerB !== null
+              ? { a: card.answerA, b: card.answerB }
+              : null,
+        }
+      : null;
   const last = dashboard.history.at(-1) ?? null;
   const world: TurnEmailInput["world"] = {
     number: dashboard.world.number,
@@ -164,6 +184,7 @@ export async function sendTurnEmails(deps: TurnEmailDeps): Promise<TurnEmailRun>
           token: recipient.token,
           lineageName: recipient.lineageName,
           world,
+          situation,
           hoursLeft,
           lastYear,
           previousWorld: lastYear ? null : dashboard.previousWorld,
