@@ -118,6 +118,9 @@ const emailTurnBody = z.strictObject({
   token: z.string().min(20).max(200),
   // Only the moves that need no further choice. Left out: just report the turn.
   action_type: z.enum(EMAIL_ACTIONS).optional(),
+  // In a dilemma year, the answer picked on the email's page. Left out: an answer
+  // already given, here or in the game, is kept.
+  dilemma_answer: z.enum(DILEMMA_ANSWERS).optional(),
 });
 
 const skillBody = z.strictObject({
@@ -436,6 +439,9 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
             food_note,
           }));
       };
+      // The year's card, as the turn screen shows it: the same for everyone, and
+      // never anything about how anyone has answered.
+      const situation = await situationFor(pending.world);
       // With no action named, only say where things stand: nothing is changed.
       if (!body.data.action_type) {
         return {
@@ -443,20 +449,22 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           lineage: sent.lineageName,
           action: pending.action ? publicAction(pending.action) : null,
           choices: await choices(),
+          situation,
         };
       }
       const saved = await submit(
         sent.userId,
         {
           actionType: body.data.action_type,
-          dilemmaAnswer: null,
+          // A move from the email never wipes an answer given earlier.
+          dilemmaAnswer: body.data.dilemma_answer ?? pending.action?.dilemmaAnswer ?? null,
           targetProjectId: null,
           targetRegionId: null,
         },
         reply,
       );
       if (reply.sent || reply.statusCode >= 400) return saved;
-      return { ...saved, lineage: sent.lineageName, choices: await choices() };
+      return { ...saved, lineage: sent.lineageName, choices: await choices(), situation };
     });
 
     app.put("/api/me/action", async (request, reply) => {

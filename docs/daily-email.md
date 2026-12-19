@@ -6,6 +6,10 @@ the game.
 
 ## What it says
 
+- **This year's card.** The situation the year is lived under, as the turn screen shows
+  it: a quiet year's card, a condition and what it changes, or a dilemma and its two
+  answers. Left out when no card was dealt. It never says which answer is for the common
+  good or how anyone has answered. See `docs/situations.md`.
 - **Last year.** The same sentences the Last year window gives for why the year went as it
   did, then people (start, births, deaths by cause, end) and food (gathered, eaten, in
   store). In a new world's first year: how the last world ended.
@@ -28,8 +32,8 @@ skill, which region). The email links to the game for those.
 
 ## How it looks
 
-A dark masthead with the year and the era, then, for a living player, the moves first:
-they are what the email is for. Each move is a full-width button with what it does to the
+A dark masthead with the year and the era, then the year's card, then, for a living
+player, the moves: they are what the email is for. Each move is a full-width button with what it does to the
 food store written on it. Below come last year (the reasons, then four figures: alive at
 the start and end, born, died), the world now as tiles with bars for stability and how
 full the land is, warnings as coloured callouts, and the player's own lines.
@@ -46,6 +50,12 @@ A button opens `/email/turn` on the web app, with that move already picked. The 
 presses **Submit** and the move is saved. They can pick another and submit again until the
 year closes. No sign-in is needed.
 
+In a dilemma year the page also shows the dilemma and its two answers. The player picks
+one, or none, and the one **Submit** saves the move and the answer together. The email
+itself shows the answers but has no link that answers: an answer is only ever sent by the
+button on the page. A move sent without an answer keeps any answer already given, here
+or in the game.
+
 It takes two presses, not one, on purpose. Mail software opens the links in an email to
 scan them, some of it with a full browser. If opening a link made the move, a scanner would
 play a turn for every player every day, and nobody would ever miss one. So opening the page
@@ -60,11 +70,11 @@ SHA-256 hash is stored (`turn_emails.token_hash`).
 | With the token, someone can                                 | They cannot                                    |
 | ----------------------------------------------------------- | ---------------------------------------------- |
 | Choose Work, Explore, Build or Rest for that player         | Sign in, or read anything about the account    |
-| ...in the year the email was sent for, while it is open     | Choose Learn or Migrate, or answer a dilemma   |
+| ...and answer that year's dilemma, while the year is open   | Choose Learn or Migrate                        |
 | Turn that player's daily email off, or back on, at any time | Act for any other player, or in any other year |
 
 So a forwarded email lets someone else play one ordinary move for the sender that year,
-and nothing more. The email says so, and asks not to be forwarded.
+and answer that year's dilemma for them, and nothing more. The email says so, and asks not to be forwarded.
 
 ## Who gets it, and when
 
@@ -102,12 +112,12 @@ off changes nothing else: a missed turn still counts as missed.
 
 ## Routes
 
-| Route                          | Who              | What                                                        |
-| ------------------------------ | ---------------- | ----------------------------------------------------------- |
-| `POST /api/email/turn`         | anyone, by token | With no move: where the turn stands. With a move: saves it. |
-| `POST /api/email/unsubscribe`  | anyone, by token | Turns the email off. Token in the body or as `?t=`.         |
-| `POST /api/email/resubscribe`  | anyone, by token | Turns it back on.                                           |
-| `GET`, `PUT /api/me/reminders` | signed in        | Whether the caller gets it; turns it on or off.             |
+| Route                          | Who              | What                                                                                                                       |
+| ------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/email/turn`         | anyone, by token | With no move: where the turn stands and the year's card. With a move (and, in a dilemma year, `dilemma_answer`): saves it. |
+| `POST /api/email/unsubscribe`  | anyone, by token | Turns the email off. Token in the body or as `?t=`.                                                                        |
+| `POST /api/email/resubscribe`  | anyone, by token | Turns it back on.                                                                                                          |
+| `GET`, `PUT /api/me/reminders` | signed in        | Whether the caller gets it; turns it on or off.                                                                            |
 
 Nothing here answers a `GET` with a token, so opening a link can change nothing.
 

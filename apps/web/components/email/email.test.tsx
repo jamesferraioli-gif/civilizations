@@ -194,6 +194,119 @@ describe("making a move from the email", () => {
   });
 });
 
+describe("the year's card on the email's page", () => {
+  const dilemma = {
+    kind: "dilemma",
+    title: "Fever in the camp",
+    description: "A family has a fever the others fear will spread.",
+    effects: [],
+    options: { a: "Keep them at the edge of camp", b: "Take them in and tend them" },
+  };
+  const turn = { year: 61, lineage: "Ash", action: null, choices, situation: dilemma };
+
+  it("shows the dilemma and sends the answer with the move, in one request", async () => {
+    const calls = server(
+      { body: turn },
+      {
+        body: {
+          year: 61,
+          action: { action_type: "work", label: "Work", dilemma_answer: "b" },
+          choices,
+        },
+      },
+    );
+    render(<EmailTurn token="tok" wanted="work" />);
+    const card = await screen.findByRole("region", { name: "This year's dilemma" });
+    expect(card.textContent).toContain("Fever in the camp");
+    expect(card.textContent).toContain("Nobody sees how you answered");
+    // Nothing is picked for them.
+    const [keep, tend] = ["Keep them at the edge of camp", "Take them in and tend them"].map(
+      (name) => screen.getByRole("radio", { name }) as HTMLInputElement,
+    );
+    expect([keep!.checked, tend!.checked]).toEqual([false, false]);
+    fireEvent.click(tend!);
+    fireEvent.click(screen.getByRole("button", { name: "Submit Work and your answer" }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      'Work is your move for year 61, and your answer is "Take them in and tend them". You can change either until the year closes.',
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toEqual({ token: "tok", action_type: "work", dilemma_answer: "b" });
+  });
+
+  it("lets a move go in without an answer", async () => {
+    const calls = server(
+      { body: turn },
+      { body: { year: 61, action: { action_type: "work", label: "Work" }, choices } },
+    );
+    render(<EmailTurn token="tok" wanted="work" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Submit Work" }));
+    await screen.findByRole("status");
+    expect(calls[1]!.body).toEqual({ token: "tok", action_type: "work" });
+  });
+
+  it("opens with an answer already given still picked, and lets it be changed after the move is saved", async () => {
+    const calls = server(
+      {
+        body: {
+          ...turn,
+          action: { action_type: "work", label: "Work", dilemma_answer: "a" },
+        },
+      },
+      {
+        body: {
+          year: 61,
+          action: { action_type: "work", label: "Work", dilemma_answer: "b" },
+          choices,
+        },
+      },
+    );
+    render(<EmailTurn token="tok" wanted={null} />);
+    const keep = (await screen.findByRole("radio", {
+      name: "Keep them at the edge of camp",
+    })) as HTMLInputElement;
+    expect(keep.checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Take them in and tend them" }));
+    const submit = screen.getByRole("button", { name: "Submit Work and your answer" });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    await screen.findByRole("status");
+    expect(calls[1]!.body).toEqual({ token: "tok", action_type: "work", dilemma_answer: "b" });
+  });
+
+  it("shows a condition and what it changes, with nothing to answer", async () => {
+    server({
+      body: {
+        ...turn,
+        situation: {
+          kind: "condition",
+          title: "Harsh winter",
+          description: "Snow comes early.",
+          effects: ["All food grown is down 20%."],
+          options: null,
+        },
+      },
+    });
+    render(<EmailTurn token="tok" wanted="work" />);
+    const card = await screen.findByRole("region", { name: "This year's condition" });
+    expect(card.textContent).toContain("Harsh winter");
+    expect(card.textContent).toContain("All food grown is down 20%.");
+    expect(screen.queryByRole("radio", { name: /Keep them/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Submit Work" })).toBeTruthy();
+  });
+
+  it("shows no card when none was dealt, or when the server sends none", async () => {
+    server({
+      body: {
+        ...turn,
+        situation: { kind: "quiet", title: null, description: null, effects: [], options: null },
+      },
+    });
+    render(<EmailTurn token="tok" wanted="work" />);
+    await screen.findByRole("button", { name: "Submit Work" });
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+});
+
 describe("stopping the daily email", () => {
   it("asks first, and turns it off only when the button is pressed", async () => {
     const calls = server({ body: { subscribed: false } }, { body: { subscribed: true } });

@@ -29,6 +29,19 @@ export interface TurnEmailInput {
   token: string;
   lineageName: string;
   world: { number: number; year: number; era: number };
+  /**
+   * The card this year is lived under: the same for everyone. Null when none
+   * was dealt. Never anything about how anyone has answered a dilemma.
+   */
+  situation?: {
+    kind: "quiet" | "condition" | "dilemma";
+    title: string;
+    body: string;
+    /** What a condition changes, a sentence each. */
+    effects: string[];
+    /** A dilemma's two answers. */
+    answers: { a: string; b: string } | null;
+  } | null;
   /** Hours until this year's moves close, rounded down. */
   hoursLeft: number;
   /** The year just resolved. Null in the first year of a world. */
@@ -205,6 +218,32 @@ function youSection(input: TurnEmailInput): Section {
   return { heading: "You", lines };
 }
 
+const SITUATION_HEADINGS = {
+  quiet: "This year",
+  condition: "This year's condition",
+  dilemma: "This year's dilemma",
+} as const;
+
+/** How a dilemma is answered from the email: on the page a move button opens. */
+export const DILEMMA_HOW =
+  "Tap a move below, then pick your answer on the page that opens. Both are saved together. Nobody sees how you answered.";
+const DILEMMA_HOW_WAITING = "Only the living answer. How it came out is in next year's email.";
+const QUIET_LINE = "No special conditions change this year's rules.";
+
+/** The year's card, for a year that has one. */
+function situationSection(input: TurnEmailInput): (Section & { title: string }) | null {
+  const card = input.situation;
+  if (!card) return null;
+  const lines = [card.body];
+  if (card.kind === "quiet") lines.push(QUIET_LINE);
+  if (card.kind === "condition") lines.push(...card.effects);
+  if (card.kind === "dilemma" && card.answers) {
+    lines.push(`The two answers: "${card.answers.a}" or "${card.answers.b}".`);
+    lines.push(input.you.kind === "living" ? DILEMMA_HOW : DILEMMA_HOW_WAITING);
+  }
+  return { heading: SITUATION_HEADINGS[card.kind], title: card.title, lines };
+}
+
 /** Writes one player's email. */
 export function composeTurnEmail(input: TurnEmailInput): OutgoingEmail & { to: "" } {
   const { appUrl, token, world, you } = input;
@@ -228,6 +267,8 @@ export function composeTurnEmail(input: TurnEmailInput): OutgoingEmail & { to: "
     `${input.lineageName}, year ${world.year} of world ${world.number} is open.`,
     "",
   ];
+  const card = situationSection(input);
+  if (card) text.push(card.heading.toUpperCase(), card.title, ...card.lines, "");
   for (const section of sections) text.push(section.heading.toUpperCase(), ...section.lines, "");
   if (living) {
     text.push(`YOUR MOVE FOR YEAR ${world.year}`);
@@ -269,6 +310,18 @@ export function composeTurnEmail(input: TurnEmailInput): OutgoingEmail & { to: "
     greeting: living
       ? `${input.lineageName}, a new year is open and it is your move.`
       : `${input.lineageName}, a new year is open.`,
+    situation:
+      card && input.situation
+        ? {
+            heading: card.heading,
+            title: card.title,
+            body: input.situation.body,
+            effects: input.situation.kind === "condition" ? input.situation.effects : [],
+            answers: input.situation.kind === "dilemma" ? input.situation.answers : null,
+            // The body is drawn on its own: these are the lines after it.
+            note: input.situation.kind === "condition" ? null : (card.lines.at(-1) ?? null),
+          }
+        : null,
     recap: {
       heading: recapSection.heading,
       // In a new world the section is a few sentences; otherwise the reasons, then the figures.

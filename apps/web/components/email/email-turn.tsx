@@ -18,16 +18,37 @@ interface Choice {
   food_note: string;
 }
 
+type Answer = "a" | "b";
+
+/** The year's card, as the turn screen shows it. */
+interface Situation {
+  kind: "quiet" | "condition" | "dilemma";
+  title: string | null;
+  description: string | null;
+  effects: string[];
+  options: { a: string; b: string } | null;
+}
+
 interface Turn {
   year: number;
   lineage: string | null;
-  action: { action_type: string; label: string } | null;
+  action: { action_type: string; label: string; dilemma_answer?: Answer | null } | null;
   choices: Choice[];
+  /** Missing from an older server. */
+  situation?: Situation | null;
 }
 
 type State =
   | { kind: "loading" }
-  | { kind: "ready"; turn: Turn; picked: string | null; busy: boolean; saved: boolean }
+  | {
+      kind: "ready";
+      turn: Turn;
+      picked: string | null;
+      /** The answer picked for this year's dilemma, if there is one. */
+      answer: Answer | null;
+      busy: boolean;
+      saved: boolean;
+    }
   | { kind: "stopped"; title: string; message: string };
 
 const FAILED = "Something went wrong. Try again in a moment, or open the game.";
@@ -35,11 +56,16 @@ const FAILED = "Something went wrong. Try again in a moment, or open the game.";
 async function post(
   token: string,
   action: string | null,
+  answer: Answer | null = null,
 ): Promise<{ status: number; body: unknown }> {
   const response = await fetch("/api/email/turn", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(action ? { token, action_type: action } : { token }),
+    body: JSON.stringify(
+      action
+        ? { token, action_type: action, ...(answer ? { dilemma_answer: answer } : {}) }
+        : { token },
+    ),
   });
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
@@ -92,6 +118,7 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
           kind: "ready",
           turn,
           picked: offered?.action_type ?? turn.action?.action_type ?? null,
+          answer: turn.action?.dilemma_answer ?? null,
           busy: false,
           saved: false,
         });
@@ -124,7 +151,10 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
     );
   }
 
-  const { turn, picked, busy, saved } = state;
+  const { turn, picked, answer, busy, saved } = state;
+  const card = turn.situation?.title ? turn.situation : null;
+  const dilemma = card?.kind === "dilemma" && card.options ? card.options : null;
+  const savedAnswer = turn.action?.dilemma_answer ?? null;
   const choice = turn.choices.find((entry) => entry.action_type === picked) ?? null;
   const current = turn.action;
 
@@ -132,13 +162,14 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
     if (!choice || state.kind !== "ready") return;
     setState({ ...state, busy: true });
     try {
-      const { status, body } = await post(token, choice.action_type);
+      const { status, body } = await post(token, choice.action_type, dilemma ? answer : null);
       if (status !== 200) return setState(stopped(status, body));
-      const answer = body as { action: Turn["action"]; choices: Choice[] };
+      const result = body as { action: Turn["action"]; choices: Choice[] };
       setState({
         kind: "ready",
-        turn: { ...turn, action: answer.action, choices: answer.choices ?? turn.choices },
+        turn: { ...turn, action: result.action, choices: result.choices ?? turn.choices },
         picked: choice.action_type,
+        answer: result.action?.dilemma_answer ?? answer,
         busy: false,
         saved: true,
       });
@@ -159,8 +190,9 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
           role="status"
           className="rounded-md border border-emerald-800 bg-emerald-950/40 p-3 text-emerald-200"
         >
-          {current.label} is your move for year {turn.year}. You can change it until the year
-          closes.
+          {current.label} is your move for year {turn.year}
+          {dilemma && savedAnswer ? `, and your answer is "${dilemma[savedAnswer]}"` : ""}. You can
+          change {dilemma ? "either" : "it"} until the year closes.
         </p>
       ) : current ? (
         <p className="text-stone-300">
@@ -168,6 +200,61 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
         </p>
       ) : (
         <p className="text-stone-300">Pick a move and submit it. Nothing is chosen until you do.</p>
+      )}
+
+      {card && (
+        <section
+          aria-label={
+            card.kind === "dilemma"
+              ? "This year's dilemma"
+              : card.kind === "condition"
+                ? "This year's condition"
+                : "This year"
+          }
+          className="space-y-2 rounded-md border border-stone-700 p-3"
+        >
+          <p className="text-xs tracking-wide text-stone-400 uppercase">
+            {card.kind === "dilemma"
+              ? "This year's dilemma"
+              : card.kind === "condition"
+                ? "This year's condition"
+                : "No special conditions"}
+          </p>
+          <h2 className="text-lg font-semibold">{card.title}</h2>
+          {card.description && <p className="text-stone-300">{card.description}</p>}
+          {card.effects.length > 0 && (
+            <ul aria-label="What this changes" className="space-y-1 text-sm text-amber-200">
+              {card.effects.map((effect) => (
+                <li key={effect}>{effect}</li>
+              ))}
+            </ul>
+          )}
+          {dilemma && (
+            <fieldset className="space-y-2" disabled={busy}>
+              <legend className="text-xs text-stone-400">
+                Your answer is saved with your move. Nobody sees how you answered. You do not have
+                to answer.
+              </legend>
+              {(["a", "b"] as const).map((side) => (
+                <label
+                  key={side}
+                  className={`flex cursor-pointer items-center gap-2 rounded-md border p-3 ${
+                    answer === side ? "border-stone-100" : "border-stone-700"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="dilemma"
+                    value={side}
+                    checked={answer === side}
+                    onChange={() => setState({ ...state, answer: side, saved: false })}
+                  />
+                  <span className="font-medium">{dilemma[side]}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </section>
       )}
 
       <fieldset className="space-y-2" disabled={busy}>
@@ -205,10 +292,18 @@ export function EmailTurn({ token, wanted }: { token: string; wanted: string | n
       <button
         type="button"
         onClick={submit}
-        disabled={!choice || busy || (saved && current?.action_type === picked)}
+        disabled={
+          !choice ||
+          busy ||
+          (saved && current?.action_type === picked && (!dilemma || savedAnswer === answer))
+        }
         className="w-full rounded-md bg-stone-100 px-3 py-2 font-medium text-stone-900 disabled:opacity-50"
       >
-        {busy ? "Submitting…" : choice ? `Submit ${choice.label}` : "Pick a move"}
+        {busy
+          ? "Submitting…"
+          : choice
+            ? `Submit ${choice.label}${dilemma && answer ? " and your answer" : ""}`
+            : "Pick a move"}
       </button>
       <a href="/world" className="text-center text-sm text-stone-400 underline">
         Open the game to learn a skill or see more

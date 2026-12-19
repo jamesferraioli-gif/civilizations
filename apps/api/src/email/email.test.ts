@@ -1,5 +1,5 @@
 import { AUTH, yearDeadline } from "@civ/config";
-import { createSession, findOrCreateUser } from "@civ/db";
+import { createSession, findOrCreateUser, seedSituations } from "@civ/db";
 import { type TestDatabase, createTestDatabase, isLocalDatabase } from "@civ/db/testing";
 import { RULESET_DEFAULTS, type Ruleset } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
@@ -258,6 +258,101 @@ describe("the daily email, as written", () => {
     const email = composeTurnEmail(input({ lineageName: '<img src=x onerror="steal()">' }));
     expect(email.html).not.toContain("<img");
     expect(email.html).toContain("&lt;img src=x onerror=&quot;steal()&quot;&gt;");
+  });
+});
+
+describe("the daily email: the year's card", () => {
+  const dilemma = {
+    kind: "dilemma" as const,
+    title: "Fever in the camp",
+    body: "A family has a fever the others fear will spread.",
+    effects: [],
+    answers: { a: "Keep them at the edge of camp", b: "Take them in and tend them" },
+  };
+
+  it("shows a condition and what it changes, before the moves", () => {
+    const email = composeTurnEmail(
+      input({
+        situation: {
+          kind: "condition",
+          title: "Harsh winter",
+          body: "Snow comes early and stays late.",
+          effects: ["All food grown is down 20%."],
+          answers: null,
+        },
+      }),
+    );
+    for (const words of ["THIS YEAR'S CONDITION", "Harsh winter", "All food grown is down 20%."]) {
+      expect(email.text, words).toContain(words);
+    }
+    expect(email.text.indexOf("Harsh winter")).toBeLessThan(email.text.indexOf("YOUR MOVE"));
+    expect(email.html).toContain("Harsh winter");
+    expect(email.html).toContain("All food grown is down 20%.");
+    expect(email.html.indexOf("Harsh winter")).toBeLessThan(email.html.indexOf("/email/turn"));
+  });
+
+  it("shows a dilemma's two answers and how to answer, and no link that answers by itself", () => {
+    const email = composeTurnEmail(input({ situation: dilemma }));
+    expect(email.text).toContain("THIS YEAR'S DILEMMA");
+    expect(email.text).toContain(
+      'The two answers: "Keep them at the edge of camp" or "Take them in and tend them".',
+    );
+    expect(email.text).toContain("pick your answer on the page that opens");
+    expect(email.text).toContain("Nobody sees how you answered.");
+    for (const answer of Object.values(dilemma.answers)) expect(email.html).toContain(answer);
+    // Every link is a move, the game or the unsubscribe page: none carries an answer.
+    const links = [...email.html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(link).not.toMatch(/dilemma|answer/);
+    // Nothing says which answer is for the common good, or how anyone has answered.
+    expect(`${email.text} ${email.html}`).not.toMatch(/common good|so far/i);
+  });
+
+  it("tells a player waiting to be born about the dilemma without asking them to answer", () => {
+    const email = composeTurnEmail(
+      input({
+        situation: dilemma,
+        you: { kind: "waiting", diedOf: null, position: 1, birthYear: null },
+      }),
+    );
+    expect(email.text).toContain("Fever in the camp");
+    expect(email.text).toContain("Only the living answer.");
+    expect(email.text).not.toContain("pick your answer");
+  });
+
+  it("shows a quiet year's card without calling the year safe", () => {
+    const email = composeTurnEmail(
+      input({
+        situation: {
+          kind: "quiet",
+          title: "Long evenings",
+          body: "The fires burn late.",
+          effects: [],
+          answers: null,
+        },
+      }),
+    );
+    expect(email.text).toContain("Long evenings");
+    expect(email.text).toContain("No special conditions change this year's rules.");
+    expect(email.text).not.toMatch(/safe|calm|nothing to fear/i);
+  });
+
+  it("says nothing of a card when none was dealt", () => {
+    for (const situation of [null, undefined]) {
+      const email = composeTurnEmail(input({ situation }));
+      expect(email.text).not.toContain("THIS YEAR");
+      expect(email.html).not.toMatch(/This year&#39;s|No special conditions/);
+    }
+  });
+
+  it("keeps a card's words from being read as markup", () => {
+    const email = composeTurnEmail(
+      input({
+        situation: { ...dilemma, title: "<script>x</script>", answers: { a: "<b>A</b>", b: "B" } },
+      }),
+    );
+    expect(email.html).not.toContain("<script>");
+    expect(email.html).not.toContain("<b>A</b>");
   });
 });
 
@@ -605,6 +700,106 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the daily email, sent", () => {
       // The game shows the same move.
       const turn = await app.inject({ url: "/api/me/turn", headers: { cookie: ash.cookie } });
       expect(turn.json().action).toMatchObject({ action_type: "rest" });
+    });
+
+    describe("in a dilemma year", () => {
+      const answerOf = async (characterId: number) => {
+        const [row] = await database.sql`
+          select dilemma_answer from actions where character_id = ${characterId} and year = ${WORLD_YEAR}
+        `;
+        return (row?.dilemma_answer as string | null | undefined) ?? null;
+      };
+      const deal = async (key: string) => {
+        await seedSituations(database.db);
+        await database.sql`
+          insert into world_situations (world_id, year, situation_id)
+          select ${worldId}, ${WORLD_YEAR}, id from situations where key = ${key}
+        `;
+      };
+
+      it("the page is told the card and its two answers, and nothing of how anyone answered", async () => {
+        await deal("e1-fever-in-the-camp");
+        const body = (await post("/api/email/turn", { token })).json();
+        expect(body.situation).toMatchObject({
+          kind: "dilemma",
+          title: "Fever in the camp",
+          options: { a: "Keep them at the edge of camp", b: "Take them in and tend them" },
+        });
+        expect(JSON.stringify(body)).not.toMatch(/split|counts|shares|common/i);
+      });
+
+      it("saves the answer with the move, in one request", async () => {
+        await deal("e1-fever-in-the-camp");
+        const saved = await post("/api/email/turn", {
+          token,
+          action_type: "work",
+          dilemma_answer: "b",
+        });
+        expect(saved.statusCode).toBe(200);
+        expect(saved.json().action).toMatchObject({ action_type: "work", dilemma_answer: "b" });
+        expect(await answerOf(ash.characterId)).toBe("b");
+        // The game shows the same answer.
+        const turn = await app.inject({ url: "/api/me/turn", headers: { cookie: ash.cookie } });
+        expect(turn.json().action).toMatchObject({ dilemma_answer: "b" });
+      });
+
+      it("keeps an answer already given when a move comes without one", async () => {
+        await deal("e1-fever-in-the-camp");
+        await app.inject({
+          method: "PUT",
+          url: "/api/me/action",
+          headers: { cookie: ash.cookie },
+          payload: { action_type: "work", dilemma_answer: "a" },
+        });
+        const saved = await post("/api/email/turn", { token, action_type: "rest" });
+        expect(saved.statusCode).toBe(200);
+        expect(await actionOf(ash.characterId)).toBe("rest");
+        expect(await answerOf(ash.characterId)).toBe("a");
+        // And a new answer replaces it.
+        await post("/api/email/turn", { token, action_type: "rest", dilemma_answer: "b" });
+        expect(await answerOf(ash.characterId)).toBe("b");
+      });
+
+      it("lets a move go in with no answer: nobody has to answer", async () => {
+        await deal("e1-fever-in-the-camp");
+        const saved = await post("/api/email/turn", { token, action_type: "explore" });
+        expect(saved.statusCode).toBe(200);
+        expect(await answerOf(ash.characterId)).toBeNull();
+      });
+
+      it("refuses an answer in a year with no dilemma, and anything that is not a or b", async () => {
+        await deal("e1-clear-skies");
+        const refused = await post("/api/email/turn", {
+          token,
+          action_type: "work",
+          dilemma_answer: "a",
+        });
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json().code).toBe("NO_DILEMMA");
+        expect(await actionOf(ash.characterId)).toBeNull();
+        const bad = await post("/api/email/turn", {
+          token,
+          action_type: "work",
+          dilemma_answer: "c",
+        });
+        expect(bad.statusCode).toBe(400);
+        expect(await actionOf(ash.characterId)).toBeNull();
+      });
+    });
+
+    it("puts the year's card in the email itself", async () => {
+      await seedSituations(database.db);
+      await database.sql`
+        insert into world_situations (world_id, year, situation_id)
+        select ${worldId}, ${WORLD_YEAR}, id from situations where key = 'e1-clear-skies'
+      `;
+      await player("birch");
+      await sendTurnEmails(deps());
+      const email = to("birch")[0]!;
+      expect(email.text).toContain("THIS YEAR'S CONDITION");
+      expect(email.text).toContain("Clear skies");
+      expect(email.text).toContain("Exploring is twice as likely to find something.");
+      expect(email.html).toContain("Clear skies");
     });
 
     it("never makes a move when a link is only opened: a GET changes nothing", async () => {
