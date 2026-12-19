@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { RULESET_DEFAULTS } from "@civ/rules";
 import { eq } from "drizzle-orm";
+import { renameOffensiveBots } from "./bots";
 import type { Database } from "./client";
 import { seedCatalogues } from "./catalogue";
 import { backfillGoals } from "./progress";
@@ -92,6 +93,9 @@ export async function seedFirstWorld(db: Database): Promise<SeedResult> {
 
   // Characters born before goals existed get theirs now.
   await backfillGoals(db);
+
+  // Computer-run lineages named before the family-safe filter get clean names.
+  await renameOffensiveBots(db);
 
   return { rulesetVersionCreated, rulesetUpgradedTo: upgradedTo, worldCreated, homelandCreated };
 }

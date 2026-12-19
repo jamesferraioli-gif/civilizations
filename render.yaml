@@ -87,6 +87,9 @@ projects:
                 sync: false
               - key: OPS_TOKEN
                 generateValue: true
+              # Shown on the privacy and terms pages as where to write. Not a secret.
+              - key: CONTACT_EMAIL
+                sync: false
               - key: API_INTERNAL_HOSTPORT
                 fromService:
                   name: civ-staging-api

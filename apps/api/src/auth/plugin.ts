@@ -8,6 +8,7 @@ import {
   countRecentMagicLinks,
   createMagicLink,
   createSession,
+  deleteAccount,
   deleteSession,
   findLineageForUser,
   findOrCreateUser,
@@ -358,6 +359,24 @@ export function installAuth(app: FastifyInstance, deps: AuthDeps): void {
       if (token) await deleteSession(db, token);
       reply.clearCookie(AUTH.sessionCookie, sessionCookieOptions);
       return { status: "signed_out" };
+    });
+
+    // Deletes the caller's account for good. The body must say so in words, so a
+    // stray request cannot do it. See deleteAccount for what goes and what stays.
+    app.delete("/api/me", async (request, reply) => {
+      const body = z
+        .strictObject({ confirm: z.literal("delete my account") })
+        .safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({
+          code: "CONFIRMATION_REQUIRED",
+          message: 'Send {"confirm": "delete my account"} to delete the account.',
+        });
+      }
+      await deleteAccount(db, { userId: request.user!.id, now: now() });
+      reply.clearCookie(AUTH.sessionCookie, sessionCookieOptions);
+      request.log.info({ event: "account.deleted" }, "account deleted");
+      return { status: "deleted" };
     });
 
     // Private by its path: the session hook has already returned 401 if nobody is signed in.

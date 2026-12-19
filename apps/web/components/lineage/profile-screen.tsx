@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ReminderToggle } from "../email/reminder-toggle";
 import Link from "next/link";
 import type { LineageProfile } from "../../lib/skills";
+import { DeleteAccount } from "./delete-account";
 import { PublicLineageCard } from "./public-lineage-card";
 
 type Loaded =
@@ -110,6 +111,8 @@ export function ProfileScreen() {
         </p>
         <ReminderToggle />
       </section>
+
+      <DeleteAccount />
 
       {records.longest_life_ever && (
         <p className="text-sm text-stone-400">

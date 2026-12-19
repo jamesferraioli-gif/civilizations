@@ -27,13 +27,17 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     return { userId: found.user.id, cookie: `${AUTH.sessionCookie}=${token}` };
   }
 
-  const submit = (cookie: string | null, payload: unknown) =>
+  /** Sends exactly this body. */
+  const submitRaw = (cookie: string | null, payload: unknown) =>
     app.inject({
       method: "POST",
       url: "/api/lineage",
       headers: cookie ? { cookie } : {},
       payload: payload as object,
     });
+  /** Names a lineage as the page does: with the adult box ticked. */
+  const submit = (cookie: string | null, payload: object) =>
+    submitRaw(cookie, { adult: true, ...payload });
 
   const lineages = () => database.sql`select id, user_id, name, lives from lineages order by id`;
   const queue = () =>
@@ -180,6 +184,34 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     expect(await lineages()).toHaveLength(0);
   });
 
+  it("refuses a name that is not fit for all ages, however it is dressed up", async () => {
+    const ash = await signedIn("ash@example.com");
+    for (const name of ["Shit Lords", "sh1t", "Big Ass"]) {
+      const response = await submit(ash.cookie, { name });
+      expect(response.statusCode, name).toBe(400);
+      expect(response.json()).toMatchObject({ code: "INVALID_LINEAGE_NAME", rule: "offensive" });
+    }
+    expect((await submit(ash.cookie, { name: "Cassidy" })).statusCode).toBe(201);
+  });
+
+  it("names nothing until the player confirms they are an adult, and records when they did", async () => {
+    const ash = await signedIn("ash@example.com");
+    for (const payload of [{ name: "Oakwood" }, { name: "Oakwood", adult: false }]) {
+      const response = await submitRaw(ash.cookie, payload);
+      expect(response.statusCode).toBe(400);
+      expect(response.json().code).toBe("ADULT_CONFIRMATION_REQUIRED");
+    }
+    expect(await lineages()).toHaveLength(0);
+    const confirmed = () =>
+      database.sql`select adult_confirmed_at from users where id = ${ash.userId}`;
+    expect((await confirmed())[0]!.adult_confirmed_at).toBeNull();
+
+    expect((await submit(ash.cookie, { name: "Oakwood" })).statusCode).toBe(201);
+    expect(new Date((await confirmed())[0]!.adult_confirmed_at).toISOString()).toBe(
+      clock.toISOString(),
+    );
+  });
+
   it("returns 409 on a second call and leaves the stored name unchanged", async () => {
     const ash = await signedIn("ash@example.com");
     await submit(ash.cookie, { name: "Oakwood" });
@@ -201,7 +233,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
         method,
         url: "/api/lineage",
         headers: { cookie: ash.cookie },
-        payload: { name: "Birch" },
+        payload: { name: "Birch", adult: true },
       });
       expect(response.statusCode).toBe(404);
     }
@@ -289,7 +321,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
         method: "POST",
         url: "/api/lineage",
         headers: { cookie: ash.cookie },
-        payload: { name: "Ash" },
+        payload: { name: "Ash", adult: true },
       });
       expect(response.statusCode, response.body).toBe(201);
       expect(response.json()).toEqual({ lineage: { name: "Ash" }, born: true, queue: null });
@@ -324,6 +356,114 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("naming a lineage", () => {
     it("needs a signed-in player", async () => {
       const response = await open.inject({ method: "POST", url: "/api/me/born" });
       expect(response.statusCode).toBe(401);
+    });
+  });
+
+  describe("deleting an account", () => {
+    const remove = (cookie: string | null, payload: unknown = { confirm: "delete my account" }) =>
+      app.inject({
+        method: "DELETE",
+        url: "/api/me",
+        headers: cookie ? { cookie } : {},
+        payload: payload as object,
+      });
+    const user = async (id: number) =>
+      (
+        await database.sql`select email, google_id, deleted_at, reminder_opt_in from users where id = ${id}`
+      )[0]!;
+
+    it("needs a signed-in player and the phrase, and changes nothing without them", async () => {
+      const ash = await signedIn("ash@example.com");
+      await submit(ash.cookie, { name: "Oakwood" });
+      expect((await remove(null)).statusCode).toBe(401);
+      for (const payload of [{}, { confirm: "yes" }, { confirm: "delete my account", extra: 1 }]) {
+        const response = await remove(ash.cookie, payload);
+        expect(response.statusCode).toBe(400);
+        expect(response.json().code).toBe("CONFIRMATION_REQUIRED");
+      }
+      expect((await user(ash.userId)).email).toBe("ash@example.com");
+      expect((await lineages()).map((row) => row.name)).toEqual(["Oakwood"]);
+    });
+
+    it("erases the email and the name, signs the player out and takes them out of the game", async () => {
+      const ash = await signedIn("ash@example.com");
+      const birch = await signedIn("birch@example.com");
+      await submit(ash.cookie, { name: "Oakwood" });
+      await submit(birch.cookie, { name: "Birch" });
+      const [mine] = await database.sql`select id from lineages where user_id = ${ash.userId}`;
+      const lineageId = Number(mine!.id);
+      // A living character, an emailed link and a second session, to see them all go.
+      const [region] = await database.sql`
+        insert into regions (world_id, name, terrain, capacity, discovered)
+        values (${worldId}, 'Homeland', 'river_valley', 150, true)
+        returning id
+      `;
+      await database.sql`delete from queue_entries where lineage_id = ${lineageId}`;
+      await database.sql`
+        insert into characters (lineage_id, world_id, region_id, born_year)
+        values (${lineageId}, ${worldId}, ${region!.id}, 1)
+      `;
+      await database.sql`
+        insert into magic_link_tokens (email, token_hash, expires_at)
+        values ('ash@example.com', 'hash-1', now() + interval '1 hour')
+      `;
+      await signedIn("ash@example.com");
+
+      const response = await remove(ash.cookie);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ status: "deleted" });
+      const cleared = response.cookies.find((entry) => entry.name === AUTH.sessionCookie)!;
+      expect(cleared.value).toBe("");
+
+      const gone = await user(ash.userId);
+      expect(gone.email).toBeNull();
+      expect(gone.google_id).toBeNull();
+      expect(gone.deleted_at).not.toBeNull();
+      expect(gone.reminder_opt_in).toBe(false);
+      expect(await database.sql`select 1 from sessions where user_id = ${ash.userId}`).toHaveLength(
+        0,
+      );
+      expect(await database.sql`select 1 from magic_link_tokens`).toHaveLength(0);
+      expect(
+        (await app.inject({ url: "/api/me", headers: { cookie: ash.cookie } })).statusCode,
+      ).toBe(401);
+
+      const [lineage] = await database.sql`
+        select name, retired_at from lineages where id = ${lineageId}
+      `;
+      expect(lineage!.name).toBe(`Departed #${lineageId}`);
+      expect(lineage!.retired_at).not.toBeNull();
+      const [character] = await database.sql`
+        select died_year, cause_of_death from characters where lineage_id = ${lineageId}
+      `;
+      expect(character).toMatchObject({ died_year: 1, cause_of_death: "departed" });
+      expect(
+        await database.sql`select 1 from queue_entries where lineage_id = ${lineageId}`,
+      ).toHaveLength(0);
+
+      // Nobody else is touched.
+      expect((await user(birch.userId)).email).toBe("birch@example.com");
+      expect(
+        (await app.inject({ url: "/api/me", headers: { cookie: birch.cookie } })).statusCode,
+      ).toBe(200);
+    });
+
+    it("lets the same email sign up again as someone new, and frees the old name", async () => {
+      const ash = await signedIn("ash@example.com");
+      await submit(ash.cookie, { name: "Oakwood" });
+      await remove(ash.cookie);
+
+      const back = await signedIn("ash@example.com");
+      expect(back.userId).not.toBe(ash.userId);
+      const me = await app.inject({ url: "/api/me", headers: { cookie: back.cookie } });
+      expect(me.json()).toMatchObject({ email: "ash@example.com", lineage: null });
+      expect((await submit(back.cookie, { name: "Oakwood" })).statusCode).toBe(201);
+    });
+
+    it("deletes an account that never named a lineage", async () => {
+      const ash = await signedIn("ash@example.com");
+      expect((await remove(ash.cookie)).statusCode).toBe(200);
+      expect((await user(ash.userId)).email).toBeNull();
     });
   });
 });

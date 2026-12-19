@@ -156,6 +156,9 @@ export const users = pgTable(
     email: text("email"),
     googleId: text("google_id"),
     reminderOptIn: boolean("reminder_opt_in").notNull().default(true),
+    // When the account holder confirmed they are an adult and accepted the terms:
+    // asked once, when they name their lineage. Null for accounts from before that.
+    adultConfirmedAt: timestamp("adult_confirmed_at", { withTimezone: true }),
     createdAt: createdAt(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
@@ -192,8 +195,9 @@ export const lineages = pgTable(
     // True for a computer-run lineage. Never sent to a player: nothing a player
     // can see tells one from a human lineage.
     isBot: boolean("is_bot").notNull().default(false),
-    // Set when a computer-run lineage has made room for a human. It is out of
-    // the game from then on: never queued, never born, never listed.
+    // Set when a lineage is out of the game for good: a computer-run one that
+    // made room for a human, or a player's whose account was deleted. From then
+    // on it is never queued, never born, never listed.
     retiredAt: timestamp("retired_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -202,7 +206,6 @@ export const lineages = pgTable(
     index("lineages_is_bot_idx")
       .on(t.isBot)
       .where(sql`${t.isBot}`),
-    check("lineages_only_bots_retire", sql`${t.retiredAt} is null or ${t.isBot}`),
     // Case-insensitive, so 'Oakwood' and 'oakwood' cannot both exist.
     uniqueIndex("lineages_name_lower_key").on(sql`lower(${t.name})`),
     check("lineages_name_not_blank", sql`length(trim(${t.name})) > 0`),

@@ -3,6 +3,7 @@
 // Migration and seed commands live in their own files and are run through the
 // db:* and ruleset:* scripts, never imported by apps. Test support is imported
 // from "@civ/db/testing".
+export * from "./account";
 export * from "./auth";
 export * from "./born-now";
 export * from "./bots";

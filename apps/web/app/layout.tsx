@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { loadWebEnv } from "@civ/config";
 import { ErrorTracking } from "../components/error-tracking";
 import { KeepSignedIn } from "../components/keep-signed-in";
+import { LegalLinks } from "../components/legal/legal-page";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <ErrorTracking {...errorTrackingSettings()} />
         <KeepSignedIn />
         {children}
+        <LegalLinks />
       </body>
     </html>
   );

@@ -4,6 +4,7 @@ import {
   lineageNameProblems,
   lineageNameSchema,
   normaliseLineageName,
+  LINEAGE_NAME_MESSAGES,
 } from "./lineage-name";
 
 describe("lineage name rules", () => {
@@ -56,5 +57,71 @@ describe("lineage name rules", () => {
       params: { rule: "too_short" },
     });
     expect(schema.safeParse(42).success).toBe(false);
+  });
+
+  describe("the family-safe filter", () => {
+    const refused = (name: string) => lineageNameProblems(name).includes("offensive");
+
+    it("refuses strong words wherever they sit, however they are dressed up", () => {
+      for (const name of [
+        "Shit",
+        "HolyShit",
+        "The Shitlords",
+        "sh1t",
+        "s h i t",
+        "s-h-i-t",
+        "Shiiiit",
+        "Fuuuck You",
+        "House B1tch",
+        "Nazi Party",
+        "xXPornXx",
+      ]) {
+        expect(refused(name), name).toBe(true);
+      }
+    });
+
+    it("refuses shorter words only as words of their own", () => {
+      for (const name of ["Big Ass", "A55 Clan", "Sex", "Tits McGee", "The Pedo"]) {
+        expect(refused(name), name).toBe(true);
+      }
+    });
+
+    it("leaves innocent names alone", () => {
+      for (const name of [
+        "Cassidy",
+        "Hancock",
+        "Dickens",
+        "Dickinson",
+        "Essex",
+        "Sussex",
+        "Therapist",
+        "Torpedo",
+        "Spice Traders",
+        "Titsworth",
+        "Kyson",
+        "Assisi",
+        "Bassett",
+        "Cockburn",
+        "Shiitake",
+        "Hello World",
+        "Grape Growers",
+        "Bob",
+        "Kill Bill",
+        "Team 5",
+        "Oakwood",
+        "House Marlowe",
+        "O'Brien-Smith",
+        "Buttercup",
+        "Skyscraper",
+        "Analyst",
+        "Peacock",
+      ]) {
+        expect(lineageNameProblems(name), name).toEqual([]);
+      }
+    });
+
+    it("says so in words fit for the naming page", () => {
+      expect(LINEAGE_NAME_MESSAGES.offensive).toMatch(/all ages/);
+    });
   });
 });
