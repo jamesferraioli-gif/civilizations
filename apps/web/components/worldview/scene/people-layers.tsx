@@ -21,6 +21,7 @@ import {
 import type { Burial, Figure, WorldScene } from "../../../lib/worldview";
 import { type Placed, ringSpot, seeded } from "../layout";
 import { type Joint, TOOLS, TOOL_GRIP, type ToolId, limbs } from "../limbs";
+import { FIGURE_DISTANCE, withPinned, worldSpot } from "../locate";
 import { figureStyle, settlementSize } from "../mapping";
 import { type Activity, type Grounds, activityOf, pose } from "../motion";
 import type { TierSettings } from "../quality";
@@ -402,15 +403,23 @@ function FigureCrowd({
   );
 }
 
-/** A tall marker over each figure a filter picks out, following them as they go. */
+const FILTER_BEACON = "#ffcf3f";
+const PICKED_BEACON = "#7dd3fc";
+
+/** A tall marker over each figure a filter or the viewer picks out, following them as they go. */
 function Beacons({
   walkers,
   grounds,
   still,
+  colour = FILTER_BEACON,
+  ring = false,
 }: {
   walkers: Walker[];
   grounds: Grounds;
   still: boolean;
+  colour?: string;
+  /** Also circle their feet: for the one or two the viewer picked, not a whole ranking. */
+  ring?: boolean;
 }) {
   const group = useRef<Group>(null);
   useFrame((state) => {
@@ -425,16 +434,25 @@ function Beacons({
         state.clock.elapsedTime,
         still,
       );
-      children[index]?.position.set(p.x, 16, p.z);
+      children[index]?.position.set(p.x, 0, p.z);
     });
   });
   return (
     <group ref={group}>
       {walkers.map((walker) => (
-        <mesh key={walker.figure.id} raycast={() => undefined}>
-          <cylinderGeometry args={[0.25, 0.25, 26, 5]} />
-          <meshBasicMaterial color="#ffcf3f" transparent opacity={0.7} />
-        </mesh>
+        <group key={walker.figure.id}>
+          <mesh position={[0, 16, 0]} raycast={() => undefined}>
+            <cylinderGeometry args={[ring ? 0.4 : 0.25, ring ? 0.4 : 0.25, 26, 5]} />
+            <meshBasicMaterial color={colour} transparent opacity={ring ? 0.85 : 0.7} />
+          </mesh>
+          {/* A ring on the ground around their feet, so they can be told from their neighbours. */}
+          {ring && (
+            <mesh position={[0, 0.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => undefined}>
+              <ringGeometry args={[2.4, 3.1, 24]} />
+              <meshBasicMaterial color={colour} transparent opacity={0.9} depthWrite={false} />
+            </mesh>
+          )}
+        </group>
       ))}
     </group>
   );
@@ -470,9 +488,12 @@ export function FigureLayer({
     [outer, projectSlot],
   );
   const showActions = scene.mapping.showLastActions;
+  const selectedId = selection?.kind === "lineage" ? selection.id : null;
+  const markedId = useView((state) => state.markedLineageId);
   const walkers = useMemo(
     () =>
-      figures.slice(0, settings.figures).map((figure): Walker => {
+      // Whoever is picked is always drawn, even where only some of a crowd is.
+      withPinned(figures, settings.figures, [markedId, selectedId]).map((figure): Walker => {
         const [x, z, turn] = figureSpot(figure.seed, outer);
         return {
           figure,
@@ -481,10 +502,34 @@ export function FigureLayer({
           activity: showActions ? activityOf(figure.last_action) : "idle",
         };
       }),
-    [figures, settings.figures, outer, showActions],
+    [figures, settings.figures, outer, showActions, selectedId, markedId],
   );
   const highlighted = useMemo(() => (filter ? new Set(filter.lineageIds) : null), [filter]);
-  const selectedId = selection?.kind === "lineage" ? selection.id : null;
+  const picked = useMemo(
+    () => walkers.filter(({ figure }) => figure.id === selectedId || figure.id === markedId),
+    [walkers, selectedId, markedId],
+  );
+
+  // "Find me": the camera has reached this region and its people have loaded.
+  // Fly the rest of the way, to where that one figure is right now.
+  useFrame((state) => {
+    const view = useView.getState();
+    if (!view.locating) return;
+    const found = walkers.find(({ figure }) => figure.id === view.markedLineageId);
+    if (!found) return;
+    const at = pose(
+      found.activity,
+      found.figure.seed,
+      found.home,
+      found.homeTurn,
+      grounds,
+      state.clock.elapsedTime,
+      still,
+    );
+    const spot = worldSpot(placed, [at.x, at.z]);
+    view.fly(spot.x, spot.z, FIGURE_DISTANCE);
+    view.clearLocate();
+  });
   const style = figureStyle(scene.world.era, scene.mapping);
   return (
     <group position={[placed.x, GROUND, placed.z]}>
@@ -502,6 +547,10 @@ export function FigureLayer({
           grounds={grounds}
           still={still}
         />
+      )}
+      {/* Whoever is picked gets a marker of their own, so they can be told from the crowd. */}
+      {picked.length > 0 && (
+        <Beacons walkers={picked} grounds={grounds} still={still} colour={PICKED_BEACON} ring />
       )}
     </group>
   );

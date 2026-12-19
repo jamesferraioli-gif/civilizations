@@ -17,15 +17,15 @@ under **Detail**.
 
 Everything can be clicked on every tier.
 
-| The device                                               | Starts on | And sees                            |
-| -------------------------------------------------------- | --------- | ----------------------------------- |
-| Has no WebGL2                                            | (no 3D)   | A notice with a link to the 2D view |
-| Has fewer than 4 cores, or draws without a graphics chip | Low       | A banner offering the 2D view       |
-| Has fewer than 8 cores or under 8 GB of memory           | Medium    |                                     |
-| Anything else                                            | High      |                                     |
+| The device                                               | Starts on | And sees                                                     |
+| -------------------------------------------------------- | --------- | ------------------------------------------------------------ |
+| Has no WebGL2                                            | (no 3D)   | A message; the windows, search, timeline and feed still work |
+| Has fewer than 4 cores, or draws without a graphics chip | Low       | A note that it is drawn with less detail                     |
+| Has fewer than 8 cores or under 8 GB of memory           | Medium    |                                                              |
+| Anything else                                            | High      |                                                              |
 
 If the view averages under 20 frames a second for 5 seconds in a row, a banner offers
-to lower the detail, and once on Low offers the 2D view. One slow frame, a short dip,
+to lower the detail, and once on Low says it is already at its lowest. One slow frame, a short dip,
 or a tab left in the background does not count. The numbers are in
 `apps/web/components/worldview/quality.ts`.
 

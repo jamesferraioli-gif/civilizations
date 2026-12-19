@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { type Burial, type WorldScene, label } from "../../../lib/worldview";
 import { causeLabel, plural } from "../../../lib/world";
@@ -285,14 +284,11 @@ export function SelectionPanel({
   );
 }
 
-/** Shown where the world would be when the device cannot draw it. */
-export function TwoDNotice({ href, children }: { href: string; children: ReactNode }) {
+/** A note under the world: that it is running slowly, with what can be done about it. */
+export function ViewNotice({ children }: { children: ReactNode }) {
   return (
     <div role="status" className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm">
-      {children}{" "}
-      <Link href={href} className="font-medium underline underline-offset-4">
-        Open the 2D view
-      </Link>
+      {children}
     </div>
   );
 }

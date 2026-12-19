@@ -106,17 +106,17 @@ export function probeCapability(): Capability {
 
 export type Verdict =
   /** 3D cannot run here at all. */
-  | "needs_2d"
-  /** 3D runs, but this looks like a slow device: offer 2D. */
-  | "offer_2d"
+  | "unsupported"
+  /** 3D runs, but this looks like a slow device: start on low detail and say so. */
+  | "weak"
   | "ok";
 
 export function verdict(capability: Capability): Verdict {
-  if (!capability.webgl2) return "needs_2d";
+  if (!capability.webgl2) return "unsupported";
   const weak =
     (capability.cores !== null && capability.cores < MIN_CORES) ||
     (capability.renderer !== null && SOFTWARE.test(capability.renderer));
-  return weak ? "offer_2d" : "ok";
+  return weak ? "weak" : "ok";
 }
 
 /** The tier to start on. */
@@ -165,7 +165,7 @@ export class FrameWatch {
   }
 }
 
-/** The tier below, or null from the lowest: then 2D is what is left to offer. */
+/** The tier below, or null from the lowest. */
 export function lowerTier(tier: Tier): Tier | null {
   const index = TIERS.indexOf(tier);
   return index > 0 ? TIERS[index - 1]! : null;

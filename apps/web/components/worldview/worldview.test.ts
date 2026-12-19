@@ -301,11 +301,11 @@ describe("effects", () => {
 describe("quality", () => {
   const device = { webgl2: true, cores: 8, memory: 8, renderer: "Apple M2" };
 
-  it("needs 2D without WebGL2 and offers it below four cores", () => {
-    expect(verdict({ ...device, webgl2: false })).toBe("needs_2d");
-    expect(verdict({ ...device, cores: 2 })).toBe("offer_2d");
+  it("cannot draw without WebGL2, and counts a device below four cores as weak", () => {
+    expect(verdict({ ...device, webgl2: false })).toBe("unsupported");
+    expect(verdict({ ...device, cores: 2 })).toBe("weak");
     expect(verdict({ ...device, cores: 4 })).toBe("ok");
-    expect(verdict({ ...device, renderer: "Google SwiftShader" })).toBe("offer_2d");
+    expect(verdict({ ...device, renderer: "Google SwiftShader" })).toBe("weak");
   });
 
   it("starts weak devices low and strong ones high", () => {

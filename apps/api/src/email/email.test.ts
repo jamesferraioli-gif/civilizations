@@ -68,7 +68,8 @@ describe("the daily email, as written", () => {
   it("recaps last year, says how the world and the player stand, and offers the moves", () => {
     const email = composeTurnEmail(input());
     expect(email.subject).toBe("Year 61: your move in Civilizations");
-    for (const body of [email.text, email.html]) {
+    {
+      const body = email.text;
       expect(body).toContain("Ash, year 61 of world 3 is open.");
       // Last year.
       expect(body).toContain("A die-off brought on by a new age took 27 people.");
@@ -94,12 +95,63 @@ describe("the daily email, as written", () => {
     expect(email.text.replace(/https?:\/\/\S+/g, "")).not.toMatch(/\d\.\d/);
   });
 
+  it("says the same in its designed form: a masthead, the moves, figures and warnings", () => {
+    const { html } = composeTurnEmail(input());
+    /** What a reader sees: the markup and the hidden inbox line taken away. */
+    const seen = html
+      .replace(/<div style="display: none[^>]*>[\s\S]*?<\/div>/, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;|&rarr;/g, " ")
+      .replace(/\s+/g, " ");
+    for (const words of [
+      "Civilizations Year 61 World 3 · the Agricultural era",
+      "Ash, a new year is open and it is your move.",
+      "Your move for year 61",
+      "Tap one to choose it. If you choose nothing, Work is played for you and it counts as a missed turn.",
+      "Moves for year 61 close in about 9 hours.",
+      "What happened in year 60",
+      "A die-off brought on by a new age took 27 people.",
+      "Alive at the start 320",
+      "Alive at the end 303",
+      "Born +14",
+      "Died −31 27 to a die-off, 4 to sickness",
+      "Food: 1,009 gathered, 320 eaten, 1,769 in store.",
+      "Alive 303 of 1,000 the land can hold",
+      "Waiting to be born 12",
+      "Stability 73 of 100",
+      "Food in store 1,769",
+      "Knowledge 9",
+      "Collapse line 144 159 above it",
+      "Warning. Farming adoption at 68%, transition risk elevated.",
+      "Last year you chose Explore.",
+      "You have 7 gold and the skill Farming.",
+    ]) {
+      expect(seen, words).toContain(words);
+    }
+    // The moves come before the recap: they are what the email is for.
+    expect(seen.indexOf("Your move for year 61")).toBeLessThan(
+      seen.indexOf("What happened in year 60"),
+    );
+    // Whole numbers only, in what is read.
+    expect(seen).not.toMatch(/\d\.\d/);
+    // The line an inbox shows beside the subject.
+    expect(html).toContain(
+      "Year 60: 31 deaths, 14 births, 303 alive. Moves for year 61 close in about 9 hours.",
+    );
+    // Built for mail apps: tables and inline styles, no stylesheet, script or image to load.
+    expect(html).not.toMatch(/<style|<script|<img|<link/);
+    expect(html).toContain('role="presentation"');
+    // Stability at 73 of 100 draws a bar 73 wide.
+    expect(html).toContain('<td width="73%"');
+  });
+
   it("gives each move its own link, which opens the page that makes it", () => {
     const email = composeTurnEmail(input());
     for (const action of ["work", "explore", "rest"]) {
       const link = `${APP_URL}/email/turn?t=tok_abcdefghijklmnopqrstuvwxyz&a=${action}`;
       expect(email.text).toContain(link);
-      expect(email.html).toContain(`href="${link.replace("&", "&amp;")}"`);
+      expect(email.html).toContain(`<a href="${link.replace("&", "&amp;")}"`);
     }
     expect(email.text).toContain("Work (Food: gathers enough for 2 people.)");
     // Learn needs a skill chosen, so it is left to the game.
@@ -147,6 +199,9 @@ describe("the daily email, as written", () => {
     );
     expect(email.text).not.toContain("/email/turn");
     expect(email.html).not.toContain("/email/turn");
+    expect(email.html).not.toContain("Your move for year");
+    expect(email.html).toContain("Ash, a new year is open.");
+    expect(email.html).toContain(`<a href="${APP_URL}/world"`);
     expect(email.text).toContain(`Open the game: ${APP_URL}/world`);
     const noRoom = composeTurnEmail(
       input({ you: { kind: "waiting", diedOf: null, position: 40, birthYear: null } }),
@@ -179,6 +234,8 @@ describe("the daily email, as written", () => {
     const email = composeTurnEmail(
       input({ state: { ...base.state, collapse: { line: 144, margin: -11 } } }),
     );
+    expect(email.html).toContain("<strong>Below the collapse line.</strong>");
+    expect(email.html).toContain("The civilization is 11 short of the 144 people it needs");
     expect(email.text).toContain(
       "Collapse line: 144 people. The civilization is 11 below it, and ends this year unless that changes.",
     );

@@ -265,6 +265,11 @@ export async function loadRegionFigures(
   db: Database,
   regionId: number,
   year: number | null,
+  /**
+   * A lineage that must be in the answer if it lives here, however crowded the
+   * region is: the one the viewer asked to be taken to.
+   */
+  include: number | null = null,
 ): Promise<ViewFigure[] | null> {
   const region = await rows<{ discovered: boolean; current_year: number }>(
     db,
@@ -299,7 +304,7 @@ export async function loadRegionFigures(
             ? sql`c.died_year is null`
             : sql`c.born_year <= ${year} and (c.died_year is null or c.died_year > ${year})`
         }
-      order by c.id
+      order by ${include === null ? sql`` : sql`(c.lineage_id = ${include}) desc,`} c.id
       limit ${FIGURE_LIMIT}
     `,
   );

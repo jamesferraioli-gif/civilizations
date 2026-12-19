@@ -29,6 +29,7 @@ const yearParams = z.object({ n: z.coerce.number().int().min(1) });
 const worldQuery = z.object({ world: id.optional() });
 const atQuery = z.object({ world: id.optional(), year: z.coerce.number().int().min(1).optional() });
 const yearQuery = z.object({ year: z.coerce.number().int().min(1).optional() });
+const figuresQuery = yearQuery.extend({ include: id.optional() });
 const rankingQuery = z.object({ kind: z.enum(RANKING_KINDS) });
 const searchQuery = z.object({ q: z.string().trim().min(1).max(40) });
 
@@ -185,9 +186,14 @@ export function installWorldView(app: FastifyInstance, deps: WorldViewDeps): voi
 
   app.get("/api/regions/:id/figures", async (request, reply) => {
     const params = idParams.safeParse(request.params);
-    const query = yearQuery.safeParse(request.query);
+    const query = figuresQuery.safeParse(request.query);
     if (!params.success || !query.success) return invalid(reply);
-    const figures = await loadRegionFigures(db, params.data.id, query.data.year ?? null);
+    const figures = await loadRegionFigures(
+      db,
+      params.data.id,
+      query.data.year ?? null,
+      query.data.include ?? null,
+    );
     if (!figures) return reply.code(404).send(NOT_FOUND);
     return {
       figures: figures.map((figure) => ({
