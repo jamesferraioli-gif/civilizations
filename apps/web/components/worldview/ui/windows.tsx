@@ -7,6 +7,7 @@ import type { YearReview } from "../../../lib/world";
 import { AdminScreen } from "../../admin/admin-screen";
 import { ProfileScreen } from "../../lineage/profile-screen";
 import { ProjectsScreen } from "../../projects/projects-screen";
+import { RegionsScreen } from "../../regions/regions-screen";
 import { SkillsScreen } from "../../skills/skills-screen";
 import { TurnScreen } from "../../turn/turn-screen";
 import { DashboardLoader } from "../../world/dashboard-screen";
@@ -27,6 +28,7 @@ export const PANELS = [
   "review",
   "dashboard",
   "projects",
+  "regions",
   "profile",
   "admin",
 ] as const;
@@ -39,6 +41,7 @@ export const PANEL_TITLES: Record<PanelId, string> = {
   review: "Last year",
   dashboard: "Dashboard",
   projects: "Shared projects",
+  regions: "Regions",
   profile: "Your lineage",
   admin: "Admin",
 };
@@ -51,6 +54,7 @@ const BUTTON_LABELS: Record<PanelId, string> = {
   review: "Last year",
   dashboard: "Dashboard",
   projects: "Projects",
+  regions: "Regions",
   profile: "You",
   admin: "Admin",
 };
@@ -104,6 +108,8 @@ export function panelNavigator(open: (next: PanelState) => void) {
         return open({ panel: "dashboard", year: null });
       case "/projects":
         return open({ panel: "projects", year: null });
+      case "/regions":
+        return open({ panel: "regions", year: null });
       case "/skills":
         return open({ panel: "skills", year: null });
       case "/me":
@@ -142,7 +148,7 @@ export function PanelButtons({
   if (live && viewer.signedIn) buttons.push(viewer.living ? "turn" : "queue");
   if (live && viewer.signedIn && viewer.living) buttons.push("skills");
   if (viewer.signedIn) buttons.push("review");
-  if (live) buttons.push("dashboard", "projects");
+  if (live) buttons.push("dashboard", "projects", "regions");
   if (viewer.signedIn) buttons.push("profile");
   if (viewer.signedIn && viewer.admin) buttons.push("admin");
   return (
@@ -265,6 +271,8 @@ export function PanelContent({
       return <DashboardLoader />;
     case "projects":
       return <ProjectsScreen />;
+    case "regions":
+      return <RegionsScreen />;
     case "skills":
       return <SkillsScreen navigate={navigate} />;
     case "profile":

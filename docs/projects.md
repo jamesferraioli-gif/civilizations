@@ -10,7 +10,7 @@ The rules are in `packages/rules/src/projects/`. Every number is in the ruleset 
 
 | `type`              | Name              | Opens in                    | What it gives once it stands                                                                                                             |
 | ------------------- | ----------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `granary`           | Granary           | Agricultural                | A larger food store. Famine and drought take fewer.                                                                                      |
+| `granary`           | Granary           | Agricultural                | A larger food store. Famine and drought take fewer. A flood takes less of the store in its region.                                       |
 | `walls`             | Walls             | Bronze Age                  | Stability each year. Unrest takes fewer.                                                                                                 |
 | `aqueduct`          | Aqueduct          | Classical                   | Its region can hold more people before it is crowded.                                                                                    |
 | `library`           | Library           | Classical                   | Knowledge is kept if the civilization falls back an era.                                                                                 |

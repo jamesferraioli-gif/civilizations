@@ -24,3 +24,4 @@ export * from "./gold";
 export * from "./lineage-record";
 export * from "./situations";
 export * from "./projects";
+export * from "./regions";

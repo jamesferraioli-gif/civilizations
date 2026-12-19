@@ -30,8 +30,10 @@ export interface CataclysmType {
   warnings?: readonly { skillId: string; years: number }[];
   /** What it damages, in plain words, for the record and the documents. */
   harms: readonly string[];
-  /** True when it damages what has been built. Read by shared projects, when they exist. */
+  /** True when it damages what has been built: it may destroy projects where it strikes. */
   damagesBuildings?: boolean;
+  /** True when it is not a local thing at all: it strikes every region, whatever its size. */
+  everywhere?: boolean;
 }
 
 export const CATACLYSM_EVENTS: readonly CataclysmType[] = [
@@ -63,6 +65,7 @@ export const CATACLYSM_EVENTS: readonly CataclysmType[] = [
   },
   {
     id: "volcanic_winter",
+    everywhere: true,
     name: "Volcanic winter",
     tiers: CATACLYSM_TIERS,
     tags: ["climate", "famine"],
@@ -71,6 +74,7 @@ export const CATACLYSM_EVENTS: readonly CataclysmType[] = [
   },
   {
     id: "ice_age",
+    everywhere: true,
     name: "Ice age",
     tiers: CATACLYSM_TIERS,
     tags: ["climate", "famine"],
@@ -103,6 +107,7 @@ export const CATACLYSM_EVENTS: readonly CataclysmType[] = [
   },
   {
     id: "solar_storm",
+    everywhere: true,
     name: "Solar storm",
     tiers: CATACLYSM_TIERS,
     tags: ["storm", "systemic"],

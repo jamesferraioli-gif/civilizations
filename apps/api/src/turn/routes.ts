@@ -124,6 +124,8 @@ const emailTurnBody = z.strictObject({
   dilemma_answer: z.enum(DILEMMA_ANSWERS).optional(),
 });
 
+const migrateBody = z.strictObject({ region_id: id });
+
 const skillBody = z.strictObject({
   skillId: z.string().min(1).max(64),
   mode: z.enum(LEARN_MODES),
@@ -514,6 +516,54 @@ export function installTurn(app: FastifyInstance, deps: TurnDeps): void {
           targetRegionId: body.data.target_region_id ?? null,
           targetSkillId: body.data.target_skill_id ?? null,
           learnMode: body.data.learn_mode ?? null,
+        },
+        reply,
+      );
+    });
+
+    /**
+     * POST /api/me/migrate: move to a bordering region when the year resolves.
+     * It sets the year's action to Migrate, aimed at that region, exactly as
+     * PUT /api/me/action would: a second call, or any other action chosen
+     * before the deadline, replaces it. Nobody moves until the year resolves,
+     * so nothing public shows the choice.
+     */
+    app.post("/api/me/migrate", async (request, reply) => {
+      const body = migrateBody.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({
+          code: "INVALID_MIGRATE_REQUEST",
+          message: "Send the region to move to, as region_id.",
+        });
+      }
+      const existing = await loadTurn(db, request.user!.id);
+      if (!existing) {
+        return reply.code(409).send({
+          code: "NOT_LIVING",
+          message: "You have no living character. You are waiting to be born.",
+        });
+      }
+      const target = body.data.region_id;
+      if (target === existing.character.region.id) {
+        return reply.code(400).send({
+          code: "ALREADY_THERE",
+          message: "You already live there.",
+        });
+      }
+      if (!existing.otherRegions.some((region) => region.id === target)) {
+        return reply.code(400).send({
+          code: "INVALID_TARGET_REGION",
+          message: "You can only move to a discovered region that borders your own.",
+        });
+      }
+      return submit(
+        request.user!.id,
+        {
+          actionType: "migrate",
+          // The answer to this year's dilemma, if one was given, is kept.
+          dilemmaAnswer: existing.action?.dilemmaAnswer ?? null,
+          targetProjectId: null,
+          targetRegionId: target,
         },
         reply,
       );

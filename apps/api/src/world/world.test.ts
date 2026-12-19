@@ -109,7 +109,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("the world's screens", () => {
     homelandId = Number(region!.id);
     await database.sql`
       insert into regions (world_id, name, terrain, capacity, discovered)
-      values (${worldId}, 'Unknown Lands', 'hills', 100, false)
+      values (${worldId}, 'Unknown Lands', 'mountain', 100, false)
     `;
     await result(YEAR - 2, "2026-12-08T00:00:20Z", {
       population: { start: 10, births: 1, deaths: 0, end: 11 },

@@ -1,3 +1,4 @@
+import { TERRAIN_TYPES } from "../regions/terrain-types";
 import { PROJECT_TYPES } from "../projects/schema";
 import { z } from "zod";
 
@@ -69,6 +70,20 @@ export const CATACLYSM_EVENT_IDS = [
 ] as const;
 
 /** What can be tuned about one kind of cataclysm. */
+const terrainType = z.strictObject({
+  /** How likely a newly found region, or a homeland, is to be this terrain. */
+  weight: notNegative,
+  /** What food from Work is multiplied by here. */
+  foodYield: positive,
+  /** What a trader's and a herder's food is multiplied by here, on top of the yield. */
+  tradeBonus: positive,
+  herdingBonus: positive,
+  /** How many people it holds, as a share of what the homeland holds. */
+  room: positive,
+  /** How readily each kind of cataclysm strikes here. 0: never. An event not named: 1. */
+  hazards: z.partialRecord(z.enum(CATACLYSM_EVENT_IDS), notNegative),
+});
+
 const projectType = z.strictObject({
   /** The first era, by number, in which it can be built. */
   eraAvailable: wholePositive,
@@ -246,6 +261,27 @@ export const rulesetSchema = z.strictObject({
     }),
   }),
 
+  /** The land: what each kind of region yields and what strikes it. See docs/regions.md. */
+  terrain: z.strictObject(
+    Object.fromEntries(TERRAIN_TYPES.map((type) => [type, terrainType])) as Record<
+      (typeof TERRAIN_TYPES)[number],
+      typeof terrainType
+    >,
+  ),
+
+  regions: z.strictObject({
+    /** The most regions a world on Earth can have, the homeland included. */
+    max: wholePositive,
+    /** The most new regions that open in one year. Other land found that year adds knowledge instead. */
+    maxOpenedPerYear: wholePositive,
+    /** The share of the living who must hold Trade before regions share one food store. */
+    tradeUnlockShare: fraction,
+    /** How many neighbours of the struck region a major cataclysm also strikes, at most. */
+    majorSpread: z.number().int().min(0),
+    /** How far back, in years, a region's recent disasters are shown. */
+    disasterMemoryYears: wholePositive,
+  }),
+
   /**
    * Shared projects: what each takes to build and what it gives. See
    * docs/projects.md.
@@ -275,6 +311,8 @@ export const rulesetSchema = z.strictObject({
       granaryReserveCap: z.number().min(1),
       granaryFamineToll: fraction,
       granaryDroughtToll: fraction,
+      /** What a flood's loss of stored food is multiplied by in a region with a Granary. */
+      granaryFloodLoss: fraction,
       /** Walls: points of stability added each year, and what the toll of unrest is multiplied by. */
       wallsStability: notNegative,
       wallsConflictToll: fraction,

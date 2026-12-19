@@ -10,6 +10,7 @@ import { births } from "./year/births";
 import { cataclysm } from "./year/cataclysm";
 import { neglectSickness } from "./year/neglect";
 import { type YearStepRegistry, createStepRegistry, registerStep } from "./year/pipeline";
+import { migration } from "./regions/steps";
 import { starvation } from "./year/starvation";
 import { tally } from "./year/tally";
 import { windfall } from "./year/windfall";
@@ -26,6 +27,8 @@ export function deployedRegistry(): YearStepRegistry {
   registerStep(registry, "tally", tally);
   // Build labour goes into the shared projects, and finished ones complete.
   registerStep(registry, "tally", projectLabour);
+  // Migrants move, so that every later step finds them where they went.
+  registerStep(registry, "tally", migration);
   // This year's dilemma: count the answers and apply the outcome, before
   // anything else reads the year's food and stability.
   registerStep(registry, "tally", dilemma);

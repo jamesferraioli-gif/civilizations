@@ -10,6 +10,7 @@ import {
   checkExtinction,
   initialPolitics,
   populationCap,
+  seedHomeland,
   worldScale,
   projectBirthYears,
   rngFor,
@@ -37,6 +38,7 @@ import {
   characters,
   lineages,
   queueEntries,
+  regionLinks,
   regions,
   tickRuns,
   worlds,
@@ -307,6 +309,8 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
       capacity: regions.capacity,
       discovered: regions.discovered,
       foodReserve: regions.foodReserve,
+      mapX: regions.mapX,
+      mapY: regions.mapY,
     })
     .from(regions)
     .where(eq(regions.worldId, world.id))
@@ -402,6 +406,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         ? { commonGood: situation.effect.dilemmaEffect.commonGood, carried: null }
         : null,
     modifiers,
+    regionLinks: await loadRegionLinks(tx, world.id),
     projectList,
     projects: { open: projectList.filter((project) => project.state === "open").length },
     regions: regionRows,
@@ -687,6 +692,30 @@ export async function saveYear(
       .values({ worldId, year, type: after.windfall.type, endsYear: after.windfall.endsYear })
       .onConflictDoNothing();
   }
+  // Regions found this year, with their borders. One for a place on the map: a
+  // year run again finds the name already taken and adds nothing.
+  for (const found of after.newRegions ?? []) {
+    const [made] = await tx
+      .insert(regions)
+      .values({
+        worldId,
+        name: found.name,
+        terrain: found.terrain,
+        capacity: found.capacity,
+        discovered: true,
+        discoveredYear: year,
+        mapX: found.mapX,
+        mapY: found.mapY,
+      })
+      .onConflictDoNothing()
+      .returning({ id: regions.id });
+    if (!made) continue;
+    const pairs = found.linkedRegionIds.map((other) => ({
+      regionAId: Math.min(other, made.id),
+      regionBId: Math.max(other, made.id),
+    }));
+    if (pairs.length > 0) await tx.insert(regionLinks).values(pairs).onConflictDoNothing();
+  }
   // Shared projects: opened, built on, finished, decayed or destroyed this year.
   await saveYearProjects(tx, {
     worldId,
@@ -785,10 +814,14 @@ export async function createWorld(
       sizedFor: input.sizedFor ?? null,
     })
     .returning({ id: worlds.id, number: worlds.number });
+  // The homeland's terrain comes from the world's seed.
+  const homeland = seedHomeland(input.seed, input.ruleset.ruleset);
   await tx.insert(regions).values({
     worldId: created!.id,
-    name: "Homeland",
-    terrain: world.homelandTerrain,
+    name: homeland.name,
+    terrain: homeland.terrain,
+    mapX: homeland.mapX,
+    mapY: homeland.mapY,
     capacity: Math.round(world.homelandCapacity * scale),
     discovered: true,
   });
@@ -919,4 +952,15 @@ export async function announceYearResolved(
 /** Runs `work` in one transaction. For the resolver, which lives outside this package. */
 export function inTransaction<T>(db: Database, work: (tx: Transaction) => Promise<T>): Promise<T> {
   return db.transaction(work);
+}
+
+/** Which regions of a world border which, as pairs of ids, lower first. */
+export async function loadRegionLinks(db: Executor, worldId: number): Promise<[number, number][]> {
+  const rows = await db
+    .select({ a: regionLinks.regionAId, b: regionLinks.regionBId })
+    .from(regionLinks)
+    .innerJoin(regions, eq(regions.id, regionLinks.regionAId))
+    .where(eq(regions.worldId, worldId))
+    .orderBy(regionLinks.regionAId, regionLinks.regionBId);
+  return rows.map((row) => [row.a, row.b]);
 }

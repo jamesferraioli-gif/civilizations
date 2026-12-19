@@ -6,7 +6,7 @@
 -- `people` is how many living lineages to make. Four fifths live in the homeland.
 \set ON_ERROR_STOP on
 begin;
-truncate users, lineages, worlds, regions, characters, actions, queue_entries, year_results,
+truncate users, lineages, worlds, regions, region_links, characters, actions, queue_entries, year_results,
   cataclysms, tick_runs, sessions, magic_link_tokens restart identity cascade;
 
 insert into worlds (number, seed, current_year, era) values (1, 42, 60, 1);
@@ -18,6 +18,13 @@ insert into regions (world_id, name, terrain, capacity, discovered) values
   (1, 'Long Grass', 'steppe', greatest(20, (:people * 0.05 / 0.4)::int), true),
   (1, 'Beyond the Water', 'coast', 300, false),
   (1, 'The Cold Hills', 'mountain', 300, false);
+
+-- Where each stands on the map, and who borders whom: the homeland in the
+-- middle, the others in the ring around it, in the order they were found.
+update regions set map_x = 1, map_y = 0, discovered_year = 20 where id = 2;
+update regions set map_x = 1, map_y = 1, discovered_year = 31 where id = 3;
+update regions set map_x = 0, map_y = 1, discovered_year = 44 where id = 4;
+insert into region_links (region_a_id, region_b_id) values (1, 2), (1, 3), (1, 4), (2, 3), (3, 4);
 
 insert into users (email) select 'demo' || n || '@example.com' from generate_series(1, :people + 80) as n;
 insert into lineages (user_id, name, lives, longest_life, discoveries)

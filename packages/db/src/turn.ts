@@ -1,5 +1,5 @@
 import { openProjectsIn } from "./projects";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database, Executor } from "./client";
 import {
   type ActionType,
@@ -7,6 +7,7 @@ import {
   actions,
   characters,
   lineages,
+  regionLinks,
   regions,
   tickRuns,
   worlds,
@@ -56,7 +57,7 @@ export interface TurnContext {
   yearStartedAt: Date;
   /** True while the resolver is working on the current year. */
   tickRunning: boolean;
-  /** Discovered regions other than the one the character lives in. */
+  /** The discovered regions that border the one the character lives in: where they can migrate. */
   otherRegions: { id: number; name: string }[];
   /** The character's own action for the current year, if they have submitted one. */
   action: StoredAction | null;
@@ -147,6 +148,12 @@ async function readTurn(
         eq(regions.worldId, world.id),
         eq(regions.discovered, true),
         ne(regions.id, found.regionId),
+        // Only the neighbours: a character moves along a border, one region a year.
+        sql`exists (
+          select 1 from ${regionLinks}
+          where (${regionLinks.regionAId} = ${regions.id} and ${regionLinks.regionBId} = ${found.regionId})
+             or (${regionLinks.regionBId} = ${regions.id} and ${regionLinks.regionAId} = ${found.regionId})
+        )`,
       ),
     )
     .orderBy(regions.id);

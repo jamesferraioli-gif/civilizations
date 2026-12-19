@@ -11,6 +11,7 @@ import { politicalEffects } from "../politics/structures";
 import { crowdingCapacity } from "./attrition";
 import { combinedModifiers } from "./modifiers";
 import { projectModifiers } from "../projects/engine";
+import { type NewRegion, foodIsShared, openRegion, terrainYield } from "../regions/engine";
 import { resolveExplore } from "./explore";
 import type { YearStepHandler } from "./pipeline";
 import {
@@ -118,6 +119,10 @@ export interface TallyResult {
   actionCounts: Record<YearActionType, number>;
   /** Who discovered what. Kept out of the tally's own totals; published separately. */
   discoveries: YearDiscovery[];
+  /** Regions found this year, to be opened when the year is saved. */
+  newRegions: NewRegion[];
+  /** True when the regions shared one food store this year. */
+  shared: boolean;
 }
 
 /** What pulls stability down in a year. Each is 0 when it does not apply. */
@@ -239,20 +244,8 @@ export function tallyYear(
   >;
   for (const character of living) actionCounts[character.action]++;
 
-  const regions = state.regions.map((region): RegionTally => {
-    const here = living.filter((character) => character.regionId === region.id);
-    let gathered = 0;
-    let effort = 0;
-    for (const character of here) {
-      gathered +=
-        foodProduced(character.action, era, ruleset) *
-        (character.action === "work" ? factor(character, "food") * workMultiplier : 1);
-      effort += effortFoodCost(character.action, ruleset);
-    }
-    const produced = roundFood(gathered * multiplier * politics.foodFactor);
-    const effortCost = roundFood(effort);
-    const consumed = roundFood(here.length * foodPerPerson);
-    const balance = roundFood(region.foodReserve + produced - effortCost - consumed);
+  /** What a store holding `balance` keeps, for people who eat `consumed` a year. */
+  const settle = (balance: number, consumed: number) => {
     const cap = roundFood(
       consumed * ruleset.stoneAge.reserveCapYears * politics.reserveCap * built.foodCapMult,
     );
@@ -262,14 +255,59 @@ export function tallyYear(
     const rotted = roundFood(Math.max(balance - fresh, 0) * ruleset.stoneAge.spoilShare);
     const kept = Math.min(Math.max(balance - rotted, 0), cap);
     return {
+      shortfall: Math.max(-balance, 0),
+      spoiled: roundFood(Math.max(balance, 0) - kept),
+      reserve: kept,
+    };
+  };
+  const gatheredIn = state.regions.map((region) => {
+    const here = living.filter((character) => character.regionId === region.id);
+    let gathered = 0;
+    let effort = 0;
+    for (const character of here) {
+      gathered +=
+        foodProduced(character.action, era, ruleset) *
+        (character.action === "work"
+          ? factor(character, "food") *
+            workMultiplier *
+            // The land itself: a river valley grows more, the steppe favours herders.
+            terrainYield(region.terrain, character.skillId, ruleset)
+          : 1);
+      effort += effortFoodCost(character.action, ruleset);
+    }
+    const produced = roundFood(gathered * multiplier * politics.foodFactor);
+    const effortCost = roundFood(effort);
+    const consumed = roundFood(here.length * foodPerPerson);
+    return {
       regionId: region.id,
       people: here.length,
       produced,
       effortCost,
       consumed,
-      shortfall: Math.max(-balance, 0),
-      spoiled: roundFood(Math.max(balance, 0) - kept),
-      reserve: kept,
+      balance: roundFood(region.foodReserve + produced - effortCost - consumed),
+    };
+  });
+  // Before trade, each region feeds itself: a hungry region gets nothing from a
+  // full one. Once enough hold Trade, food moves and there is one store.
+  const shared = gatheredIn.length > 1 && foodIsShared(state, ruleset);
+  const total = (pick: (region: (typeof gatheredIn)[number]) => number) =>
+    gatheredIn.reduce((sum, region) => sum + pick(region), 0);
+  const pooled = shared
+    ? settle(
+        roundFood(total((region) => region.balance)),
+        roundFood(total((region) => region.consumed)),
+      )
+    : null;
+  const allPeople = total((region) => region.people);
+  const regions = gatheredIn.map(({ balance, ...region }): RegionTally => {
+    if (!pooled) return { ...region, ...settle(balance, region.consumed) };
+    // One store, kept where the people are: nothing is counted twice.
+    const share = allPeople > 0 ? region.people / allPeople : 0;
+    return {
+      ...region,
+      shortfall: roundFood(pooled.shortfall * share),
+      spoiled: roundFood(pooled.spoiled * share),
+      reserve: roundFood(pooled.reserve * share),
     };
   });
 
@@ -279,14 +317,42 @@ export function tallyYear(
       era,
       skills,
       discoveryMultiplier: (state.conditions?.discoveryMultiplier ?? 1) * politics.discovery,
-      landToFind: state.regions.some((region) => !region.discovered),
+      // The map has room for more until the last place around the homeland is taken.
+      landToFind: state.regions.filter((region) => region.discovered).length < ruleset.regions.max,
     },
     ruleset,
     stream,
   );
-  const discoveries = explored.discoveries.length;
+  // Only so many regions open in a year, and only while the map has room. Land
+  // found beyond that is a discovery all the same: it adds knowledge instead.
+  const room = Math.max(
+    Math.min(
+      ruleset.regions.max - state.regions.filter((region) => region.discovered).length,
+      ruleset.regions.maxOpenedPerYear,
+    ),
+    0,
+  );
+  const newRegions: NewRegion[] = [];
+  let unopened = 0;
+  const found = explored.discoveries.map((discovery) => {
+    if (discovery.kind !== "region") return discovery;
+    const opened =
+      newRegions.length < room
+        ? openRegion(state.regions, newRegions.length, stream("discovery.terrain"), ruleset)
+        : null;
+    if (opened) {
+      newRegions.push(opened);
+      return discovery;
+    }
+    unopened += 1;
+    return { ...discovery, kind: "knowledge" as const };
+  });
+  const discoveries = found.length;
   // A golden age makes every discovery worth more.
-  const gained = explored.knowledgeGained * lasting.knowledge * built.knowledgeGrowthMult;
+  const gained =
+    (explored.knowledgeGained + unopened * ruleset.stoneAge.knowledgePerDiscovery) *
+    lasting.knowledge *
+    built.knowledgeGrowthMult;
   const labour = roundFood(
     living
       .filter((character) => character.action === "build")
@@ -345,7 +411,9 @@ export function tallyYear(
     },
     indicators: { foodReserveLow: food.reserve < living.length * foodPerPerson },
     actionCounts,
-    discoveries: explored.discoveries,
+    discoveries: found,
+    newRegions,
+    shared,
   };
 }
 
@@ -355,11 +423,32 @@ export const tally: YearStepHandler = {
     const result = tallyYear(state, ruleset, stream);
     const reserves = new Map(result.regions.map((region) => [region.regionId, region.reserve]));
     // Published: totals only. The per-action counts stay behind.
-    const { actionCounts: _private, regions: _regions, discoveries, ...published } = result;
+    const {
+      actionCounts: _private,
+      regions: tallied,
+      discoveries,
+      newRegions,
+      ...published
+    } = result;
+    // How much of its food each region went without: hunger falls where the food ran out.
+    const regionHunger = new Map(
+      tallied.map((region) => {
+        const needed = region.consumed + region.effortCost;
+        return [region.regionId, needed > 0 ? Math.min(region.shortfall / needed, 1) : 0] as const;
+      }),
+    );
+    const noted =
+      newRegions.length > 0
+        ? withSummary(state, "regionDiscovered", {
+            regions: newRegions.map(({ name, terrain }) => ({ name, terrain })),
+          })
+        : state;
     return withSummary(
       {
-        ...state,
+        ...noted,
         discoveries,
+        newRegions,
+        regionHunger,
         world: {
           ...state.world,
           knowledge: result.knowledge.total,

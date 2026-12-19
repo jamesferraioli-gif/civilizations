@@ -184,6 +184,51 @@ export const RULESET_DEFAULTS = {
     goldenAge: { knowledgeMultiplier: 2, workGold: 1, years: 5 },
   },
 
+  // Every number here is a placeholder. A hazard of 0 means that kind of
+  // disaster never strikes that terrain; an event not named strikes as anywhere.
+  terrain: {
+    river_valley: {
+      weight: 3,
+      foodYield: 1,
+      tradeBonus: 1,
+      herdingBonus: 1,
+      room: 1,
+      hazards: { great_flood: 3, earthquake: 0, megadrought: 0.5 },
+    },
+    coast: {
+      weight: 2,
+      foodYield: 0.9,
+      tradeBonus: 1.25,
+      herdingBonus: 1,
+      room: 0.8,
+      hazards: { great_flood: 2, earthquake: 1 },
+    },
+    mountain: {
+      weight: 2,
+      foodYield: 0.75,
+      tradeBonus: 1,
+      herdingBonus: 1,
+      room: 0.5,
+      hazards: { great_flood: 0, earthquake: 3 },
+    },
+    steppe: {
+      weight: 2,
+      foodYield: 0.8,
+      tradeBonus: 1,
+      herdingBonus: 1.5,
+      room: 0.7,
+      hazards: { great_flood: 0.5, megadrought: 3 },
+    },
+  },
+
+  regions: {
+    max: 8, // the homeland and seven more
+    maxOpenedPerYear: 1,
+    tradeUnlockShare: 0.05,
+    majorSpread: 2,
+    disasterMemoryYears: 10,
+  },
+
   // Eras by number: see eras/catalogue.ts. Every labour figure and benefit is a
   // placeholder for the playtest to tune.
   projectDefinitions: {
@@ -211,6 +256,7 @@ export const RULESET_DEFAULTS = {
       granaryReserveCap: 1.5,
       granaryFamineToll: 0.75,
       granaryDroughtToll: 0.75,
+      granaryFloodLoss: 0.5,
       wallsStability: 1,
       wallsConflictToll: 0.75,
       aqueductDensity: 1.25,

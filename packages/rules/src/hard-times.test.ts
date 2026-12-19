@@ -225,13 +225,15 @@ describe("stability under pressure", () => {
 });
 
 describe("crowding only where there is somewhere to go", () => {
-  it("measures a lone homeland against what the era allows, and a region among several against its land", () => {
+  it("measures the homeland against what the era allows, and any other region against its share of that", () => {
     const alone = world(10);
     expect(crowdingCapacity(alone, alone.regions[0]!, ruleset)).toBe(1000);
     const two = world(10, {
       regions: [alone.regions[0]!, { ...alone.regions[0]!, id: 2, name: "Hills", capacity: 80 }],
     });
-    expect(crowdingCapacity(two, two.regions[0]!, ruleset)).toBe(150);
+    // The homeland still holds what the era allows; the hills hold their share of it.
+    expect(crowdingCapacity(two, two.regions[0]!, ruleset)).toBe(1000);
+    expect(crowdingCapacity(two, two.regions[1]!, ruleset)).toBeCloseTo((1000 * 80) / 150, 6);
   });
 });
 

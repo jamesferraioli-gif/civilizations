@@ -1,3 +1,4 @@
+import { homelandOf } from "../regions/engine";
 import { projectModifiers } from "../projects/engine";
 import type { Rng } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
@@ -445,6 +446,8 @@ export function selectDeaths(
   stream: (key: string) => Rng,
   /** What the die-off is, for deciding whose skill is relevant. */
   causeTags: readonly string[] = [],
+  /** How much more of the toll falls on each region. Missing: evenly everywhere. */
+  regionFactors?: ReadonlyMap<number, number>,
 ): AttritionSelection[] {
   const scores = computeSurvivalScores(
     survivalInputs(state, ruleset),
@@ -456,12 +459,53 @@ export function selectDeaths(
       causeTags,
       evenness: politicalEffects(state, ruleset).evenDieOff,
       restRiskMultiplier: restRiskOf(state),
+      ...(regionFactors ? { regionFactors } : {}),
     },
   );
   return scores.scores.map((score) => {
     const roll = stream(`attrition-select.${score.id}`).next();
     return { characterId: score.id, risk: score.chance, roll, died: roll < score.chance };
   });
+}
+
+/**
+ * Where a die-off from crowding falls: on the regions that are over their
+ * limit, and nowhere else. A packed homeland beside empty frontier land is a
+ * danger to the homeland only. Any other trigger that fired the same year
+ * falls on everyone, as before. Undefined when crowding did not fire: the toll
+ * is spread evenly.
+ */
+export function densityFactors(
+  state: YearState,
+  factors: readonly { trigger: string; expectedToll: number }[],
+  ruleset: Ruleset,
+): Map<number, number> | undefined {
+  const fromDensity = factors
+    .filter((factor) => factor.trigger === "density")
+    .reduce((sum, factor) => sum + factor.expectedToll, 0);
+  const all = factors.reduce((sum, factor) => sum + factor.expectedToll, 0);
+  if (fromDensity <= 0 || all <= 0) return undefined;
+  const inputs = survivalInputs(state, ruleset);
+  const people = new Map<number, number>();
+  for (const input of inputs) people.set(input.regionId, (people.get(input.regionId) ?? 0) + 1);
+  const crowded = state.regions.filter((region) => {
+    const capacity = crowdingCapacity(state, region, ruleset);
+    return (
+      region.discovered &&
+      capacity > 0 &&
+      (people.get(region.id) ?? 0) / capacity > ruleset.attrition.densityLimit
+    );
+  });
+  const crowdedPeople = crowded.reduce((sum, region) => sum + (people.get(region.id) ?? 0), 0);
+  // Fired on sickness among newcomers alone, with nowhere over its limit: it falls on all.
+  if (crowdedPeople === 0) return undefined;
+  const elsewhere = (all - fromDensity) / all;
+  // The crowded carry the whole of crowding's share between them.
+  const here = elsewhere + (fromDensity / all) * (inputs.length / crowdedPeople);
+  const crowdedIds = new Set(crowded.map((region) => region.id));
+  return new Map(
+    state.regions.map((region) => [region.id, crowdedIds.has(region.id) ? here : elsewhere]),
+  );
 }
 
 /** What a die-off did, saved as its own record. The selections stay private. */
@@ -488,9 +532,12 @@ export function crowdingCapacity(
   region: { capacity: number; id?: number },
   ruleset: Ruleset,
 ): number {
-  const known = state.regions.filter((candidate) => candidate.discovered).length;
-  const room =
-    known > 1 ? region.capacity : Math.max(region.capacity, currentPopulationCap(state, ruleset));
+  // The homeland holds what the era allows. Every other region holds its own
+  // share of that, by how its land compares with the homeland's, so room grows
+  // with the civilization everywhere and spreading out is always a relief.
+  const homeland = homelandOf(state.regions);
+  const share = homeland && homeland.capacity > 0 ? region.capacity / homeland.capacity : 1;
+  const room = Math.max(region.capacity, currentPopulationCap(state, ruleset) * share);
   // An Aqueduct lets its own region hold more before it is crowded.
   const aqueduct =
     region.id === undefined
@@ -638,6 +685,7 @@ export const attrition: YearStepHandler = {
       ruleset,
       stream,
       fired.flatMap((result) => TRIGGER_TAGS[result.trigger]),
+      densityFactors(state, size.factors, ruleset),
     );
     const dead = selections.filter((selection) => selection.died).map((s) => s.characterId);
     const record: YearAttrition = {
