@@ -184,6 +184,47 @@ export const RULESET_DEFAULTS = {
     goldenAge: { knowledgeMultiplier: 2, workGold: 1, years: 5 },
   },
 
+  // Eras by number: see eras/catalogue.ts. Every labour figure and benefit is a
+  // placeholder for the playtest to tune.
+  projectDefinitions: {
+    goldToLabour: 1,
+    minBuilderShare: 0.03,
+    decayStep: 0.1,
+    recoveryStep: 0.2,
+    destroyChance: { minor: 0.15, major: 0.4 },
+    colonyShipMultiplier: 1.5,
+    labourFloor: 20,
+    types: {
+      granary: { eraAvailable: 2, labourPerPerson: 0.5 },
+      walls: { eraAvailable: 3, labourPerPerson: 0.75 },
+      aqueduct: { eraAvailable: 5, labourPerPerson: 1 },
+      library: { eraAvailable: 5, labourPerPerson: 1 },
+      hospital: { eraAvailable: 6, labourPerPerson: 1.25 },
+      university: { eraAvailable: 7, labourPerPerson: 1.5 },
+      sewers: { eraAvailable: 8, labourPerPerson: 1.5 },
+      seed_vault: { eraAvailable: 10, labourPerPerson: 2 },
+      planetary_defence: { eraAvailable: 11, labourPerPerson: 2.5 },
+      ark: { eraAvailable: 13, labourPerPerson: 3 },
+      colony_ship: { eraAvailable: 15, labourPerPerson: 3 },
+    },
+    benefits: {
+      granaryReserveCap: 1.5,
+      granaryFamineToll: 0.75,
+      granaryDroughtToll: 0.75,
+      wallsStability: 1,
+      wallsConflictToll: 0.75,
+      aqueductDensity: 1.25,
+      libraryKeep: 1,
+      hospitalPlagueToll: 0.6,
+      universityKnowledge: 1.25,
+      seedVaultRecovery: 0.5,
+      defenceMeteorToll: 0.6,
+      defenceWarningMin: 1,
+      defenceWarningMax: 3,
+      arkEnabled: false,
+    },
+  },
+
   situation: {
     weights: { quiet: 1, condition: 1, dilemma: 1 },
     noRepeatWindow: 1,

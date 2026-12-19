@@ -115,6 +115,8 @@ export interface Dashboard {
   risks: { food_reserve_low: boolean };
   /** Attrition warning signs from the last year: level and cause, never a date. */
   warnings?: { trigger: string; level: RiskLevel; reason: string }[];
+  /** Present only while a Planetary defence stands and has a meteor in sight. */
+  meteor_warning?: { in_years: number };
   /** One level for each of the five attrition triggers. Missing from an older server. */
   risk_levels?: RiskReading[];
   /** The four levels in order, with the labels to show. Decided by the server. */

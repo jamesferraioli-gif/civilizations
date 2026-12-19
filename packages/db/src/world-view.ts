@@ -1,3 +1,4 @@
+import { loadYearProjects } from "./projects";
 import { sql } from "drizzle-orm";
 import type { Database } from "./client";
 
@@ -71,6 +72,48 @@ export interface WorldSnapshot {
   monuments: ViewMonument[];
   /** Years with a cataclysm, for the timeline's marks. */
   cataclysmYears: number[];
+  /**
+   * The shared projects standing in the year shown. Live: every project as it
+   * is now. A past year: those that had been finished by then.
+   */
+  projects: ViewProject[];
+}
+
+export interface ViewProject {
+  id: number;
+  type: string;
+  regionId: number;
+  progress: number;
+  labourRequired: number;
+  state: "building" | "finished" | "decayed" | "destroyed";
+}
+
+const SCENE_STATE = {
+  open: "building",
+  complete: "finished",
+  decaying: "decayed",
+  ruined: "decayed",
+  destroyed: "destroyed",
+} as const;
+
+/** The projects to draw for a year of a world. */
+async function viewProjects(
+  db: Database,
+  worldId: number,
+  year: number,
+  live: boolean,
+): Promise<ViewProject[]> {
+  const rows = await loadYearProjects(db, worldId);
+  return rows
+    .filter((row) => live || (row.completedYear !== null && row.completedYear <= year))
+    .map((row) => ({
+      id: row.id!,
+      type: row.type,
+      regionId: row.regionId,
+      progress: row.progress,
+      labourRequired: row.labourRequired,
+      state: live ? SCENE_STATE[row.state] : "finished",
+    }));
 }
 
 async function findWorld(db: Database, worldId: number | null): Promise<ViewWorld | null> {
@@ -232,6 +275,7 @@ export async function loadWorldSnapshot(
       cataclysms: cataclysms.filter((cataclysm) => cataclysm.endsYear >= year),
       monuments,
       cataclysmYears: cataclysms.map((cataclysm) => cataclysm.year),
+      projects: await viewProjects(db, world.id, year, live),
     },
   };
 }

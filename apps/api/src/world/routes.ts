@@ -10,6 +10,7 @@ import {
   loadQueueStanding,
   loadTickHealth,
   loadYearReview,
+  loadMeteorNotice,
 } from "@civ/db";
 import { type AttritionTrigger, type RiskLevel, isOpenForBirth } from "@civ/rules";
 import type { FastifyInstance } from "fastify";
@@ -93,6 +94,7 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
     app.get("/api/world/dashboard", { preHandler: optionalUser }, async (_request, reply) => {
       const dashboard = await loadDashboard(db, await deps.ruleset(), HISTORY_YEARS);
       if (!dashboard) return reply.code(503).send(NO_WORLD);
+      const meteor = await loadMeteorNotice(db, await deps.ruleset());
 
       const at = now();
       const deadline = deps.yearDeadline(dashboard.yearStartedAt);
@@ -114,6 +116,12 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
         risks: { food_reserve_low: dashboard.risks.foodReserveLow },
         /** Attrition warning signs: level and cause, never a chance or a date. */
         warnings: dashboard.warnings,
+        /**
+         * Present only while a Planetary defence stands and has a meteor in
+         * sight: how many years off it is. The one disaster everyone can be told
+         * of. With no defence, nothing here says anything about what is to come.
+         */
+        ...(meteor ? { meteor_warning: { in_years: meteor.inYears } } : {}),
         /**
          * One level for each of the five attrition triggers. A word for the
          * level and a cause where there is one: never a chance, a countdown or a date.

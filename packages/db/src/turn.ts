@@ -1,3 +1,4 @@
+import { openProjectsIn } from "./projects";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { Database, Executor } from "./client";
 import {
@@ -59,6 +60,9 @@ export interface TurnContext {
   otherRegions: { id: number; name: string }[];
   /** The character's own action for the current year, if they have submitted one. */
   action: StoredAction | null;
+  /** Shared projects being built in the character's region: what a Build can go to. */
+  openProjects: { id: number; type: string; name: string }[];
+  lineageId: number;
 }
 
 const actionColumns = {
@@ -90,6 +94,7 @@ async function readTurn(
       skillId: characters.skillId,
       skillLevel: characters.skillLevel,
       lineageName: lineages.name,
+      lineageId: lineages.id,
       regionId: regions.id,
       regionName: regions.name,
     })
@@ -146,6 +151,11 @@ async function readTurn(
     )
     .orderBy(regions.id);
 
+  const openProjects = await openProjectsIn(executor, {
+    worldId: world.id,
+    regionId: found.regionId,
+  });
+
   const [action] = await executor
     .select(actionColumns)
     .from(actions)
@@ -171,6 +181,8 @@ async function readTurn(
     tickRunning: !!running,
     otherRegions,
     action: action ?? null,
+    openProjects,
+    lineageId: found.lineageId,
   };
 }
 

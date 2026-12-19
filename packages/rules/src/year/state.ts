@@ -15,6 +15,7 @@ import type { SkillDef } from "../skills/schema";
 import type { DilemmaEffect, SituationKind } from "../situations/schema";
 import type { YearAttrition } from "./attrition";
 import type { ActiveModifier } from "./modifiers";
+import type { YearProject, YearProjectLabour } from "../projects/schema";
 
 export const YEAR_ACTION_TYPES = ["work", "explore", "build", "rest", "learn", "migrate"] as const;
 export type YearActionType = (typeof YEAR_ACTION_TYPES)[number];
@@ -194,6 +195,13 @@ export interface YearState {
   };
   /** Shared projects open to Build this year. Missing: there are none to build. */
   projects?: { open: number };
+  /**
+   * Every shared project of this world, in a fixed order. Missing: the world
+   * has no projects, and nothing about them changes any number.
+   */
+  projectList?: readonly YearProject[];
+  /** Labour put into projects this year, by project and lineage. Saved with the year. */
+  projectLabour?: readonly YearProjectLabour[];
   /** The era table. Missing or empty: the built-in table. */
   eras?: readonly EraDef[];
   /** Other worlds the civilization has settled. Missing: one planet, nobody off it. */

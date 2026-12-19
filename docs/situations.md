@@ -62,12 +62,12 @@ When the year resolves, each side's effect is scaled by its share of the answers
 (`resolveDilemma` in `packages/rules/src/situations/dilemma.ts`). With 70% for A, the
 world gets 70% of A's effect and 30% of B's. A side's effect can change:
 
-| Field             | Change                                 | Lasts                       |
-| ----------------- | -------------------------------------- | --------------------------- |
-| `foodDelta`       | Food in store, as a share of it        | At once                     |
-| `stabilityDelta`  | Stability                              | At once                     |
-| `popCapDelta`     | How many people the land can hold      | `dilemma.effectYears` years |
-| `plagueRiskDelta` | Added to the crowding and disease risk | `dilemma.effectYears` years |
+| Field             | Change                                               | Lasts                       |
+| ----------------- | ---------------------------------------------------- | --------------------------- |
+| `foodDelta`       | Food in store, in years of eating for everyone alive | At once                     |
+| `stabilityDelta`  | Stability                                            | At once                     |
+| `popCapDelta`     | How many people the land can hold                    | `dilemma.effectYears` years |
+| `plagueRiskDelta` | Added to the crowding and disease risk               | `dilemma.effectYears` years |
 
 The side with more answers "carried". A tie carries nothing. If the common-good side
 carried, every living player who chose it earns 1 extra gold that year (reason

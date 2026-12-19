@@ -1,3 +1,4 @@
+import { loadYearProjects, saveYearProjects } from "./projects";
 import {
   type PoliticsState,
   type YearBirth,
@@ -322,6 +323,7 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
   // This year's card, drawn when the year before resolved, and what past years left behind.
   const situation = await loadYearSituation(tx, world.id, world.year);
   const modifiers = await loadModifiers(tx, world.id, world.year);
+  const projectList = await loadYearProjects(tx, world.id);
   const conditions = applyConditionEffects(
     situation?.kind === "condition" ? situation.effect : null,
   );
@@ -400,6 +402,8 @@ export async function loadYearState(tx: Transaction, world: OpenWorld): Promise<
         ? { commonGood: situation.effect.dilemmaEffect.commonGood, carried: null }
         : null,
     modifiers,
+    projectList,
+    projects: { open: projectList.filter((project) => project.state === "open").length },
     regions: regionRows,
     characters: characterRows.map((row): YearCharacter => {
       const submitted = row.actionType !== null;
@@ -683,6 +687,13 @@ export async function saveYear(
       .values({ worldId, year, type: after.windfall.type, endsYear: after.windfall.endsYear })
       .onConflictDoNothing();
   }
+  // Shared projects: opened, built on, finished, decayed or destroyed this year.
+  await saveYearProjects(tx, {
+    worldId,
+    year,
+    projects: after.projectList ?? [],
+    labour: after.projectLabour ?? [],
+  });
   // Whatever this year left behind for the years to come.
   await saveModifiers(tx, { worldId, year, modifiers: after.modifiers ?? [] });
   // How the year's dilemma came out, now that it is over.

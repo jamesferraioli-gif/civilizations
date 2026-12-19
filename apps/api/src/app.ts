@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { type AuthDeps, installAuth } from "./auth/plugin";
 import { installEmail } from "./email/routes";
+import { installProjects } from "./projects/routes";
 import { type EventsDeps, installEvents } from "./events/routes";
 import { installLineage } from "./lineage/routes";
 import { installSkills } from "./skills/routes";
@@ -78,6 +79,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (deps.world) {
       installWorld(app, { ...deps.world, db: deps.auth.db, now: deps.auth.now });
       installWorldView(app, { db: deps.auth.db, now: deps.auth.now });
+      installProjects(app, { db: deps.auth.db, ruleset: deps.world.ruleset });
     }
   }
 

@@ -1,3 +1,4 @@
+import { projectModifiers } from "../projects/engine";
 import { type Rng, rngFor } from "../rng";
 import type { Ruleset } from "../ruleset/schema";
 import { politicalEffects } from "../politics/structures";
@@ -192,6 +193,20 @@ function crowding(state: YearState, ruleset: Ruleset) {
   return { overall, byRegion };
 }
 
+/**
+ * How much harder each region is hit than the rest, for an event that feeds on
+ * crowding. Sewers take crowding out of disease: a region with them is hit as
+ * an ordinary one would be, however full it is.
+ */
+function regionFactors(state: YearState, result: CataclysmResult, ruleset: Ruleset) {
+  const factors = new Map(crowding(state, ruleset).byRegion);
+  if (result.type.id !== "plague") return factors;
+  for (const regionId of projectModifiers(state, ruleset).sewersRegions) {
+    factors.set(regionId, Math.min(factors.get(regionId) ?? 1, 1));
+  }
+  return factors;
+}
+
 /** What an event did, beyond who it took. All of it is public. */
 export interface CataclysmDamage {
   /** The share of the damage the civilization's skills removed. */
@@ -231,8 +246,21 @@ export function eventDamage(
       : 0;
   const density = Math.max(1 + tuning.densityWeight * (crowding(state, ruleset).overall - 1), 0);
   const trade = 1 + tuning.tradeWeight * traders;
+  const built = projectModifiers(state, ruleset);
+  // What the standing projects take off this kind of disaster.
+  const shelter =
+    result.type.id === "megadrought"
+      ? built.droughtTollMult
+      : result.type.id === "plague"
+        ? built.plagueTollMult
+        : result.type.id === "meteor_impact"
+          ? built.meteorTollMult
+          : 1;
+  // A Seed vault halves how long food takes to recover from the worst.
+  const recovery = result.tier === "extinction" ? built.seedVaultRecoveryMult : 1;
   const toll =
     result.toll *
+    shelter *
     tuning.tollFactor *
     density *
     trade *
@@ -245,7 +273,7 @@ export function eventDamage(
     warned,
     toll: Math.min(Math.max(toll, 0), 1),
     outputMultiplier: 1 - (1 - result.outputMultiplier) * tuning.foodFactor * kept,
-    effectYears: Math.max(Math.round(result.effectYears * tuning.yearsFactor), 1),
+    effectYears: Math.max(Math.round(result.effectYears * tuning.yearsFactor * recovery), 1),
     reserveLost: tuning.reserveLoss * kept,
     capMultiplier: 1 - (1 - tuning.capMultiplier) * kept,
     buildingsDamaged: result.type.damagesBuildings === true,
@@ -272,7 +300,7 @@ export function strike(
     causeOfDeath: result.type.id,
     causeTags: result.type.tags,
     protectiveSkills: result.type.mitigatingSkills,
-    ...(tuning.densityWeight > 0 ? { regionFactors: crowding(state, ruleset).byRegion } : {}),
+    ...(tuning.densityWeight > 0 ? { regionFactors: regionFactors(state, result, ruleset) } : {}),
     ruleset,
     stream,
   });

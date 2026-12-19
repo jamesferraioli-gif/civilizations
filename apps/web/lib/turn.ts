@@ -88,6 +88,10 @@ export interface LearnOption {
 
 export interface Turn {
   server_now: string;
+  /** Shared projects a Build can go to: those being built in the character's region. Missing from an older server. */
+  build_targets?: { id: number; type: string; name: string }[];
+  /** What this lineage has put into each project. Their own only. */
+  contributions?: { project_id: number; labour: number; gold: number }[];
   world: { year: number; era: number };
   deadline_at: string;
   resolving: boolean;

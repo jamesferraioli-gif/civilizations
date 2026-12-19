@@ -69,10 +69,17 @@ function snapshotBody(snapshot: WorldSnapshot, now: Date) {
       effect_years: cataclysm.effectYears,
       ends_year: cataclysm.endsYear,
     })),
-    // Windfalls, shared projects and planets arrive with later parts. The lists
-    // are here now so the world view draws them the day they hold something.
+    // Windfalls and planets arrive with later parts. The lists are here now so
+    // the world view draws them the day they hold something.
     windfalls: [] as never[],
-    projects: [] as never[],
+    projects: snapshot.projects.map((project) => ({
+      id: project.id,
+      type: project.type,
+      region_id: project.regionId,
+      progress: Math.floor(project.progress),
+      labour_required: Math.round(project.labourRequired),
+      state: project.state,
+    })),
     planets: [] as never[],
     monuments: snapshot.monuments.map((monument) => ({
       id: monument.id,

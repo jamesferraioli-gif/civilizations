@@ -9,7 +9,13 @@
  *
  * docs/schema.md describes every table and which columns are private.
  */
-import type { PoliticsState } from "@civ/rules";
+import {
+  PROJECT_STATES,
+  PROJECT_TYPES,
+  type PoliticsState,
+  type ProjectState,
+  type ProjectType,
+} from "@civ/rules";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -53,6 +59,8 @@ export const GOLD_REASON_NAMES = [
   "donation",
   "destroyed",
 ] as const;
+
+export { PROJECT_STATES, PROJECT_TYPES };
 
 const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -904,5 +912,80 @@ export const worldModifiers = pgTable(
     index("world_modifiers_world_id_ends_year_idx").on(t.worldId, t.endsYear),
     check("world_modifiers_source_valid", sql`${t.source} in (${inList(MODIFIER_SOURCE_NAMES)})`),
     check("world_modifiers_years_in_order", sql`${t.endsYear} >= ${t.year}`),
+  ],
+);
+
+/**
+ * A shared project: something the civilization builds together. Owned by the
+ * part "Project definitions and tables". Public. Rows are never deleted: a
+ * project lost to a cataclysm stays, as destroyed, with its roll of builders.
+ * See docs/projects.md for every value of type and state.
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    worldId: bigint("world_id", { mode: "number" })
+      .notNull()
+      .references(() => worlds.id, { onDelete: "restrict" }),
+    // For a project on another world. No foreign key yet: planets arrive with the Planets part.
+    planetId: bigint("planet_id", { mode: "number" }),
+    // Every project stands in exactly one region.
+    regionId: bigint("region_id", { mode: "number" })
+      .notNull()
+      .references(() => regions.id, { onDelete: "restrict" }),
+    type: text("type").$type<ProjectType>().notNull(),
+    eraAvailable: integer("era_available").notNull(),
+    labourRequired: doublePrecision("labour_required").notNull(),
+    // Labour put in so far, from Build and from gold.
+    progress: doublePrecision("progress").notNull().default(0),
+    state: text("state").$type<ProjectState>().notNull().default("open"),
+    completedYear: integer("completed_year"),
+    // How much of its benefit it gives, from 0 to 1. Owned by "Project upkeep and destruction".
+    strength: doublePrecision("strength").notNull().default(1),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // One standing project of a type in a region. A destroyed one does not
+    // count, so the type can be built again. Colony ships are many.
+    uniqueIndex("projects_world_type_region_standing_key")
+      .on(t.worldId, t.type, t.regionId)
+      .where(sql`${t.state} <> 'destroyed' and ${t.type} <> 'colony_ship'`),
+    index("projects_world_id_idx").on(t.worldId),
+    check("projects_type_valid", sql`${t.type} in (${inList(PROJECT_TYPES)})`),
+    check("projects_state_valid", sql`${t.state} in (${inList(PROJECT_STATES)})`),
+    check("projects_labour_required_positive", sql`${t.labourRequired} > 0`),
+    check("projects_progress_not_negative", sql`${t.progress} >= 0`),
+    check("projects_strength_valid", sql`${t.strength} >= 0 and ${t.strength} <= 1`),
+  ],
+);
+
+/**
+ * What one lineage put into one project in one year: labour from Build, gold
+ * donated. Owned by the part "Project definitions and tables". The roll of
+ * builders is these rows added up; totals are public, the year's row is not
+ * shown while that year is still being lived.
+ */
+export const projectContributions = pgTable(
+  "project_contributions",
+  {
+    id: id(),
+    projectId: bigint("project_id", { mode: "number" })
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    lineageId: bigint("lineage_id", { mode: "number" })
+      .notNull()
+      .references(() => lineages.id, { onDelete: "restrict" }),
+    labour: doublePrecision("labour").notNull().default(0),
+    gold: integer("gold").notNull().default(0),
+    year: integer("year").notNull(),
+  },
+  (t) => [
+    // One row a lineage, project and year: a second gift that year adds to it.
+    unique("project_contributions_project_lineage_year_key").on(t.projectId, t.lineageId, t.year),
+    index("project_contributions_lineage_id_idx").on(t.lineageId),
+    check("project_contributions_labour_not_negative", sql`${t.labour} >= 0`),
+    check("project_contributions_gold_not_negative", sql`${t.gold} >= 0`),
+    check("project_contributions_year_positive", sql`${t.year} >= 1`),
   ],
 );
