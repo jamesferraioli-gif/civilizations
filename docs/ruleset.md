@@ -94,14 +94,18 @@ The event catalogue under `cataclysm.events`, with `cataclysm.mitigation`,
 
 ### foresight
 
-What a right guess is worth to someone waiting to be born. Placeholders.
+What a right guess is worth to someone waiting to be born, as a **share of the line**, so
+that it is worth as much in a line of thirty thousand as in a line of thirty. Placeholders.
 
-| Parameter                        | Value | Meaning                                                          |
-| -------------------------------- | ----- | ---------------------------------------------------------------- |
-| `foresight.perYearPrediction`    | 1     | Places up the line for a right guess about the year being lived. |
-| `foresight.perTenYearPrediction` | 3     | Places for a right guess about the years ahead.                  |
-| `foresight.capPerLife`           | 20    | The most places one wait in the line can gain.                   |
-| `foresight.eraWindowYears`       | 10    | Years a guess about the years ahead covers, counting its own.    |
+| Parameter                        | Value | Meaning                                                         |
+| -------------------------------- | ----- | --------------------------------------------------------------- |
+| `foresight.perYearPrediction`    | 0.01  | Share of the line for a right guess about the year being lived. |
+| `foresight.perTenYearPrediction` | 0.03  | Share for a right guess about the years ahead.                  |
+| `foresight.capPerLife`           | 0.2   | The most of the line one wait can gain.                         |
+| `foresight.eraWindowYears`       | 10    | Years a guess about the years ahead covers, counting its own.   |
+
+A share becomes places against the line as it stands, rounded, but never to nothing: any
+foresight at all is worth at least one place, so a right guess always shows in a short line.
 
 ### terrain and regions
 

@@ -156,10 +156,16 @@ export interface QueueStanding {
     is_estimate: true;
   };
   population: { living: number; cap: number };
-  /** Guesses made while waiting, and the foresight they have earned. Private to the reader. */
+  /**
+   * Guesses made while waiting, and the foresight they have earned. Foresight and
+   * what it is worth are shares of the line; `places_now` is what the reader's
+   * share comes to against the line as it stands. Private to the reader.
+   */
   predictions?: {
     foresight: number;
     foresight_cap: number;
+    /** Left out by an API from before foresight became a share. */
+    places_now?: number;
     worth: Record<PredictionKind, number>;
     window_years: number;
     this_year: Prediction | null;

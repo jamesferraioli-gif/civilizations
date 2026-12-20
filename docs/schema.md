@@ -492,7 +492,10 @@ line, one a queue entry a game year. `year` is the year it was made in, `kind` w
 about, `answer` true for "it will happen". `resolved` and `correct` are set when the
 year's resolution settles it. Private to its maker. Removed with the queue entry.
 
-`queue_entries.foresight` is the places up the line earned by right guesses.
+`queue_entries.foresight` is the share of the line earned by right guesses, between 0 and
+
+1. Migration `0022_foresight-share` changed it from a count of places to a share and reset
+   what was stored: the two cannot be converted, and no world had paid any when it shipped.
 
 Migration `0021_social` also adds a trigram index on lineage names for search. It is
 written by hand in the migration and is not described in the schema file.

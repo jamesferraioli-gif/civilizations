@@ -436,12 +436,14 @@ export function installWorld(app: FastifyInstance, deps: WorldDeps): void {
           is_estimate: true,
         },
         /**
-         * Guesses made while waiting. A right one earns foresight: places up the line.
+         * Guesses made while waiting. A right one earns foresight: a share of the line.
          * Only ever sent to the one who made them.
          */
         predictions: {
+          /** A share of the line, and what that share is worth in places today. */
           foresight: guesses?.foresight ?? 0,
           foresight_cap: ruleset.foresight.capPerLife,
+          places_now: guesses?.placesNow ?? 0,
           worth: {
             die_off_this_year: ruleset.foresight.perYearPrediction,
             era_advance_within_10: ruleset.foresight.perTenYearPrediction,

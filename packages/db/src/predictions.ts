@@ -4,6 +4,7 @@ import {
   addForesight,
   foresightFor,
   gradePrediction,
+  placesFor,
   windowEnd,
 } from "@civ/rules";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
@@ -191,7 +192,7 @@ export async function resolvePredictions(
     await tx.execute(sql`
       update queue_entries as q
       set foresight = raised.foresight
-      from jsonb_to_recordset(${JSON.stringify(raised)}::jsonb) as raised(id bigint, foresight integer)
+      from jsonb_to_recordset(${JSON.stringify(raised)}::jsonb) as raised(id bigint, foresight double precision)
       where q.id = raised.id
     `);
   }
@@ -199,8 +200,11 @@ export async function resolvePredictions(
 }
 
 export interface PredictionStanding {
+  /** The share of the line earned by right guesses. */
   foresight: number;
   foresightCap: number;
+  /** What that share is worth in places against the line as it stands. */
+  placesNow: number;
   /** The guess made for the year now being lived, if one has been. */
   thisYear: PredictionView | null;
   /** Earlier guesses of this wait, newest first. */
@@ -216,13 +220,22 @@ export async function loadPredictionStanding(
   ruleset: Ruleset,
 ): Promise<PredictionStanding | null> {
   const [entry] = await db
-    .select({ id: queueEntries.id, foresight: queueEntries.foresight, year: worlds.currentYear })
+    .select({
+      id: queueEntries.id,
+      worldId: queueEntries.worldId,
+      foresight: queueEntries.foresight,
+      year: worlds.currentYear,
+    })
     .from(queueEntries)
     .innerJoin(lineages, eq(lineages.id, queueEntries.lineageId))
     .innerJoin(worlds, and(eq(worlds.id, queueEntries.worldId), eq(worlds.status, "active")))
     .where(eq(lineages.userId, userId))
     .limit(1);
   if (!entry) return null;
+  const [line] = await db
+    .select({ waiting: sql<number>`count(*)::int` })
+    .from(queueEntries)
+    .where(eq(queueEntries.worldId, entry.worldId));
   const made = await db
     .select(columns)
     .from(predictions)
@@ -233,6 +246,7 @@ export async function loadPredictionStanding(
   return {
     foresight: entry.foresight,
     foresightCap: ruleset.foresight.capPerLife,
+    placesNow: placesFor(entry.foresight, line?.waiting ?? 0),
     thisYear: views.find((row) => row.year === entry.year) ?? null,
     past: views.filter((row) => row.year !== entry.year).slice(0, PAST_SHOWN),
   };

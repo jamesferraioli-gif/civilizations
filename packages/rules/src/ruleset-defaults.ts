@@ -185,12 +185,13 @@ export const RULESET_DEFAULTS = {
   },
 
   chronicle: { monumentThreshold: 0.25 },
-  // What a right guess is worth to someone waiting to be born: places up the line.
+  // What a right guess is worth to someone waiting to be born: a share of the
+  // line, so it is worth the same whether thirty are waiting or thirty thousand.
   // Placeholders, to be tuned.
   foresight: {
-    perYearPrediction: 1,
-    perTenYearPrediction: 3,
-    capPerLife: 20,
+    perYearPrediction: 0.01,
+    perTenYearPrediction: 0.03,
+    capPerLife: 0.2,
     eraWindowYears: 10,
   },
 

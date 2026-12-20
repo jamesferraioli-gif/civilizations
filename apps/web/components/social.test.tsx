@@ -124,23 +124,34 @@ describe("guesses on the queue screen", () => {
   const standing = (
     changes: Partial<NonNullable<QueueStanding["predictions"]>> = {},
   ): NonNullable<QueueStanding["predictions"]> => ({
-    foresight: 2,
-    foresight_cap: 20,
-    worth: { die_off_this_year: 1, era_advance_within_10: 3 },
+    foresight: 0.03,
+    foresight_cap: 0.2,
+    places_now: 12,
+    worth: { die_off_this_year: 0.01, era_advance_within_10: 0.03 },
     window_years: 10,
     this_year: null,
     past: [],
     ...changes,
   });
 
-  it("shows foresight held and what a right guess is worth", () => {
+  it("shows foresight as a share of the line, and what it is worth in places today", () => {
     inQuery(<Predictions predictions={standing()} year={12} />);
     const section = within(screen.getByRole("region", { name: "Predictions" }));
-    expect(section.getByText("2 of 20")).toBeTruthy();
+    expect(section.getByText("3% of the line")).toBeTruthy();
+    expect(section.getByText(/12 places today/)).toBeTruthy();
     expect(
-      section.getByText(/1 place\s+for this year’s, 3 places for the\s+longer one/),
+      section.getByText(/1% for this year’s,\s+3% for the longer one, up to\s+20% in one wait/),
     ).toBeTruthy();
     expect(section.getByText(/A guess changes nothing in the world/)).toBeTruthy();
+  });
+
+  it("leaves out the places when the share comes to none, and says when the cap is reached", () => {
+    inQuery(<Predictions predictions={standing({ foresight: 0, places_now: 0 })} year={12} />);
+    expect(screen.getByText("0% of the line")).toBeTruthy();
+    expect(screen.queryByText(/places today/)).toBeNull();
+    cleanup();
+    inQuery(<Predictions predictions={standing({ foresight: 0.2 })} year={12} />);
+    expect(screen.getByText(/You hold all the foresight one wait can earn/)).toBeTruthy();
   });
 
   it("sends the chosen question with yes or no", async () => {

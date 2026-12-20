@@ -107,13 +107,22 @@ player with a living character or one who is not in the line; 401 signed out.
 
 A guess is settled inside the year's transaction, after the chronicle is written, from
 the chronicle's own entries for that year. A right guess adds foresight to the guesser's
-place in the line: `foresight.perYearPrediction` (1) or `foresight.perTenYearPrediction`
-(3), never past `foresight.capPerLife` (20) in one wait. All three are placeholders.
+place in the line, as a **share of the line**: `foresight.perYearPrediction` (1%) or
+`foresight.perTenYearPrediction` (3%), never past `foresight.capPerLife` (20%) in one
+wait. All three are placeholders.
 
-Foresight moves its holder up the line by that many places, from the next year's births
-on. With no foresight anywhere the line is exactly first in, first out. Projected birth
-years are worked out again every year in that order. Being born ends the wait: the
-entry, its foresight and its guesses go. A world that ends takes its guesses with it.
+A share is what is stored; the places it is worth are worked out against the line as it
+stands, so the same foresight is worth thirty places in a line of three thousand and one
+in a line of thirty. It is rounded, but never to nothing: any foresight at all moves its
+holder at least one place. That keeps a right guess worth something while few are waiting
+and worth the same proportion once thousands are.
+
+Foresight moves its holder up by those places, from the next year's births on. With no
+foresight anywhere the line is exactly first in, first out. Projected birth years are
+worked out again every year in that order. Being born ends the wait: the entry, its
+foresight and its guesses go. A world that ends takes its guesses with it.
 
 A guess never touches a world, a character or a region. `GET /api/me/queue` carries the
-reader's own foresight, this year's guess and their earlier ones, and nobody else's.
+reader's own foresight as a share, `places_now` (what that share is worth against today's
+line), this year's guess and their earlier ones, and nobody else's. The queue screen shows
+both: "Foresight: 3% of the line · 12 places today".

@@ -639,14 +639,19 @@ describe.skipIf(!isLocalDatabase(databaseUrl))(
         select id, world_id, ${YEAR - 1}, 'die_off_this_year', false, true, true
         from queue_entries where lineage_id = ${waiting.lineageId}
       `;
-        await database.sql`update queue_entries set foresight = 1 where lineage_id = ${waiting.lineageId}`;
+        // Half of a line of two: one place, past the one who joined a day earlier.
+        await database.sql`
+          update queue_entries set foresight = 0.5 where lineage_id = ${waiting.lineageId}
+        `;
 
         const response = await app.inject({ url: "/api/me/queue", headers: as(waiting) });
         expect(response.statusCode).toBe(200);
         const body = response.json();
         expect(body.predictions).toEqual({
-          foresight: 1,
+          // A share of the line, and what that share is worth against a line of two.
+          foresight: 0.5,
           foresight_cap: RULESET_DEFAULTS.foresight.capPerLife,
+          places_now: 1,
           worth: {
             die_off_this_year: RULESET_DEFAULTS.foresight.perYearPrediction,
             era_advance_within_10: RULESET_DEFAULTS.foresight.perTenYearPrediction,
@@ -655,7 +660,6 @@ describe.skipIf(!isLocalDatabase(databaseUrl))(
           this_year: expect.objectContaining({ year: YEAR, answer: true, resolved: false }),
           past: [expect.objectContaining({ year: YEAR - 1, answer: false, correct: true })],
         });
-        // One place of foresight: past the one who joined a day earlier.
         expect(body.queue.position).toBe(1);
         expect(
           (await app.inject({ url: "/api/me/queue", headers: as(other) })).json().queue.position,

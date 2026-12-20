@@ -49,29 +49,44 @@ export function gradePrediction(
   return null;
 }
 
-/** Places up the line a right guess is worth. */
+/** The share of the line a right guess is worth. */
 export function foresightFor(kind: PredictionKind, ruleset: Ruleset): number {
   return kind === "die_off_this_year"
     ? ruleset.foresight.perYearPrediction
     : ruleset.foresight.perTenYearPrediction;
 }
 
-/** Foresight after a gain, held to the most one wait can earn. */
+/** Foresight after a gain, held to the most of the line one wait can earn. */
 export function addForesight(held: number, gain: number, ruleset: Ruleset): number {
   return Math.min(held + gain, ruleset.foresight.capPerLife);
 }
 
 /**
- * The order of the line. Everyone stands where they joined, and each place of
- * foresight moves its holder past one person ahead. With no foresight anywhere
- * the order is exactly first in, first out.
+ * Places up the line a share is worth against a line of this length. Rounded,
+ * but never to nothing: any foresight at all moves its holder at least one place,
+ * so a right guess is always worth something even in a short line.
+ */
+export function placesFor(share: number, lineLength: number): number {
+  if (share <= 0 || lineLength <= 0) return 0;
+  return Math.max(1, Math.round(share * lineLength));
+}
+
+/**
+ * The order of the line. Everyone stands where they joined, and foresight moves
+ * its holder up by its share of the line, so the same share is worth thirty
+ * places in a line of three thousand and one in a line of thirty. With no
+ * foresight anywhere the order is exactly first in, first out.
  *
  * `entries` must already be in joining order.
  */
 export function queueOrder<T extends { foresight: number }>(entries: readonly T[]): T[] {
   const held = (entry: T) => (entry.foresight > 0 ? 0 : 1);
   return entries
-    .map((entry, index) => ({ entry, index, place: index - entry.foresight }))
+    .map((entry, index) => ({
+      entry,
+      index,
+      place: index - placesFor(entry.foresight, entries.length),
+    }))
     .sort((a, b) => a.place - b.place || held(a.entry) - held(b.entry) || a.index - b.index)
     .map((item) => item.entry);
 }

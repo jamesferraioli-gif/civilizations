@@ -138,7 +138,9 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     await database.destroy();
   });
 
-  const CAP = RULESET_DEFAULTS.foresight.capPerLife;
+  const { perYearPrediction, perTenYearPrediction, capPerLife } = RULESET_DEFAULTS.foresight;
+  /** Foresight is a share of the line; `places` of a line this long is that share. */
+  const shareFor = (places: number, lineLength: number) => places / lineLength;
 
   /** Records a guess for a lineage in the line, as the API would. */
   async function guess(
@@ -191,7 +193,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
       expect.objectContaining({ lineage_id: String(right), resolved: true, correct: true }),
       expect.objectContaining({ lineage_id: String(wrong), resolved: true, correct: false }),
     ]);
-    expect(await foresight(right!)).toBe(RULESET_DEFAULTS.foresight.perYearPrediction);
+    expect(await foresight(right!)).toBeCloseTo(perYearPrediction);
     expect(await foresight(wrong!)).toBe(0);
     expect(await foresight(silent!)).toBe(0);
   });
@@ -209,7 +211,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     expect(await guesses()).toEqual([
       expect.objectContaining({ year: YEAR, resolved: true, correct: true }),
     ]);
-    expect(await foresight(last)).toBe(1);
+    expect(await foresight(last)).toBeCloseTo(perYearPrediction);
   });
 
   it("counts a die-off as one when the chronicle records it", async () => {
@@ -241,7 +243,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
       [true, true],
       [true, false],
     ]);
-    expect(await foresight(yes!)).toBe(RULESET_DEFAULTS.foresight.perTenYearPrediction);
+    expect(await foresight(yes!)).toBeCloseTo(perTenYearPrediction);
     expect(await foresight(no!)).toBe(0);
   });
 
@@ -255,20 +257,21 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     expect((await guesses()).every((row) => !row.resolved)).toBe(true);
     await settle(YEAR + 9);
     expect((await guesses()).map((row) => row.correct)).toEqual([false, true]);
-    expect(await foresight(no!)).toBe(RULESET_DEFAULTS.foresight.perTenYearPrediction);
+    expect(await foresight(no!)).toBeCloseTo(perTenYearPrediction);
   });
 
   it("never lets one wait hold more foresight than the cap", async () => {
     const [waiting] = await lineages("waiting", 1);
     await enqueue([waiting!], "2026-12-01T00:00:00Z");
-    await database.sql`update queue_entries set foresight = ${CAP - 1}`;
+    // One right guess short of all the line one wait may gain.
+    await database.sql`update queue_entries set foresight = ${capPerLife - perYearPrediction}`;
     await guess(waiting!, "era_advance_within_10", false, YEAR - 9);
     await guess(waiting!, "die_off_this_year", false);
 
     await settle(YEAR);
 
     expect((await guesses()).map((row) => row.correct)).toEqual([true, true]);
-    expect(await foresight(waiting!)).toBe(CAP);
+    expect(await foresight(waiting!)).toBe(capPerLife);
   });
 
   it("adds nothing when the same year is settled again", async () => {
@@ -278,7 +281,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
 
     expect(await settle(YEAR)).toEqual({ resolved: 1, correct: 1 });
     expect(await settle(YEAR)).toEqual({ resolved: 0, correct: 0 });
-    expect(await foresight(waiting!)).toBe(1);
+    expect(await foresight(waiting!)).toBeCloseTo(perYearPrediction);
     expect(await guesses()).toHaveLength(1);
   });
 
@@ -300,7 +303,7 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     await guess(waiting[3]!, "era_advance_within_10", false, YEAR - 9);
     await settle(YEAR);
 
-    expect(await foresight(waiting[0]!)).toBe(1);
+    expect(await foresight(waiting[0]!)).toBeCloseTo(perYearPrediction);
     expect(await snapshot()).toBe(before);
   });
 
@@ -318,12 +321,15 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     expect(await queueIds()).toEqual(waiting.slice(3));
   });
 
-  it("moves a holder up the line by their foresight, and no further than the front", async () => {
+  it("moves a holder up the line by their share of it, and no further than the front", async () => {
     await living(await lineages("alive", 60));
     const waiting = await lineages("waiting", 8);
     await enqueue(waiting, "2026-12-01T00:00:00Z");
-    // The last in line passes six people: second from the front.
-    await database.sql`update queue_entries set foresight = 6 where lineage_id = ${waiting[7]!}`;
+    // Three quarters of a line of eight is six places: the last passes six people.
+    await database.sql`
+      update queue_entries set foresight = ${shareFor(6, waiting.length)}
+      where lineage_id = ${waiting[7]!}
+    `;
 
     // 60 living: three births.
     await resolve();
@@ -351,8 +357,10 @@ describe.skipIf(!isLocalDatabase(databaseUrl))("guesses from the line, and fores
     expect(first.get(last)).toBe(first.get(beforeLast));
     expect(first.get(last)).toBe(Math.max(...first.values()));
 
-    // The last in line earns five places: past the one before, into an earlier year.
-    await database.sql`update queue_entries set foresight = 5 where lineage_id = ${last}`;
+    // Fifteen are still waiting; a third of the line is five places, past the one before.
+    await database.sql`
+      update queue_entries set foresight = ${shareFor(5, 15)} where lineage_id = ${last}
+    `;
     await resolve();
 
     const second = await projected();

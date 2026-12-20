@@ -534,6 +534,7 @@ describe.skipIf(!isLocal)("core schema", () => {
   });
 
   it("rolls every migration back to an empty database and applies them again", async () => {
+    expect(await rollbackLatest(sql)).toBe("0022_foresight-share");
     expect(await rollbackLatest(sql)).toBe("0021_social");
     expect(await rollbackLatest(sql)).toBe("0020_chronicle");
     expect(await rollbackLatest(sql)).toBe("0019_regions-map");

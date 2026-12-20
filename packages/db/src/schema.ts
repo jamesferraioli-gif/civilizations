@@ -486,7 +486,7 @@ export const queueEntries = pgTable(
       .notNull()
       .references(() => worlds.id, { onDelete: "restrict" }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
-    foresight: integer("foresight").notNull().default(0),
+    foresight: doublePrecision("foresight").notNull().default(0),
     projectedBirthYear: integer("projected_birth_year"),
   },
   (t) => [
@@ -494,6 +494,8 @@ export const queueEntries = pgTable(
     // The order of the line: first in, first out, with id settling a tie.
     index("queue_entries_world_id_joined_at_id_idx").on(t.worldId, t.joinedAt, t.id),
     check("queue_entries_foresight_not_negative", sql`${t.foresight} >= 0`),
+    // A share of the line, so never more than all of it.
+    check("queue_entries_foresight_at_most_all", sql`${t.foresight} <= 1`),
   ],
 );
 

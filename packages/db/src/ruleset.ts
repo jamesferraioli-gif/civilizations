@@ -209,6 +209,15 @@ export const RULESET_RETUNES: readonly {
     ],
   },
   {
+    id: "foresight-as-a-share-2026-12",
+    why: "Foresight is a share of the line, not a count of places, so it scales with the line.",
+    changes: [
+      { path: "foresight.perYearPrediction", from: 1, to: 0.01 },
+      { path: "foresight.perTenYearPrediction", from: 3, to: 0.03 },
+      { path: "foresight.capPerLife", from: 20, to: 0.2 },
+    ],
+  },
+  {
     id: "balance-knowledge-2026-12",
     why: "Tuned with the balance simulator: knowledge keeps pace with the eras' minimum years.",
     changes: [{ path: "stoneAge.exploreDiscoveryChance", from: 0.02, to: 0.035 }],
